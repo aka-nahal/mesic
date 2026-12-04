@@ -37,7 +37,7 @@
 	}
 </script>
 
-<div class="fixed inset-0 z-30 flex flex-col overflow-hidden px-6 pt-[env(safe-area-inset-top)] pb-[max(1rem,env(safe-area-inset-bottom))] transition-colors duration-700" style="background: linear-gradient(to bottom, {bg}, #0a0a0a 85%)">
+<div class="fixed inset-0 z-30 flex flex-col items-center overflow-hidden px-6 [&>*]:w-full [&>*]:max-w-2xl pt-[env(safe-area-inset-top)] pb-[max(1rem,env(safe-area-inset-bottom))] transition-colors duration-700" style="background: linear-gradient(to bottom, {bg}, #0a0a0a 85%)">
 	<div class="flex items-center justify-between py-3">
 		<button onclick={() => history.back()} aria-label="Close now playing" class="p-2"><Icon name="down" size={28} /></button>
 		{#if playback.remote}

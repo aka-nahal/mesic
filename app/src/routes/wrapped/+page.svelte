@@ -53,7 +53,7 @@
 			<div class="mt-4 grid grid-cols-3 gap-2 text-center text-sm">
 				<div><div class="text-2xl font-bold">{fmt(data.total_plays)}</div>plays</div>
 				<div><div class="text-2xl font-bold">{fmt(data.distinct_artists)}</div>artists</div>
-				<div><div class="text-2xl font-bold">{fmt(data.days_active)}</div>days active</div>
+				<div><div class="text-2xl font-bold">{fmt(data.days_active)}</div>{data.days_active === 1 ? 'day' : 'days'} active</div>
 			</div>
 		</section>
 
