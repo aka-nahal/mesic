@@ -10,7 +10,7 @@ use mesic_core::Id;
 use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -736,7 +736,6 @@ pub fn start_watcher(state: &AppState) -> Option<notify::RecommendedWatcher> {
 
 // ---------- Loudness (EBU R128) ----------
 
-static LOUDNESS_RUNNING: AtomicBool = AtomicBool::new(false);
 /// Longest one loudness measurement may take before its child is killed.
 const LOUDNESS_TIMEOUT: Duration = Duration::from_secs(300);
 /// Address space limit of the loudness child: a corrupt header asking for gigabytes fails there.
@@ -747,7 +746,7 @@ const LOUDNESS_MEMORY_LIMIT: u64 = 1 << 30;
 /// decoder abort or allocate wildly can't take the server down. A track is marked checked
 /// before it is measured, so a crash never makes it retry forever.
 pub fn spawn_loudness(state: &AppState) {
-    if LOUDNESS_RUNNING.swap(true, Ordering::SeqCst) {
+    if state.loudness_running.swap(true, Ordering::SeqCst) {
         return;
     }
     let st = state.clone();
@@ -758,44 +757,70 @@ pub fn spawn_loudness(state: &AppState) {
         std::env::current_exe().ok()
     };
     tokio::spawn(async move {
+        /// Clears the running flag on drop, so a worker cancelled mid-run (runtime shut down)
+        /// doesn't block every later start.
+        struct Running<'a>(&'a AppState);
+        impl Drop for Running<'_> {
+            fn drop(&mut self) {
+                self.0.loudness_running.store(false, Ordering::SeqCst);
+            }
+        }
         loop {
-            let next: Option<(Id, String)> =
-                sqlx::query_as("SELECT id, path FROM tracks WHERE gain_checked = 0 LIMIT 1")
+            {
+                let _running = Running(&st);
+                loudness_pass(&st, exe.as_deref()).await;
+            }
+            // A track queued after the last query but before the flag was cleared found the
+            // worker still running and didn't start one: pick it up here.
+            let more: Option<Id> =
+                sqlx::query_scalar("SELECT id FROM tracks WHERE gain_checked = 0 LIMIT 1")
                     .fetch_optional(&st.db)
                     .await
                     .unwrap_or(None);
-            let Some((id, path)) = next else { break };
-            if sqlx::query("UPDATE tracks SET gain_checked = 1 WHERE id = ?")
-                .bind(id)
-                .execute(&st.db)
-                .await
-                .is_err()
-            {
+            if more.is_none() || st.loudness_running.swap(true, Ordering::SeqCst) {
                 break;
             }
-            let gain = match &exe {
-                Some(exe) => loudness_in_child(exe, &path).await,
-                None => {
-                    let p = PathBuf::from(&path);
-                    tokio::task::spawn_blocking(move || {
-                        std::panic::catch_unwind(|| r128_gain(&p)).ok().flatten()
-                    })
-                    .await
-                    .ok()
-                    .flatten()
-                }
-            };
-            if let Some(g) = gain {
-                let _ =
-                    sqlx::query("UPDATE tracks SET gain_db = COALESCE(gain_db, ?) WHERE id = ?")
-                        .bind(g)
-                        .bind(id)
-                        .execute(&st.db)
-                        .await;
-            }
         }
-        LOUDNESS_RUNNING.store(false, Ordering::SeqCst);
     });
+}
+
+/// Measures tracks without gain until none is left (or the database fails).
+async fn loudness_pass(st: &AppState, exe: Option<&Path>) {
+    loop {
+        let next: Option<(Id, String)> =
+            sqlx::query_as("SELECT id, path FROM tracks WHERE gain_checked = 0 LIMIT 1")
+                .fetch_optional(&st.db)
+                .await
+                .unwrap_or(None);
+        let Some((id, path)) = next else { break };
+        if sqlx::query("UPDATE tracks SET gain_checked = 1 WHERE id = ?")
+            .bind(id)
+            .execute(&st.db)
+            .await
+            .is_err()
+        {
+            break;
+        }
+        let gain = match exe {
+            Some(exe) => loudness_in_child(exe, &path).await,
+            None => {
+                let p = PathBuf::from(&path);
+                tokio::task::spawn_blocking(move || {
+                    std::panic::catch_unwind(|| r128_gain(&p)).ok().flatten()
+                })
+                .await
+                .ok()
+                .flatten()
+            }
+        };
+        if let Some(g) = gain {
+            let _ = sqlx::query("UPDATE tracks SET gain_db = COALESCE(gain_db, ?) WHERE id = ?")
+                .bind(g)
+                .bind(id)
+                .execute(&st.db)
+                .await;
+        }
+    }
 }
 
 async fn loudness_in_child(exe: &Path, path: &str) -> Option<f64> {
