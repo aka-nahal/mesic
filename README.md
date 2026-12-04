@@ -5,7 +5,7 @@ library, streams it, and serves an admin panel. One Tauri app runs on Windows,
 macOS, Linux, Android and iOS. Existing Subsonic apps (Symfonium, Feishin, Tempo)
 work too.
 
-- **Small:** about 15 MB of RAM at idle and a 61 MB Docker image (audio-only ffmpeg built in).
+- **Small:** about 17 MB of RAM at idle and a ~72 MB Docker image (audio-only ffmpeg built in).
 - **Fast streaming:** tracks are pre-encoded to AAC `.m4a` (faststart), so pressing play only reads a file.
 - **Private:** your files, your server. Stream links are signed and expire after a few minutes.
 
@@ -43,12 +43,12 @@ work too.
 |---|---|
 | Server core, streaming, transcoding, lyrics | Done, tested |
 | OpenSubsonic `/rest` | Done, tested with a third-party client library |
-| Docker image + Coolify deploy | Done, tested locally |
-| App: browse, search, queue, playback, downloads | Built, unit-tested; not yet run on real phones |
-| Admin panel | In progress |
-| Connect + group play (Jam, listen together) | In progress |
-| Radio, autoplay, daily mixes, Discover Weekly | In progress |
-| Smart/collaborative playlists, share links, scrobbling, Wrapped | In progress |
+| Admin panel | Done, tested in a browser |
+| Connect + group play (Jam, listen together) | Done; server tested with scripted clients, sync simulated within ~60 ms |
+| Radio, autoplay, daily mixes, Discover Weekly | Done, tested on a 120-track library |
+| Smart/collaborative playlists, share links, scrobbling, Wrapped | Done, tested |
+| Docker image + Coolify deploy | Done: 72 MB image, ~17 MB idle RAM |
+| App (desktop + mobile) | Built and unit-tested; not yet run on real phones or desktops |
 
 ## Run it
 
