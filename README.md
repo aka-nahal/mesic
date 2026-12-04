@@ -1,1 +1,130 @@
-# mesic
+# Mesic
+
+Self-hosted music streaming, written in Rust. One small server binary scans your
+library, streams it, and serves an admin panel. One Tauri app runs on Windows,
+macOS, Linux, Android and iOS. Existing Subsonic apps (Symfonium, Feishin, Tempo)
+work too.
+
+- **Small:** about 15 MB of RAM at idle and a 61 MB Docker image (audio-only ffmpeg built in).
+- **Fast streaming:** tracks are pre-encoded to AAC `.m4a` (faststart), so pressing play only reads a file.
+- **Private:** your files, your server. Stream links are signed and expire after a few minutes.
+
+## What's inside
+
+| Part | Path | Stack |
+|---|---|---|
+| Server | `crates/server` | Axum, Tokio, SQLite (sqlx, WAL), lofty, symphonia, ebur128 |
+| Shared types | `crates/core` | serde types shared by server and app (incl. WebSocket messages) |
+| API client | `crates/api-client` | typed reqwest client used by the app |
+| App | `app/` | Tauri 2, SvelteKit (static), TypeScript, Tailwind |
+| Deploy | `deploy/` | Dockerfile, docker-compose, Coolify notes |
+| CI | `.github/workflows` | tests, clippy, GHCR image, app builds |
+
+## Features
+
+**Server**
+- Library scan: incremental (mtime + size), live file watcher, covers (embedded or `cover.jpg`), loudness (ReplayGain tags, else EBU R128).
+- Streaming: AAC tiers Low 96 / Normal 160 / High 256 kbps, pre-built in a low-priority background job, built on first play when missing. Range requests, ETag, signed short-lived URLs. Optional original-file tier.
+- APIs: JSON API at `/api/v1` (OpenAPI at `/api/docs`), OpenSubsonic API at `/rest`.
+- Auth: argon2 passwords, JWT access + refresh tokens for apps, cookie sessions for the admin panel, admin/user roles, login rate limit.
+- Search: SQLite FTS5 trigram (typo-tolerant), grouped results, recent searches.
+- Synced lyrics: embedded → `.lrc` file → LRCLIB lookup, cached.
+- Home feed, liked songs, saved albums, followed artists, playlists.
+
+**App**
+- Login to any server URL; browse, search, queue (reorder, shuffle, repeat), Now Playing with synced lyrics and cover-tinted background.
+- Desktop playback in Rust (symphonia + rodio) with media keys / MPRIS; mobile playback via native ExoPlayer / AVPlayer with lock-screen controls.
+- Encrypted offline downloads (AES-256-GCM, key in the OS keychain), served to the player by a local decrypting server; downloads lock if the device doesn't check in for 30 days or is revoked.
+- Quality per network, sleep timer, resume where you left off.
+
+## Status
+
+| Area | State |
+|---|---|
+| Server core, streaming, transcoding, lyrics | Done, tested |
+| OpenSubsonic `/rest` | Done, tested with a third-party client library |
+| Docker image + Coolify deploy | Done, tested locally |
+| App: browse, search, queue, playback, downloads | Built, unit-tested; not yet run on real phones |
+| Admin panel | In progress |
+| Connect + group play (Jam, listen together) | In progress |
+| Radio, autoplay, daily mixes, Discover Weekly | In progress |
+| Smart/collaborative playlists, share links, scrobbling, Wrapped | In progress |
+
+## Run it
+
+### Docker (recommended)
+
+```sh
+cd deploy
+ADMIN_USER=admin ADMIN_PASSWORD=change-me docker compose up -d
+```
+
+Put music in `deploy/music` (mounted read-only at `/music`). Open
+`http://localhost:8080/admin` to manage it. Data (database, covers, transcodes)
+lives in the `mesic-data` volume at `/data`.
+
+Prebuilt images: `ghcr.io/aka-nahal/mesic:latest`.
+
+### Coolify
+
+Use the **Dockerfile** build pack with `deploy/Dockerfile` (base directory `/`), or
+point Coolify at the GHCR image so your server doesn't compile Rust. Full steps,
+volumes and backups: [`deploy/README.md`](deploy/README.md).
+
+### From source
+
+```sh
+cargo run -p mesic-server --release   # needs ffmpeg on PATH
+```
+
+## Configuration
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `MUSIC_DIR` | `/music` | Your library (read-only is fine) |
+| `DATA_DIR` | `/data` | Database, covers, transcodes, uploads |
+| `PORT` | `8080` | HTTP port |
+| `PUBLIC_URL` | | External URL, used in share links |
+| `ADMIN_USER` / `ADMIN_PASSWORD` | | First admin, created on first start only |
+| `JWT_SECRET` / `STREAM_SIGNING_KEY` | random, saved in `DATA_DIR` | Token and stream-URL signing keys |
+| `TRANSCODE_WORKERS` | `1` | Background encoders |
+| `PREBUILD_TIERS` | `normal` | Tiers built ahead of time |
+| `FFMPEG_PATH` | `ffmpeg` | ffmpeg binary |
+| `RUST_LOG` | `info` | Log level |
+
+## Using Subsonic apps
+
+Point Symfonium, Feishin or Tempo at your server URL. Plain password login works
+with your account password. Apps that use token login (Feishin and most others)
+need a **Subsonic app password**: set one with
+`POST /api/v1/me/subsonic-password` (or from the admin panel's users page) and use
+that in the app.
+
+## Backups
+
+The image includes a safe snapshot command (SQLite `VACUUM INTO`):
+
+```sh
+docker compose exec mesic /app/mesic-server backup
+```
+
+It writes `/data/backups/mesic-<timestamp>.db`. Schedule it as a Coolify scheduled task.
+
+## Development
+
+```sh
+cargo test --workspace
+cargo clippy --workspace --all-targets -- -D warnings
+bash scripts/gen-test-library.sh /tmp/lib 120   # tagged test files in 5 formats
+python3 scripts/subsonic-smoke.py --url http://127.0.0.1:8080 --user admin --password secret  # pip install py-opensonic
+
+cd app && npm ci && npm run check && npm test && npm run build
+npx tauri dev                                   # desktop app
+```
+
+Building the app for Android/iOS runs in CI (`.github/workflows/app.yml`,
+start it manually for a debug APK).
+
+## License
+
+MIT
