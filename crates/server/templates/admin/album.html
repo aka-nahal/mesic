@@ -7,6 +7,7 @@
   <div>
     <h1>{{ album.title }}</h1>
     <div class="muted">{{ album.artist }}{% if !album.year.is_empty() %} · {{ album.year }}{% endif %} · {{ album.tracks }} tracks</div>
+    {% if online %}<p class="mt"><a class="btn" href="/admin/meta/album/{{ album.id }}">Look up album online</a></p>{% endif %}
   </div>
 </div>
 {% let show_album = false %}{% include "admin/_tracks.html" %}

@@ -1,0 +1,28 @@
+{% extends "admin/base.html" %}
+{% block title %}Look up tracks{% endblock %}
+{% block content %}
+<div class="crumbs"><a href="/admin/library">Library</a> / <a href="/admin/library?missing=1">Missing metadata</a> /</div>
+<h1>Look up selected tracks</h1>
+{% if skipped > 0 %}<div class="flash err" role="status">Only the first 10 tracks were looked up ({{ skipped }} skipped); MusicBrainz allows one request per second.</div>{% endif %}
+<form method="post" action="/admin/meta/tracks/apply">
+<table class="diff">
+<thead><tr><th class="cb">Apply</th><th>Current</th><th></th><th>Best match</th><th class="num">Year</th><th class="num">Score</th><th></th></tr></thead>
+<tbody>
+{% for r in rows %}<tr>
+<td class="cb">{% if !r.pick.is_empty() %}<input type="checkbox" name="pick" value="{{ r.pick }}"{% if r.good %} checked{% endif %} aria-label="Apply to {{ r.title }}">{% endif %}</td>
+<td>{{ r.title }}<div class="muted small">{{ r.artist }} · {{ r.album }}</div></td>
+<td class="muted">→</td>
+<td>{% if r.pick.is_empty() %}<span class="muted">no match</span>{% else %}{{ r.new_title }}<div class="muted small">{{ r.new_artist }} · {{ r.new_album }}</div>{% endif %}</td>
+<td class="num">{{ r.new_year }}</td><td class="num">{{ r.score }}</td>
+<td class="actions"><a class="btn sm" href="/admin/meta/track/{{ r.track_id }}">Details</a></td>
+</tr>
+{% else %}<tr><td colspan="7" class="empty">No tracks selected.</td></tr>
+{% endfor %}
+</tbody>
+</table>
+<div class="box mt"><span class="muted small">Fields to apply:</span>
+{% for f in fields %}<label class="check inl"><input type="checkbox" name="field" value="{{ f.0 }}" checked> {{ f.1 }}</label>{% endfor %}
+</div>
+<button class="primary" type="submit">Apply to checked tracks</button>
+</form>
+{% endblock %}

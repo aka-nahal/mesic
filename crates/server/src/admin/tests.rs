@@ -7,10 +7,10 @@ use mesic_core::{Id, Role};
 use std::time::Duration;
 use tower::ServiceExt;
 
-const HOST: &str = "mesic.test";
-const ORIGIN: &str = "http://mesic.test";
+pub(super) const HOST: &str = "mesic.test";
+pub(super) const ORIGIN: &str = "http://mesic.test";
 
-async fn setup() -> (tempfile::TempDir, AppState) {
+pub(super) async fn setup() -> (tempfile::TempDir, AppState) {
     let dir = tempfile::tempdir().unwrap();
     let cfg = Config::for_test(dir.path());
     std::fs::create_dir_all(&cfg.data_dir).unwrap();
@@ -19,7 +19,7 @@ async fn setup() -> (tempfile::TempDir, AppState) {
     (dir, AppState::new(db, cfg))
 }
 
-async fn call(st: &AppState, req: Request<Body>) -> (StatusCode, HeaderMap, String) {
+pub(super) async fn call(st: &AppState, req: Request<Body>) -> (StatusCode, HeaderMap, String) {
     let res = crate::app(st.clone()).oneshot(req).await.unwrap();
     let (p, b) = res.into_parts();
     let body = axum::body::to_bytes(b, usize::MAX).await.unwrap();
@@ -31,7 +31,7 @@ async fn call(st: &AppState, req: Request<Body>) -> (StatusCode, HeaderMap, Stri
 }
 
 /// Request with Host, optional session cookie and (for POST) a same-origin Origin header.
-fn req(method: Method, uri: &str, cookie: Option<&str>, body: Body) -> Request<Body> {
+pub(super) fn req(method: Method, uri: &str, cookie: Option<&str>, body: Body) -> Request<Body> {
     let mut r = Request::builder()
         .method(method.clone())
         .uri(uri)
@@ -45,11 +45,11 @@ fn req(method: Method, uri: &str, cookie: Option<&str>, body: Body) -> Request<B
     r.body(body).unwrap()
 }
 
-fn get(uri: &str, cookie: Option<&str>) -> Request<Body> {
+pub(super) fn get(uri: &str, cookie: Option<&str>) -> Request<Body> {
     req(Method::GET, uri, cookie, Body::empty())
 }
 
-fn post_form(uri: &str, cookie: Option<&str>, form: &str) -> Request<Body> {
+pub(super) fn post_form(uri: &str, cookie: Option<&str>, form: &str) -> Request<Body> {
     let mut r = req(Method::POST, uri, cookie, Body::from(form.to_string()));
     r.headers_mut().insert(
         header::CONTENT_TYPE,
@@ -58,14 +58,14 @@ fn post_form(uri: &str, cookie: Option<&str>, form: &str) -> Request<Body> {
     r
 }
 
-async fn session(st: &AppState, user_id: Id) -> String {
+pub(super) async fn session(st: &AppState, user_id: Id) -> String {
     let c = crate::auth::create_session(st, user_id, &Default::default())
         .await
         .unwrap();
     c.to_str().unwrap().split(';').next().unwrap().to_string()
 }
 
-async fn users(st: &AppState) -> (String, String, Id) {
+pub(super) async fn users(st: &AppState) -> (String, String, Id) {
     let admin = crate::auth::create_user(st, "root", "secret1", Role::Admin)
         .await
         .unwrap();
@@ -76,7 +76,7 @@ async fn users(st: &AppState) -> (String, String, Id) {
 }
 
 /// Minimal 16-bit mono PCM WAV (lofty-readable, scanner-indexable).
-fn wav(samples: u32) -> Vec<u8> {
+pub(super) fn wav(samples: u32) -> Vec<u8> {
     let rate = 8000u32;
     let data_len = samples * 2;
     let mut v = Vec::with_capacity(44 + data_len as usize);
@@ -186,6 +186,10 @@ const GET_ROUTES: &[&str] = &[
     "/admin/library",
     "/admin/library?q=abc",
     "/admin/upload",
+    "/admin/files",
+    "/admin/files?root=music",
+    "/admin/files?root=trash",
+    "/admin/library?missing=1",
     "/admin/scan",
     "/admin/users",
     "/admin/stats",
@@ -938,7 +942,7 @@ fn tag_write_replaces_file_atomically() {
         year: None,
         genre: None,
     };
-    super::library::write_file_tags(&f, &tags).unwrap();
+    super::library::write_file_tags(&f, &tags, None).unwrap();
     assert_ne!(
         std::fs::metadata(&f).unwrap().ino(),
         before,
@@ -966,7 +970,7 @@ fn tag_write_replaces_file_atomically() {
     // A file lofty can't read is left untouched.
     let bad = t.path().join("bad.flac");
     std::fs::write(&bad, b"not flac").unwrap();
-    assert!(super::library::write_file_tags(&bad, &tags).is_err());
+    assert!(super::library::write_file_tags(&bad, &tags, None).is_err());
     assert_eq!(std::fs::read(&bad).unwrap(), b"not flac");
 }
 

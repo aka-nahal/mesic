@@ -23,6 +23,12 @@
   <div class="hint">When off, only embedded lyrics and .lrc sidecar files are used; nothing is sent to external servers.</div>
 </div>
 <div class="box">
+  <h2 class="first">Metadata</h2>
+  <input type="hidden" name="metadata_form" value="1">
+  <label class="check"><input type="checkbox" name="metadata_online" value="1"{% if metadata_online %} checked{% endif %}> Look up missing tags and covers online (MusicBrainz, Cover Art Archive)</label>
+  <div class="hint">Adds “Look up online” buttons to tracks and albums. Requests are only sent when an admin clicks them, at most one per second.</div>
+</div>
+<div class="box">
   <h2 class="first">Group sessions</h2>
   <label class="check"><input type="checkbox" name="guest_join_enabled" value="1"{% if guest_join_enabled %} checked{% endif %}> Allow guests without an account to join</label>
   <div class="field narrow"><label for="gx">Maximum members per session (including the host)</label><input id="gx" type="number" name="group_max_members" min="1" max="5" value="{{ group_max_members }}" required></div>

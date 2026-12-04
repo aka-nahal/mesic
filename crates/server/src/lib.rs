@@ -6,6 +6,7 @@ pub mod config;
 pub mod db;
 pub mod error;
 pub mod lyrics;
+pub mod metadata;
 pub mod recommend;
 pub mod scanner;
 pub mod social;

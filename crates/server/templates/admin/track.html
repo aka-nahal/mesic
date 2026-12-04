@@ -14,6 +14,7 @@
       <div class="field"><label for="genre">Genre</label><input id="genre" type="text" name="genre" value="{{ genre }}" maxlength="100"></div>
     </div>
     <button class="primary" type="submit">Save tags</button>
+    {% if online %}<a class="btn" href="/admin/meta/track/{{ id }}">Look up online</a>{% endif %}
     {% if writable %}<span class="muted small">&nbsp; Tags are written into the file and the library.</span>
     {% else %}<span class="muted small">&nbsp; The file is read-only: changes are stored in the library database only.</span>{% endif %}
   </form>

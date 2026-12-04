@@ -1,0 +1,50 @@
+{% extends "admin/base.html" %}
+{% block title %}Look up {{ album }}{% endblock %}
+{% block content %}
+<div class="crumbs"><a href="/admin/library">Library</a> / <a href="/admin/library/album/{{ album_id }}">{{ album }}</a> /</div>
+<h1>Look up album online</h1>
+<p class="muted">{{ artist }} · {{ album }}</p>
+<form class="toolbar wrap" method="get" action="/admin/meta/album/{{ album_id }}">
+  <input type="text" name="album" value="{{ q_album }}" placeholder="Album" aria-label="Album" required>
+  <input type="text" name="artist" value="{{ q_artist }}" placeholder="Artist" aria-label="Artist">
+  <button type="submit">Search MusicBrainz</button>
+</form>
+{% if let Some(e) = error %}<div class="flash err" role="status">{{ e }}</div>{% endif %}
+{% if !releases.is_empty() %}
+<h2>Releases</h2>
+<table class="cands">
+<thead><tr><th></th><th>Title</th><th>Artist</th><th class="num">Year</th><th class="num">Tracks</th><th>Country</th><th class="num">Score</th><th></th></tr></thead>
+<tbody>
+{% for r in releases %}<tr{% if r.on %} class="sel"{% endif %}>
+<td><img class="thumb" src="/admin/meta/cover?mbid={{ r.id }}" alt="" loading="lazy"></td>
+<td>{{ r.title }}</td><td>{{ r.artist }}</td><td class="num">{{ r.year }}</td><td class="num">{{ r.tracks }}</td>
+<td class="muted">{{ r.country }}</td><td class="num">{{ r.score }}</td>
+<td class="actions">{% if r.on %}<span class="badge ok">selected</span>{% else %}<a class="btn sm" href="{{ r.href }}">Preview</a>{% endif %}</td>
+</tr>
+{% endfor %}
+</tbody>
+</table>
+{% endif %}
+{% if let Some(p) = picked %}
+<h2>Track matching</h2>
+<form method="post" action="/admin/meta/album/{{ album_id }}/apply">
+<input type="hidden" name="rel" value="{{ p.id }}">
+<p class="muted small">{{ p.artist }} · {{ p.title }}{% if let Some(y) = p.year %} · {{ y }}{% endif %}{% if let Some(g) = p.genre %} · {{ g }}{% endif %}</p>
+<table class="diff">
+<thead><tr><th class="cb">Apply</th><th class="num">#</th><th>Current title</th><th class="num">Time</th><th></th><th class="num">#</th><th>Release track</th><th class="num">Time</th></tr></thead>
+<tbody>
+{% for r in rows %}<tr{% if r.rec.is_empty() %} class="muted"{% endif %}>
+<td class="cb">{% if !r.rec.is_empty() %}<input type="checkbox" name="pair" value="{{ r.track_id }}:{{ r.rec }}" checked aria-label="Apply to {{ r.title }}">{% endif %}</td>
+<td class="num">{{ r.no }}</td><td>{{ r.title }}</td><td class="num muted">{{ r.duration }}</td><td class="muted">→</td>
+{% if r.rec.is_empty() %}<td colspan="3" class="muted">no match</td>{% else %}<td class="num">{{ r.new_no }}</td><td>{{ r.new_title }}</td><td class="num muted">{{ r.new_length }}</td>{% endif %}
+</tr>
+{% endfor %}
+</tbody>
+</table>
+<div class="box mt"><span class="muted small">Fields to apply:</span>
+{% for f in fields %}<label class="check inl"><input type="checkbox" name="field" value="{{ f.0 }}" checked> {{ f.1 }}</label>{% endfor %}
+</div>
+<button class="primary" type="submit">Apply to matched tracks</button>
+</form>
+{% endif %}
+{% endblock %}

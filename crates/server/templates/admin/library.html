@@ -6,10 +6,18 @@
   <input type="search" name="q" value="{{ q }}" placeholder="Search titles, artists, albums…" aria-label="Search"
     hx-get="/admin/library" hx-trigger="input changed delay:300ms, search" hx-target="#results" hx-select="#results" hx-swap="outerHTML" hx-push-url="true">
   <button type="submit">Search</button>
+  {% if missing %}<a class="btn on" href="/admin/library">Missing metadata ✕</a>{% else %}<a class="btn" href="/admin/library?missing=1">Missing metadata</a>{% endif %}
   <span class="muted small">{{ total_artists }} artists</span>
 </form>
 <div id="results">
-{% if q.is_empty() %}
+{% if missing %}
+  <p class="muted small">Tracks with an unknown artist or album, or without year, genre or cover.{% if online %} Select some and look them up online, or open one to compare candidates.{% endif %}</p>
+  {% if tracks.is_empty() %}<div class="box empty">Every track has complete metadata.</div>{% else %}{% let show_album = true %}{% include "admin/_tracks.html" %}{% endif %}
+  <div class="pager">
+  {% if page > 0 %}<a class="btn" href="/admin/library?missing=1&amp;page={{ page - 1 }}">← Previous</a>{% endif %}
+  {% if has_more %}<a class="btn" href="/admin/library?missing=1&amp;page={{ page + 1 }}">Next →</a>{% endif %}
+  </div>
+{% else if q.is_empty() %}
   <table>
   <thead><tr><th>Artist</th><th class="num">Albums</th><th class="num">Tracks</th></tr></thead>
   <tbody>

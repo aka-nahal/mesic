@@ -18,12 +18,16 @@ use mesic_core::Role;
 use serde::Deserialize;
 use sha2::Sha256;
 
+mod files;
 mod library;
 mod live;
 pub mod logs;
+mod meta;
 mod system;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_files;
 mod users;
 
 pub use library::clean_upload_tmp;
@@ -52,6 +56,14 @@ pub fn router() -> Router<AppState> {
             get(system::scan_page).post(system::start_scan),
         )
         .route("/admin/scan/events", get(system::scan_events))
+        .route("/admin/files", get(files::index).post(files::action))
+        .route("/admin/meta/track/{id}", get(meta::track))
+        .route("/admin/meta/track/{id}/apply", post(meta::apply_track))
+        .route("/admin/meta/album/{id}", get(meta::album))
+        .route("/admin/meta/album/{id}/apply", post(meta::apply_album))
+        .route("/admin/meta/tracks", get(meta::tracks))
+        .route("/admin/meta/tracks/apply", post(meta::apply_tracks))
+        .route("/admin/meta/cover", get(meta::cover))
         .route("/admin/users", get(users::list).post(users::create))
         .route("/admin/users/{id}", get(users::detail))
         .route("/admin/users/{id}/password", post(users::password))
@@ -136,6 +148,7 @@ const NAV: &[(&str, &str, &str)] = &[
     ("/admin", "Dashboard", "dashboard"),
     ("/admin/library", "Library", "library"),
     ("/admin/upload", "Upload", "upload"),
+    ("/admin/files", "Files", "files"),
     ("/admin/scan", "Scan", "scan"),
     ("/admin/users", "Users", "users"),
     ("/admin/stats", "Stats", "stats"),
@@ -184,7 +197,7 @@ fn flash_mac(st: &AppState, msg: &str) -> Hmac<Sha256> {
 }
 
 impl FlashQ {
-    fn verify(&self, st: &AppState) -> (Option<String>, bool) {
+    pub(crate) fn verify(&self, st: &AppState) -> (Option<String>, bool) {
         let (Some(msg), Some(sig)) = (&self.msg, &self.sig) else {
             return (None, false);
         };
@@ -201,7 +214,7 @@ impl FlashQ {
     }
 }
 
-fn enc(s: &str) -> String {
+pub(crate) fn enc(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for b in s.bytes() {
         if b.is_ascii_alphanumeric() || b"-_.~".contains(&b) {

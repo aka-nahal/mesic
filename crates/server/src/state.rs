@@ -42,6 +42,8 @@ pub struct Inner {
     /// Bumped whenever a login may have been revoked (device revoke, password reset, logout,
     /// role change); long-lived WebSocket connections re-check their caller when it moves.
     pub auth_epoch: AtomicU64,
+    /// MusicBrainz / Cover Art Archive client (shared rate limiter and cache).
+    pub meta: crate::metadata::Client,
 }
 
 impl Deref for AppState {
@@ -80,6 +82,7 @@ impl AppState {
             login_attempts: Mutex::new(HashMap::new()),
             analysis: crate::recommend::Control::default(),
             auth_epoch: AtomicU64::new(0),
+            meta: crate::metadata::Client::default(),
         }));
         let mut reg = registry().lock().unwrap();
         reg.retain(|w| w.strong_count() > 0);

@@ -42,6 +42,7 @@ rust-embed = "8.14.0"
 bliss-audio = { version = "0.14", default-features = false, features = ["symphonia-all"] }
 
 [dev-dependencies]
+tokio = { version = "1", features = ["test-util"] }
 roxmltree = "0.20"
 tempfile = "3"
 tokio-tungstenite = "0.30.0"

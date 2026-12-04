@@ -59,7 +59,7 @@ cd deploy
 ADMIN_USER=admin ADMIN_PASSWORD=change-me docker compose up -d
 ```
 
-Put music in `deploy/music` (mounted read-only at `/music`). Open
+Put music in `deploy/music` (mounted read-write at `/music`, so the file manager and tag editor can change it; add `:ro` to lock it). Open
 `http://localhost:8080/admin` to manage it. Data (database, covers, transcodes)
 lives in the `mesic-data` volume at `/data`.
 
@@ -81,7 +81,7 @@ cargo run -p mesic-server --release   # needs ffmpeg on PATH
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `MUSIC_DIR` | `/music` | Your library (read-only is fine) |
+| `MUSIC_DIR` | `/music` | Your library (read-write; `:ro` also works, then only uploads are editable) |
 | `DATA_DIR` | `/data` | Database, covers, transcodes, uploads |
 | `PORT` | `8080` | HTTP port |
 | `PUBLIC_URL` | | External URL, used in share links |
@@ -91,6 +91,25 @@ cargo run -p mesic-server --release   # needs ffmpeg on PATH
 | `PREBUILD_TIERS` | `normal` | Tiers built ahead of time |
 | `FFMPEG_PATH` | `ffmpeg` | ffmpeg binary |
 | `RUST_LOG` | `info` | Log level |
+
+## File manager & metadata lookup
+
+The admin panel's **Files** page browses three folders: Uploads (`DATA_DIR/uploads`), the
+music folder (`MUSIC_DIR`) and the Trash (`DATA_DIR/trash`). It creates folders, renames, and
+moves, copies or deletes several items at once. Moves and renames keep library tracks with their
+likes, plays and playlists. Copies become new tracks. Existing files are never overwritten.
+Deleted items go to the Trash (one folder per delete). To restore an item, move it back. The
+Trash is never scanned. If `/music` is mounted with `:ro`, the music folder shows a read-only
+badge: you can browse it and copy files from it, but you can't change it.
+
+**Look up online** (on a track page, an album page, or selected tracks in the Library's
+*Missing metadata* filter) searches MusicBrainz for each track, using its tags or, for untagged
+files, a guess from the file name such as `Artist/Album/NN - Title.ext` or
+`Artist - Title.ext`. Candidates are ranked by how close their duration is to the file's. You
+see the changes field by field and choose which ones to apply. Tags and the Cover Art Archive
+cover are written into writable files. For read-only files they are stored in the library
+database. Requests go out at most once per second. The **Metadata** setting turns the feature
+off. `MUSICBRAINZ_URL` and `COVERART_URL` override the service URLs.
 
 ## Using Subsonic apps
 

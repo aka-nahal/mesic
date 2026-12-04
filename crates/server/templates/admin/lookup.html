@@ -1,0 +1,62 @@
+{% extends "admin/base.html" %}
+{% block title %}Look up {{ t.title }}{% endblock %}
+{% block content %}
+<div class="crumbs"><a href="/admin/library">Library</a> / <a href="/admin/library/album/{{ t.album_id }}">{{ t.album }}</a> / <a href="/admin/library/track/{{ t.id }}">{{ t.title }}</a> /</div>
+<h1>Look up online</h1>
+<p class="small muted"><span class="path mono">{{ t.path }}</span> · {{ duration }}</p>
+<form class="toolbar wrap" method="get" action="/admin/meta/track/{{ t.id }}">
+  <input type="text" name="title" value="{{ q_title }}" placeholder="Title" aria-label="Title" required>
+  <input type="text" name="artist" value="{{ q_artist }}" placeholder="Artist" aria-label="Artist">
+  <input type="text" name="album" value="{{ q_album }}" placeholder="Album" aria-label="Album">
+  <button type="submit">Search MusicBrainz</button>
+</form>
+{% if let Some(e) = error %}<div class="flash err" role="status">{{ e }}</div>{% endif %}
+<div id="lookup">
+{% if !cands.is_empty() %}
+<h2>Candidates</h2>
+<table class="cands">
+<thead><tr><th></th><th>Title</th><th>Artist</th><th>Album</th><th class="num">Year</th><th class="num">#</th><th>Genre</th><th class="num">Length</th><th class="num">Score</th><th></th></tr></thead>
+<tbody>
+{% for c in cands %}<tr{% if c.on %} class="sel"{% endif %}>
+<td>{% if !c.rel.is_empty() %}<img class="thumb" src="/admin/meta/cover?mbid={{ c.rel }}" alt="" loading="lazy">{% else %}<div class="thumb"></div>{% endif %}</td>
+<td>{{ c.title }}</td><td>{{ c.artist }}</td><td>{{ c.album }}</td>
+<td class="num">{{ c.year }}</td><td class="num">{{ c.no }}</td><td class="muted">{{ c.genre }}</td>
+<td class="num muted">{{ c.length }}</td><td class="num">{{ c.score }}</td>
+<td class="actions">{% if c.on %}<span class="badge ok">selected</span>{% else %}<a class="btn sm" href="{{ c.href }}" hx-get="{{ c.href }}" hx-target="#lookup" hx-select="#lookup" hx-swap="outerHTML" hx-push-url="true">Preview</a>{% endif %}</td>
+</tr>
+{% endfor %}
+</tbody>
+</table>
+{% endif %}
+{% if let Some(p) = picked %}
+<h2>Changes</h2>
+<form method="post" action="/admin/meta/track/{{ t.id }}/apply">
+<input type="hidden" name="rec" value="{{ p.recording_id }}">
+<input type="hidden" name="rel" value="{{ p.release_id.clone().unwrap_or_default() }}">
+<table class="diff">
+<thead><tr><th class="cb">Apply</th><th>Field</th><th>Current</th><th></th><th>New</th></tr></thead>
+<tbody>
+{% for r in rows %}<tr{% if r.changed %} class="chg"{% endif %}>
+<td class="cb"><input type="checkbox" name="field" value="{{ r.key }}"{% if r.changed %} checked{% endif %} aria-label="Apply {{ r.label }}"></td>
+<td class="muted">{{ r.label }}</td>
+<td>{% if r.current.is_empty() %}<span class="muted">—</span>{% else %}{{ r.current }}{% endif %}</td>
+<td class="muted">→</td>
+<td>{% if r.new.is_empty() %}<span class="muted">—</span>{% else %}{{ r.new }}{% endif %}</td>
+</tr>
+{% endfor %}
+<tr class="chg">
+<td class="cb"><input type="checkbox" name="field" value="cover"{% if t.cover.is_none() %} checked{% endif %} aria-label="Apply cover"></td>
+<td class="muted">Cover</td>
+<td>{% if let Some(cv) = t.cover %}<img class="thumb lg" src="/api/v1/covers/{{ cv }}?size=128" alt="current cover">{% else %}<span class="muted">none</span>{% endif %}</td>
+<td class="muted">→</td>
+<td>{% if let Some(nc) = new_cover %}<img class="thumb lg" src="/admin/meta/cover?mbid={{ nc }}" alt="new cover">{% else %}<span class="muted">none</span>{% endif %}</td>
+</tr>
+</tbody>
+</table>
+<p class="mt"><button class="primary" type="submit">Apply selected fields</button>
+<span class="muted small">&nbsp; Writable files get the tags and cover written in; read-only files keep them in the library database.</span></p>
+</form>
+{% endif %}
+</div>
+<p class="small muted mt">Data from <a href="https://musicbrainz.org" rel="noopener noreferrer">MusicBrainz</a> and the Cover Art Archive.</p>
+{% endblock %}

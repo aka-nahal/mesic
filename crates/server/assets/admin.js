@@ -8,6 +8,22 @@
     if (msg && !window.confirm(msg)) e.preventDefault();
   }, true);
 
+  // <button data-confirm="..."> asks before submitting (per button, e.g. delete in a shared form).
+  document.addEventListener("click", function (e) {
+    var b = e.target.closest && e.target.closest("button[data-confirm]");
+    if (b && !window.confirm(b.getAttribute("data-confirm"))) e.preventDefault();
+  }, true);
+
+  // <input type="checkbox" class="select-all" data-group="name"> toggles the checkboxes named
+  // `name` in the same form (or tied to the same form with the form attribute).
+  document.addEventListener("change", function (e) {
+    var t = e.target;
+    if (!t.classList || !t.classList.contains("select-all")) return;
+    var name = t.getAttribute("data-group");
+    var boxes = document.querySelectorAll('input[type=checkbox][name="' + name + '"]');
+    for (var i = 0; i < boxes.length; i++) boxes[i].checked = t.checked;
+  });
+
   function el(tag, cls, text) {
     var n = document.createElement(tag);
     if (cls) n.className = cls;

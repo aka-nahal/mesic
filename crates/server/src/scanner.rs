@@ -99,14 +99,30 @@ struct Walk {
     error_paths: Vec<PathBuf>,
 }
 
-fn walk(roots: Vec<PathBuf>) -> Walk {
+/// True for paths inside the file manager's trash (never indexed, even through a link).
+fn in_trash(p: &Path, trash: &Path, real_trash: Option<&Path>) -> bool {
+    p.starts_with(trash)
+        || real_trash.is_some_and(|t| p.canonicalize().is_ok_and(|c| c.starts_with(t)))
+}
+
+fn walk(roots: Vec<PathBuf>, trash: PathBuf) -> Walk {
     let mut w = Walk {
         live_roots: roots.into_iter().filter(|r| r.is_dir()).collect(),
         ..Default::default()
     };
+    let real_trash = trash.canonicalize().ok();
     for root in &w.live_roots {
         let before = w.files.len();
-        for e in walkdir::WalkDir::new(root).follow_links(true) {
+        let entries = walkdir::WalkDir::new(root)
+            .follow_links(true)
+            .into_iter()
+            .filter_entry(|e| {
+                !(e.file_type().is_dir()
+                    && (e.path().starts_with(&trash)
+                        || (e.path_is_symlink()
+                            && in_trash(e.path(), &trash, real_trash.as_deref()))))
+            });
+        for e in entries {
             let e = match e {
                 Ok(e) => e,
                 Err(err) => {
@@ -203,7 +219,8 @@ async fn scan_once(state: &AppState) -> anyhow::Result<()> {
             last_finished: s.last_finished,
         };
     }
-    let w = tokio::task::spawn_blocking(move || walk(roots)).await?;
+    let trash = state.config.trash_dir();
+    let w = tokio::task::spawn_blocking(move || walk(roots, trash)).await?;
     state.scan.lock().unwrap().total = w.files.len() as u64;
 
     type Existing = (Id, String, i64, i64, i64, String, String, String);
@@ -683,8 +700,13 @@ pub fn start_watcher(state: &AppState) -> Option<notify::RecommendedWatcher> {
     use notify::{EventKind, RecursiveMode, Watcher};
     let _ = std::fs::create_dir_all(state.config.uploads_dir());
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<()>();
+    let trash = state.config.trash_dir();
     let mut w = notify::recommended_watcher(move |res: notify::Result<notify::Event>| {
-        if res.is_ok_and(|e| !matches!(e.kind, EventKind::Access(_))) {
+        // Changes inside the trash never trigger a scan.
+        if res.is_ok_and(|e| {
+            !matches!(e.kind, EventKind::Access(_))
+                && (e.paths.is_empty() || e.paths.iter().any(|p| !p.starts_with(&trash)))
+        }) {
             let _ = tx.send(());
         }
     })

@@ -85,6 +85,10 @@ impl Config {
     pub fn uploads_dir(&self) -> PathBuf {
         self.data_dir.join("uploads")
     }
+    /// Files deleted in the admin file manager (never scanned).
+    pub fn trash_dir(&self) -> PathBuf {
+        self.data_dir.join("trash")
+    }
     pub fn covers_dir(&self) -> PathBuf {
         self.data_dir.join("covers")
     }

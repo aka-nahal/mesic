@@ -1,0 +1,59 @@
+{% extends "admin/base.html" %}
+{% block title %}Files{% endblock %}
+{% block content %}
+<h1>Files</h1>
+<nav class="tabs" aria-label="Folders">
+{% for t in tabs %}<a href="/admin/files?root={{ t.id }}"{% if t.on %} class="on" aria-current="page"{% endif %}>{{ t.label }}{% if t.ro %} <span class="badge warn">read-only mount</span>{% endif %}</a>
+{% endfor %}
+</nav>
+{% if root == "music" && music_ro %}<div class="box small muted">The music folder is mounted read-only: you can browse it and copy files from it into Uploads. Mount <code>/music</code> without <code>:ro</code> to manage it.</div>{% endif %}
+{% if trash %}<div class="box small muted">Deleted files are kept here, in one folder per delete. To restore something, select it and move it back to a library folder. Deleting from the trash is permanent.</div>{% endif %}
+<div class="crumbs fcrumbs">{% for cr in crumbs %}{% if loop.last %}<b>{{ cr.0 }}</b>{% else %}<a href="{{ cr.1 }}">{{ cr.0 }}</a> / {% endif %}{% endfor %}</div>
+
+{% if writable %}
+<form class="toolbar" method="post" action="/admin/files">
+  <input type="hidden" name="root" value="{{ root }}"><input type="hidden" name="path" value="{{ path }}">
+  <input type="hidden" name="op" value="mkdir">
+  <input type="text" name="name" placeholder="New folder name" aria-label="New folder name" maxlength="200" required>
+  <button type="submit">Create folder</button>
+</form>
+{% endif %}
+
+<form id="bulk" method="post" action="/admin/files">
+  <input type="hidden" name="root" value="{{ root }}"><input type="hidden" name="path" value="{{ path }}">
+</form>
+<table class="files">
+<thead><tr><th class="cb"><input type="checkbox" class="select-all" data-group="item" aria-label="Select all"></th><th>Name</th><th class="num">Size</th><th>Modified</th><th>Library</th><th></th></tr></thead>
+<tbody>
+{% for r in rows %}<tr>
+<td class="cb"><input type="checkbox" name="item" value="{{ r.name }}" form="bulk" aria-label="Select {{ r.name }}"></td>
+<td>{% if let Some(h) = r.href %}<a class="fname dir" href="{{ h }}">{{ r.name }}/</a>{% else %}<span class="fname">{{ r.name }}</span>{% endif %}</td>
+<td class="num muted">{{ r.size }}</td>
+<td class="muted small">{{ r.modified }}</td>
+<td>{% if let Some(id) = r.track %}<a class="badge acc" href="/admin/library/track/{{ id }}">track #{{ id }}</a>{% endif %}</td>
+<td class="actions">{% if writable %}<details class="ren"><summary class="btn sm">Rename</summary>
+  <form class="inline" method="post" action="/admin/files">
+    <input type="hidden" name="root" value="{{ root }}"><input type="hidden" name="path" value="{{ path }}">
+    <input type="hidden" name="op" value="rename"><input type="hidden" name="item" value="{{ r.name }}">
+    <input type="text" name="name" value="{{ r.name }}" aria-label="New name" maxlength="200" required>
+    <button class="sm" type="submit">Save</button>
+  </form></details>{% endif %}</td>
+</tr>
+{% else %}<tr><td colspan="6" class="empty">This folder is empty.</td></tr>
+{% endfor %}
+</tbody>
+</table>
+{% if truncated %}<p class="small muted">Only the first 5000 entries are shown.</p>{% endif %}
+
+<div class="box bulkbar">
+  <span class="muted small">With the selected items:</span>
+  {% if !trash %}<button type="submit" form="bulk" name="op" value="copy">Copy to</button>{% endif %}
+  {% if writable %}<button type="submit" form="bulk" name="op" value="move">{% if trash %}Restore to{% else %}Move to{% endif %}</button>{% endif %}
+  <select name="dest" form="bulk" aria-label="Destination folder">
+  {% for d in dests %}<option value="{{ d.0 }}">{{ d.1 }}</option>
+  {% endfor %}
+  </select>
+  {% if writable %}<button class="danger" type="submit" form="bulk" name="op" value="delete" data-confirm="{% if trash %}Delete the selected items permanently?{% else %}Move the selected items to the trash?{% endif %}">{% if trash %}Delete permanently{% else %}Delete{% endif %}</button>{% endif %}
+</div>
+<p class="small muted">Moves and renames keep library tracks (likes, plays and playlists stay); copies become new tracks. Existing files are never overwritten. {{ root_label }} changes start a library scan.</p>
+{% endblock %}

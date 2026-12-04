@@ -237,6 +237,7 @@ struct SettingsPage {
     allow_original: bool,
     download_checkin_days: i64,
     lyrics_online: bool,
+    metadata_online: bool,
     guest_join_enabled: bool,
     group_max_members: usize,
     group_max_session_minutes: i64,
@@ -273,6 +274,7 @@ pub(crate) async fn settings(
         allow_original: setting_bool(&st.db, "allow_original", false).await,
         download_checkin_days: int_setting(&st, "download_checkin_days", 30).await,
         lyrics_online: setting_bool(&st.db, "lyrics_online", true).await,
+        metadata_online: setting_bool(&st.db, super::meta::KEY_ONLINE, true).await,
         guest_join_enabled: setting_bool(&st.db, "guest_join_enabled", false).await,
         group_max_members: crate::ws::max_members(&st.db).await,
         group_max_session_minutes: int_setting(&st, "group_max_session_minutes", 240).await,
@@ -291,6 +293,11 @@ pub(crate) struct SettingsForm {
     allow_original: Option<String>,
     #[serde(default)]
     lyrics_online: Option<String>,
+    /// Absent (older form) = keep the current value.
+    #[serde(default)]
+    metadata_online: Option<String>,
+    #[serde(default)]
+    metadata_form: Option<String>,
     #[serde(default)]
     guest_join_enabled: Option<String>,
     download_checkin_days: String,
@@ -351,6 +358,14 @@ pub(crate) async fn save_settings(
         ("prebuild_tiers", tiers.join(",")),
         ("allow_original", b(&f.allow_original).into()),
         ("lyrics_online", b(&f.lyrics_online).into()),
+        (
+            super::meta::KEY_ONLINE,
+            if f.metadata_form.is_some() {
+                b(&f.metadata_online).into()
+            } else {
+                super::meta::online(&st).await.to_string()
+            },
+        ),
         ("guest_join_enabled", b(&f.guest_join_enabled).into()),
         ("download_checkin_days", days.to_string()),
         ("group_max_members", members.to_string()),

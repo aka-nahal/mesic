@@ -47,6 +47,8 @@ pub(crate) struct TrackRow {
     pub duration: String,
     pub format: String,
     pub uploaded: bool,
+    /// Missing fields (only filled in the "Missing metadata" view).
+    pub missing: String,
 }
 
 const TRACK_ROW_SQL: &str = "SELECT t.id, t.disc_no, t.track_no, t.title, ar.name, al.title, al.id, t.duration_ms, \
@@ -83,6 +85,7 @@ fn track_rows(st: &AppState, rows: Vec<TrackTuple>) -> Vec<TrackRow> {
                 duration: fmt_dur(dur),
                 format,
                 uploaded: FsPath::new(&path).starts_with(&uploads),
+                missing: String::new(),
             },
         )
         .collect()
@@ -117,7 +120,14 @@ struct LibraryPage {
     page: i64,
     has_more: bool,
     total_artists: i64,
+    missing: bool,
+    online: bool,
 }
+
+/// Tracks with placeholder artist/album, no year, no genre or no cover.
+const MISSING_SQL: &str =
+    "ar.name = 'Unknown Artist' OR al.title = 'Unknown Album' OR t.year IS NULL \
+    OR COALESCE(t.genre, '') = '' OR COALESCE(t.cover_id, al.cover_id) IS NULL";
 
 #[derive(Deserialize, Default)]
 pub(crate) struct LibQ {
@@ -126,6 +136,8 @@ pub(crate) struct LibQ {
     /// String: numbers don't deserialize through `flatten` with urlencoded.
     #[serde(default)]
     page: String,
+    #[serde(default)]
+    missing: String,
     #[serde(flatten)]
     flash: FlashQ,
 }
@@ -138,8 +150,49 @@ pub(crate) async fn index(
     let term = q.q.trim().to_lowercase();
     let page = q.page.parse::<i64>().unwrap_or(0).clamp(0, 100_000);
     let db = &st.db;
-    let (artists, albums, tracks, has_more);
-    if term.is_empty() {
+    let (artists, albums, mut tracks, has_more);
+    let missing = !q.missing.is_empty();
+    if missing {
+        let rows: Vec<TrackTuple> = sqlx::query_as(&format!(
+            "{TRACK_ROW_SQL} WHERE {MISSING_SQL} ORDER BY ar.name, al.title, t.disc_no, t.track_no, t.title LIMIT ? OFFSET ?"
+        ))
+        .bind(PAGE + 1)
+        .bind(page * PAGE)
+        .fetch_all(db)
+        .await
+        .or_fail()?;
+        has_more = rows.len() as i64 > PAGE;
+        tracks = track_rows(&st, rows.into_iter().take(PAGE as usize).collect());
+        for t in &mut tracks {
+            let (y, g, c, ar, al): (bool, bool, bool, String, String) = sqlx::query_as(
+                "SELECT t.year IS NULL, COALESCE(t.genre, '') = '', COALESCE(t.cover_id, al.cover_id) IS NULL, ar.name, al.title \
+                 FROM tracks t JOIN artists ar ON ar.id = t.artist_id JOIN albums al ON al.id = t.album_id WHERE t.id = ?",
+            )
+            .bind(t.id)
+            .fetch_one(db)
+            .await
+            .or_fail()?;
+            let mut m = Vec::new();
+            if ar == "Unknown Artist" {
+                m.push("artist");
+            }
+            if al == "Unknown Album" {
+                m.push("album");
+            }
+            if y {
+                m.push("year");
+            }
+            if g {
+                m.push("genre");
+            }
+            if c {
+                m.push("cover");
+            }
+            t.missing = m.join(", ");
+        }
+        artists = Vec::new();
+        albums = Vec::new();
+    } else if term.is_empty() {
         let rows: Vec<(Id, String, i64, i64)> = sqlx::query_as(
             "SELECT ar.id, ar.name, (SELECT COUNT(*) FROM albums al WHERE al.artist_id = ar.id), \
              (SELECT COUNT(*) FROM tracks t WHERE t.artist_id = ar.id) FROM artists ar ORDER BY ar.name LIMIT ? OFFSET ?",
@@ -216,6 +269,8 @@ pub(crate) async fn index(
         page,
         has_more,
         total_artists,
+        missing,
+        online: super::meta::online(&st).await,
     }))
 }
 
@@ -264,6 +319,7 @@ struct AlbumPage {
     album: AlbumRow,
     artist_id: Id,
     tracks: Vec<TrackRow>,
+    online: bool,
 }
 
 pub(crate) async fn album(
@@ -300,6 +356,7 @@ pub(crate) async fn album(
         album,
         artist_id,
         tracks,
+        online: super::meta::online(&st).await,
     }))
 }
 
@@ -323,6 +380,7 @@ struct TrackPage {
     writable: bool,
     overridden: bool,
     cover: Option<String>,
+    online: bool,
 }
 
 /// True when the file can be opened for writing (false on read-only mounts / permissions).
@@ -422,20 +480,21 @@ pub(crate) async fn track(
         writable,
         overridden,
         cover,
+        online: super::meta::online(&st).await,
     }))
 }
 
 #[derive(Deserialize)]
 pub(crate) struct TagForm {
-    title: String,
-    artist: String,
-    album: String,
+    pub title: String,
+    pub artist: String,
+    pub album: String,
     #[serde(default)]
-    track_no: String,
+    pub track_no: String,
     #[serde(default)]
-    year: String,
+    pub year: String,
     #[serde(default)]
-    genre: String,
+    pub genre: String,
 }
 
 #[derive(Clone)]
@@ -461,7 +520,7 @@ fn parse_num(s: &str, max: u32) -> Result<Option<u32>, ()> {
 }
 
 impl TagForm {
-    fn validate(&self) -> Result<Tags, &'static str> {
+    pub fn validate(&self) -> Result<Tags, &'static str> {
         let text = |s: &str| {
             let s = s.trim();
             (!s.is_empty() && s.chars().count() <= 300 && !s.chars().any(char::is_control))
@@ -486,9 +545,11 @@ impl TagForm {
     }
 }
 
-/// Writes the tags into the audio file's primary tag with lofty.
-pub(crate) fn write_file_tags(path: &FsPath, t: &Tags) -> anyhow::Result<()> {
+/// Writes the tags (and, if given, a front cover image) into the audio file's primary tag
+/// with lofty, atomically.
+pub(crate) fn write_file_tags(path: &FsPath, t: &Tags, cover: Option<&[u8]>) -> anyhow::Result<()> {
     use lofty::config::WriteOptions;
+    use lofty::picture::{MimeType, Picture, PictureType};
     use lofty::prelude::*;
     use lofty::tag::Tag;
     let mut f = lofty::read_from_path(path)?;
@@ -513,6 +574,20 @@ pub(crate) fn write_file_tags(path: &FsPath, t: &Tags) -> anyhow::Result<()> {
     match &t.genre {
         Some(g) => tag.set_genre(g.clone()),
         None => tag.remove_genre(),
+    }
+    if let Some(img) = cover {
+        let mime = match image::guess_format(img) {
+            Ok(image::ImageFormat::Png) => MimeType::Png,
+            Ok(image::ImageFormat::Jpeg) => MimeType::Jpeg,
+            _ => anyhow::bail!("cover is not a JPEG or PNG image"),
+        };
+        tag.remove_picture_type(PictureType::CoverFront);
+        tag.push_picture(Picture::new_unchecked(
+            PictureType::CoverFront,
+            Some(mime),
+            None,
+            img.to_vec(),
+        ));
     }
     // Write into a copy and swap it in atomically: lofty truncates and rewrites in place, so a
     // failed write (disk full, I/O error, crash) would otherwise cut the audio off.
@@ -643,19 +718,38 @@ pub(crate) async fn save_track(
         Ok(t) => t,
         Err(m) => return Ok(flash(&st, &back, &format!("!{m}"))),
     };
-    let path: String = sqlx::query_scalar("SELECT path FROM tracks WHERE id = ?")
+    let msg = match store_tags(&st, id, &tags, None).await {
+        Ok(Some(m)) => m,
+        Ok(None) => return Err(StatusCode::NOT_FOUND.into_response()),
+        Err(e) => return Err(super::fail(e)),
+    };
+    tracing::info!("tags of track {id} edited by {}", a.0.username);
+    Ok(flash(&st, &back, &msg))
+}
+
+/// Saves tags (and optionally a front cover) for a track: into the file when it is writable
+/// (atomic rewrite), else into `tag_overrides` (and the cover as the album cover in the
+/// database). Updates the library rows. Returns a user message, `None` if the track is unknown.
+pub(crate) async fn store_tags(
+    st: &AppState,
+    id: Id,
+    tags: &Tags,
+    cover: Option<Vec<u8>>,
+) -> anyhow::Result<Option<String>> {
+    let Some(path) = sqlx::query_scalar::<_, String>("SELECT path FROM tracks WHERE id = ?")
         .bind(id)
         .fetch_optional(&st.db)
-        .await
-        .or_fail()?
-        .ok_or_else(|| StatusCode::NOT_FOUND.into_response())?;
+        .await?
+    else {
+        return Ok(None);
+    };
     let p = PathBuf::from(&path);
-    let t2 = tags.clone();
+    let (t2, c2) = (tags.clone(), cover.clone());
     let written = tokio::task::spawn_blocking(move || -> Result<(i64, i64), String> {
         if !is_writable(&p) {
             return Err("file is read-only".into());
         }
-        write_file_tags(&p, &t2).map_err(|e| e.to_string())?;
+        write_file_tags(&p, &t2, c2.as_deref()).map_err(|e| e.to_string())?;
         let m = std::fs::metadata(&p).map_err(|e| e.to_string())?;
         let mtime = m
             .modified()
@@ -665,18 +759,14 @@ pub(crate) async fn save_track(
             .unwrap_or(0);
         Ok((mtime, m.len() as i64))
     })
-    .await
-    .or_fail()?;
-    apply_db_tags(&st, id, &tags, written.as_ref().ok().copied())
-        .await
-        .or_fail()?;
-    let msg = match &written {
+    .await?;
+    apply_db_tags(st, id, tags, written.as_ref().ok().copied()).await?;
+    let mut msg = match &written {
         Ok(_) => {
             sqlx::query("DELETE FROM tag_overrides WHERE track_id = ?")
                 .bind(id)
                 .execute(&st.db)
-                .await
-                .or_fail()?;
+                .await?;
             "Tags saved to the file and the library.".to_string()
         }
         Err(why) => {
@@ -695,13 +785,35 @@ pub(crate) async fn save_track(
             .bind(&tags.genre)
             .bind(now())
             .execute(&st.db)
-            .await
-            .or_fail()?;
+            .await?;
             format!("Saved in the library database only ({why}); the file itself was not changed.")
         }
     };
-    tracing::info!("tags of track {id} edited by {}", a.0.username);
-    Ok(flash(&st, &back, &msg))
+    if let Some(img) = cover {
+        // Embedded in the file (writable) or kept as the album cover in the database.
+        let dir = st.config.covers_dir();
+        let cover_id = tokio::task::spawn_blocking(move || {
+            std::fs::create_dir_all(&dir)?;
+            scanner::save_cover(&dir, &img)
+        })
+        .await??;
+        sqlx::query("UPDATE tracks SET cover_id = ? WHERE id = ?")
+            .bind(&cover_id)
+            .bind(id)
+            .execute(&st.db)
+            .await?;
+        sqlx::query(
+            "UPDATE albums SET cover_id = ? WHERE id = (SELECT album_id FROM tracks WHERE id = ?)",
+        )
+        .bind(&cover_id)
+        .bind(id)
+        .execute(&st.db)
+        .await?;
+        if written.is_err() {
+            msg.push_str(" The cover was saved as the album cover in the library.");
+        }
+    }
+    Ok(Some(msg))
 }
 
 // ---------- upload ----------
@@ -748,6 +860,18 @@ fn bad(code: StatusCode, msg: &str) -> Response {
 /// Validates a client file name: a single plain path segment with an allowed audio extension.
 /// Anything that looks like a path (separators, `..`, leading dot, control chars) is rejected.
 pub(crate) fn check_upload_name(name: &str) -> Result<(String, String), &'static str> {
+    let clean = check_name(name)?;
+    let ext = clean
+        .rsplit_once('.')
+        .map(|(_, e)| e.to_ascii_lowercase())
+        .filter(|e| UPLOAD_EXT.contains(&e.as_str()))
+        .ok_or("not an allowed audio file type")?;
+    Ok((clean, ext))
+}
+
+/// Validates a file or folder name (no extension rule): a single plain path segment without
+/// separators, leading dot, control or format characters; Windows-hostile characters become `_`.
+pub(crate) fn check_name(name: &str) -> Result<String, &'static str> {
     let n = name.trim();
     if n.is_empty() || n.len() > 200 {
         return Err("bad file name length");
@@ -758,11 +882,6 @@ pub(crate) fn check_upload_name(name: &str) -> Result<(String, String), &'static
     {
         return Err("invalid file name");
     }
-    let ext = n
-        .rsplit_once('.')
-        .map(|(_, e)| e.to_ascii_lowercase())
-        .filter(|e| UPLOAD_EXT.contains(&e.as_str()))
-        .ok_or("not an allowed audio file type")?;
     let clean: String = n
         .chars()
         .map(|c| {
@@ -773,7 +892,7 @@ pub(crate) fn check_upload_name(name: &str) -> Result<(String, String), &'static
             }
         })
         .collect();
-    Ok((clean, ext))
+    Ok(clean)
 }
 
 /// Folder name from a tag value: no separators/specials/format characters, no leading/trailing
