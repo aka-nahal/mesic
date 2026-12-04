@@ -447,6 +447,73 @@ details.ren input[type=text] { width: 220px; }
 .check.inl { display: inline-flex; margin: 0 14px 0 0; }
 .warn-text { color: var(--warn); }
 
+/* ---------- setup wizard ---------- */
+body.setup { align-items: center; justify-content: center; padding: 16px; }
+.wizard { width: 720px; max-width: 100%; }
+.wiz-main { display: flex; min-height: 420px; }
+.wiz-art {
+  flex: none; width: 168px; padding: 18px 12px; color: #fff;
+  background: linear-gradient(180deg, var(--navy), var(--title-end) 70%, var(--bg));
+  box-shadow: inset -1px 0 var(--shadow);
+}
+.wiz-pic {
+  width: 128px; height: 128px; margin: 0 auto 18px;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32' shape-rendering='crispEdges'%3E%3Cpath fill='%23000' d='M2 3h26v20H2zM12 23h8v2h-8zM8 25h16v3H8z'/%3E%3Cpath fill='%23c0c0c0' d='M3 4h24v18H3zM9 26h14v1H9z'/%3E%3Cpath fill='%23fff' d='M3 4h24v1H3zM3 4h1v18H3z'/%3E%3Cpath fill='%23808080' d='M4 21h23v1H4zM26 5h1v17h-1z'/%3E%3Cpath fill='%23000' d='M5 6h20v14H5z'/%3E%3Cpath fill='%23008080' d='M6 7h18v12H6z'/%3E%3Cpath fill='%23ffff00' d='M13 8h9v2h-9zM13 10h1v6h-1zM21 10h1v4h-1zM10 15h4v3h-4zM18 13h4v3h-4z'/%3E%3Cpath fill='%23fff' d='M8 9h1v1H8zM23 17h1v1h-1z'/%3E%3C/svg%3E") center / 128px no-repeat;
+}
+.wiz-steps { list-style: none; margin: 0; padding: 0; font: 400 15px/1.3 var(--pixel); letter-spacing: .2px; }
+.wiz-steps li { position: relative; padding: 4px 0 4px 18px; opacity: .8; }
+.wiz-steps li.on { font-weight: 700; opacity: 1; }
+.wiz-steps li.on::before { content: ""; position: absolute; left: 3px; top: 50%; margin-top: -4px; border: 4px solid transparent; border-left: 5px solid currentColor; border-right: 0; }
+.wiz-steps li.past::before { content: "\2713"; position: absolute; left: 1px; font: 700 13px/20px var(--sans); }
+.wiz-body { flex: 1; min-width: 0; padding: 16px 20px 18px; }
+.wiz-body h1 { margin-bottom: 10px; }
+.wiz-body h2 { margin-top: 18px; }
+.wiz-count { margin: 0 0 6px; color: var(--muted); font: 400 14px/1.2 var(--pixel); }
+.wiz-form { max-width: 320px; }
+.wiz-alert {
+  display: flex; gap: 12px; align-items: flex-start; margin: 0 0 14px; padding: 10px 12px;
+  background: #ffffe1; box-shadow: var(--thin-sunken);
+}
+.wiz-alert p { margin: 0 0 6px; }
+.wiz-alert ul { margin: 0; padding-left: 18px; }
+.wiz-alert li { margin: 4px 0; }
+.wiz-alert code { overflow-wrap: anywhere; }
+.warn-icon {
+  flex: none; width: 32px; height: 32px;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' shape-rendering='crispEdges'%3E%3Cpath fill='%23000' d='M7 1h2v2h1v2h1v2h1v2h1v2h1v2h1v3H1v-3h1v-2h1V9h1V7h1V5h1V3h1z'/%3E%3Cpath fill='%23ffd800' d='M7 3h2v2h1v2h1v2h1v2h1v2h1v1H2v-1h1v-2h1V9h1V7h1V5h1z'/%3E%3Cpath fill='%23000' d='M7 6h2v4H7zM7 11h2v2H7z'/%3E%3C/svg%3E") center / 32px no-repeat;
+}
+table.facts { margin-bottom: 14px; }
+table.facts th { width: 150px; box-shadow: none; background: none; font: 400 14px/1.3 var(--sans); }
+table.facts tbody tr:hover td { background: none; }
+.path-cell { overflow-wrap: anywhere; }
+.copy-row { display: flex; gap: 6px; align-items: center; margin-bottom: 8px; }
+.copy-row input { flex: 1; min-width: 0; font-family: var(--mono); font-size: 13px; }
+.copy-row code { flex: 1; min-width: 0; }
+.secret .copy-row { margin: 4px 0 0; }
+.wiz-list { margin: 0 0 10px; padding-left: 20px; }
+.wiz-list li { margin: 3px 0; }
+.wiz-map { margin: 0 0 14px; padding: 4px 10px; background: var(--field); box-shadow: var(--sunken); }
+.wiz-map div { display: grid; grid-template-columns: 130px 1fr; gap: 10px; padding: 4px 0; border-bottom: 1px solid #e6e6e6; }
+.wiz-map div:last-child { border-bottom: 0; }
+.wiz-map dt { font: 700 14px/1.4 var(--sans); }
+.wiz-map dd { margin: 0; font-size: 13px; line-height: 1.45; }
+.wiz-actions {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+  padding: 10px 12px 9px; border-top: 1px solid var(--shadow); box-shadow: inset 0 1px var(--hi);
+}
+.wiz-actions form { margin: 0; }
+.wiz-nav { display: flex; gap: 6px; margin-left: auto; }
+.wiz-nav .btn, .wiz-nav button { min-width: 96px; }
+
+/* getting started checklist (dashboard) */
+.checklist .checks { list-style: none; margin: 0; padding: 12px 14px 4px; }
+.checks li { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; }
+.checks li.done span:last-child { color: var(--muted); text-decoration: line-through; }
+.chk { flex: none; width: 18px; height: 18px; background: var(--field) center / 12px 12px no-repeat; box-shadow: var(--sunken); }
+.checks li.done .chk {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 7 7' shape-rendering='crispEdges'%3E%3Cpath d='M6 0h1v1H6zM5 1h2v1H5zM0 2h1v1H0zM4 2h3v1H4zM0 3h2v1H0zM3 3h3v1H3zM0 4h5v1H0zM1 5h3v1H1zM2 6h1v1H2z'/%3E%3C/svg%3E");
+}
+
 /* ---------- chunky scrollbars ---------- */
 ::-webkit-scrollbar { width: 16px; height: 16px; }
 ::-webkit-scrollbar-track { background: var(--dither); }
@@ -490,4 +557,24 @@ details.ren input[type=text] { width: 220px; }
   .taskbar { position: static; flex-wrap: wrap; }
   .task { flex: 1; max-width: none; }
   .tray { margin-left: 0; flex-basis: 100%; justify-content: center; }
+}
+@media (max-width: 620px) {
+  body.setup { padding: 8px; justify-content: flex-start; }
+  .wiz-main { flex-direction: column; min-height: 0; }
+  .wiz-art { width: auto; display: flex; align-items: center; gap: 10px; padding: 8px 12px; background: linear-gradient(90deg, var(--navy), var(--title-end)); box-shadow: none; }
+  .wiz-pic { width: 40px; height: 40px; margin: 0; background-size: 40px; flex: none; }
+  .wiz-steps li { display: none; padding: 0; }
+  .wiz-steps li.on { display: block; font-size: 17px; }
+  .wiz-steps li.on::before { display: none; }
+  .wiz-body { padding: 12px 12px 14px; }
+  .wiz-form { max-width: none; }
+  table.facts { display: table; }
+  table.facts th { width: 110px; }
+  .wiz-map div { grid-template-columns: 1fr; gap: 0; }
+  .wiz-actions { padding: 8px; }
+  .wiz-nav { flex: 1; }
+  .wiz-nav .btn, .wiz-nav button, .wiz-nav form { flex: 1; min-width: 0; }
+  .wiz-nav form button { width: 100%; }
+  .wiz-skip { flex-basis: 100%; }
+  .wiz-skip button { width: 100%; }
 }

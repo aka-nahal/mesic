@@ -10,7 +10,17 @@ use tower::ServiceExt;
 pub(super) const HOST: &str = "mesic.test";
 pub(super) const ORIGIN: &str = "http://mesic.test";
 
+/// An onboarded install (setup wizard finished), which most tests exercise.
 pub(super) async fn setup() -> (tempfile::TempDir, AppState) {
+    let (dir, st) = fresh().await;
+    crate::db::set_setting(&st.db, "onboarding_done", "true")
+        .await
+        .unwrap();
+    (dir, st)
+}
+
+/// A fresh install: empty database, onboarding pending.
+pub(super) async fn fresh() -> (tempfile::TempDir, AppState) {
     let dir = tempfile::tempdir().unwrap();
     let cfg = Config::for_test(dir.path());
     std::fs::create_dir_all(&cfg.data_dir).unwrap();
@@ -639,7 +649,7 @@ fn log_ring_buffer() {
         .any(|l| l.message.contains("ring buffer test line") && l.message.contains("user=x")));
 }
 
-async fn add_track(st: &AppState, id: Id, title: &str) {
+pub(super) async fn add_track(st: &AppState, id: Id, title: &str) {
     sqlx::query("INSERT OR IGNORE INTO artists(id, name, created_at) VALUES (1, 'Artist', 0)")
         .execute(&st.db)
         .await

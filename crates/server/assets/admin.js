@@ -24,6 +24,37 @@
     for (var i = 0; i < boxes.length; i++) boxes[i].checked = t.checked;
   });
 
+  // <button data-copy="id"> copies the value (input) or text of element #id.
+  document.addEventListener("click", function (e) {
+    var b = e.target.closest && e.target.closest("button[data-copy]");
+    if (!b) return;
+    var t = document.getElementById(b.getAttribute("data-copy"));
+    if (!t) return;
+    var text = t.value != null ? t.value : t.textContent;
+    var label = b.getAttribute("data-label") || b.textContent;
+    b.setAttribute("data-label", label);
+    function done(ok) {
+      b.textContent = ok ? "Copied" : "Press Ctrl+C";
+      setTimeout(function () { b.textContent = label; }, 1500);
+    }
+    function fallback() {
+      if (t.select) t.select();
+      else {
+        var r = document.createRange();
+        r.selectNodeContents(t);
+        var sel = window.getSelection();
+        sel.removeAllRanges();
+        sel.addRange(r);
+      }
+      var ok = false;
+      try { ok = document.execCommand("copy"); } catch (err) { /* unsupported */ }
+      done(ok);
+    }
+    if (navigator.clipboard && window.isSecureContext) {
+      navigator.clipboard.writeText(text).then(function () { done(true); }, fallback);
+    } else fallback();
+  });
+
   function el(tag, cls, text) {
     var n = document.createElement(tag);
     if (cls) n.className = cls;

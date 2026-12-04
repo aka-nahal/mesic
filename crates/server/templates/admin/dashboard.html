@@ -2,6 +2,18 @@
 {% block title %}Dashboard{% endblock %}
 {% block content %}
 <h1>Dashboard</h1>
+{% if let Some(items) = checklist %}
+<section class="win dialog checklist" aria-labelledby="gs-title">
+  <div class="titlebar"><span class="tb-title" id="gs-title">Getting started</span></div>
+  <ul class="checks">
+  {% for i in items %}<li{% if i.done %} class="done"{% endif %}><span class="chk" role="img" aria-label="{% if i.done %}done{% else %}to do{% endif %}"></span>{% if i.done %}<span>{{ i.label }}</span>{% else %}<a href="{{ i.href }}">{{ i.label }}</a>{% endif %}</li>
+  {% endfor %}</ul>
+  <div class="dialog-actions">
+    <a class="btn sm" href="/admin/setup">Open setup wizard</a>
+    <form method="post" action="/admin/setup/checklist/hide"><button class="sm" type="submit">Hide</button></form>
+  </div>
+</section>
+{% endif %}
 {% if let Some((v, url)) = update.available %}
 <section class="win dialog update-dlg" aria-labelledby="upd-title">
   <div class="titlebar"><span class="tb-title" id="upd-title">Update available</span></div>

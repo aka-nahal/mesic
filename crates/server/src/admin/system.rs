@@ -26,6 +26,7 @@ pub(crate) struct Stat {
 #[template(path = "admin/dashboard.html")]
 struct Dashboard {
     c: Ctx,
+    checklist: Option<Vec<super::setup::CheckItem>>,
     stats: Vec<Stat>,
     scan: ScanView,
     update: UpdateView,
@@ -153,6 +154,7 @@ pub(crate) async fn dashboard(
     ];
     Ok(render(&Dashboard {
         c: Ctx::new(&st, &a, "dashboard", &f),
+        checklist: super::setup::checklist(&st, &a).await?,
         stats,
         scan: ScanView::from(st.scan_status()),
         update: UpdateView::load(&st).await,

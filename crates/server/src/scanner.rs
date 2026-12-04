@@ -79,7 +79,7 @@ fn mtime_of(m: &std::fs::Metadata) -> i64 {
         .unwrap_or(0)
 }
 
-fn is_audio(p: &Path) -> bool {
+pub(crate) fn is_audio(p: &Path) -> bool {
     p.extension()
         .and_then(|e| e.to_str())
         .is_some_and(|e| AUDIO_EXT.contains(&e.to_ascii_lowercase().as_str()))

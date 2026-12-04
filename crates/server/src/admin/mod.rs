@@ -23,11 +23,14 @@ mod library;
 mod live;
 pub mod logs;
 mod meta;
+mod setup;
 mod system;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod tests_files;
+#[cfg(test)]
+mod tests_setup;
 #[cfg(test)]
 mod tests_update;
 mod users;
@@ -93,11 +96,19 @@ pub fn router() -> Router<AppState> {
         .route("/admin/groups/{code}/end", post(live::end_group))
         .route("/admin/analysis", get(live::analysis))
         .route("/admin/analysis/{action}", post(live::analysis_action))
+        .route("/admin/setup", get(setup::wizard))
+        .route("/admin/setup/password", post(setup::password))
+        .route("/admin/setup/scan", post(setup::scan))
+        .route("/admin/setup/app-password", post(setup::app_password))
+        .route("/admin/setup/finish", post(setup::finish))
+        .route("/admin/setup/skip", post(setup::skip))
+        .route("/admin/setup/checklist/hide", post(setup::hide_checklist))
         .layer(middleware::from_fn(security_headers))
 }
 
 /// Admin page extractor: `AdminSession` (login redirect / 403) plus, for any non-GET/HEAD
 /// request, a same-origin check of Origin/Referer against Host or PUBLIC_URL (CSRF defence).
+/// Full-page GETs go to the setup wizard until onboarding is finished or skipped.
 pub(crate) struct Admin(pub mesic_core::User);
 
 impl FromRequestParts<AppState> for Admin {
@@ -105,6 +116,9 @@ impl FromRequestParts<AppState> for Admin {
     async fn from_request_parts(parts: &mut Parts, st: &AppState) -> Result<Self, Response> {
         check_origin(parts, st)?;
         let AdminSession(u) = AdminSession::from_request_parts(parts, st).await?;
+        if setup::is_full_page(parts) && !setup::done(st).await {
+            return Err(Redirect::to("/admin/setup").into_response());
+        }
         Ok(Admin(u))
     }
 }
@@ -419,7 +433,12 @@ async fn login(
         Ok(u) if u.role == Role::Admin => match auth::create_session(&st, u.id, &headers).await {
             Ok(cookie) => {
                 tracing::info!("admin login: {}", u.username);
-                let mut r = Redirect::to("/admin").into_response();
+                let to = if setup::done(&st).await {
+                    "/admin"
+                } else {
+                    "/admin/setup"
+                };
+                let mut r = Redirect::to(to).into_response();
                 r.headers_mut().insert(header::SET_COOKIE, cookie);
                 r
             }

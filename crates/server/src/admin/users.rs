@@ -101,7 +101,7 @@ pub(crate) async fn create(
     }
 }
 
-async fn username(st: &AppState, id: Id) -> Result<String, Response> {
+pub(crate) async fn username(st: &AppState, id: Id) -> Result<String, Response> {
     sqlx::query_scalar::<_, String>("SELECT username FROM users WHERE id = ?")
         .bind(id)
         .fetch_optional(&st.db)
@@ -409,20 +409,35 @@ pub(crate) async fn subsonic(
     Form(f): Form<SubsonicForm>,
 ) -> PageResult {
     let name = username(&st, id).await?;
-    let back = format!("/admin/users/{id}");
-    let (pw, msg) = match f.action.as_str() {
+    let (pw, msg) = subsonic_apply(&st, &a.0.username, id, &name, &f.action, &f.password).await?;
+    if pw.is_some() {
+        // Render directly so the password is shown once and never lands in a URL or history.
+        let c = Ctx::with_msg(&st, &a, "users", Some(msg.into()), false);
+        return detail_page(&st, &a, id, c, pw).await;
+    }
+    Ok(flash(&st, &format!("/admin/users/{id}"), msg))
+}
+
+/// Applies a Subsonic app password `action` ("generate" / "set" / "clear") for user `id`.
+/// Returns the generated password (to show once) and a flash message (`!` prefix = error);
+/// Err for an unknown action.
+pub(crate) async fn subsonic_apply(
+    st: &AppState,
+    by: &str,
+    id: Id,
+    name: &str,
+    action: &str,
+    password: &str,
+) -> Result<(Option<String>, &'static str), Response> {
+    let (pw, msg) = match action {
         "generate" => (
             Some(auth::random_token(18)),
             "New Subsonic app password generated.",
         ),
         "set" => {
-            let p = f.password.trim().to_string();
+            let p = password.trim().to_string();
             if p.len() < 8 || p.len() > 128 {
-                return Ok(flash(
-                    &st,
-                    &back,
-                    "!Subsonic app password must be 8-128 characters.",
-                ));
+                return Ok((None, "!Subsonic app password must be 8-128 characters."));
             }
             (Some(p), "Subsonic app password set.")
         }
@@ -432,25 +447,15 @@ pub(crate) async fn subsonic(
         ),
         _ => return Err(StatusCode::BAD_REQUEST.into_response()),
     };
-    let saved = crate::subsonic::auth::set_subsonic_password(&st, id, pw.as_deref()).await;
+    let saved = crate::subsonic::auth::set_subsonic_password(st, id, pw.as_deref()).await;
     if saved.is_err() {
-        return Ok(flash(
-            &st,
-            &back,
+        return Ok((
+            None,
             "!Could not save the Subsonic app password (it may be in use by another account).",
         ));
     }
-    tracing::info!(
-        "subsonic app password of '{name}' {} by {}",
-        f.action,
-        a.0.username
-    );
-    if f.action == "generate" {
-        // Render directly so the password is shown once and never lands in a URL or history.
-        let c = Ctx::with_msg(&st, &a, "users", Some(msg.into()), false);
-        return detail_page(&st, &a, id, c, pw).await;
-    }
-    Ok(flash(&st, &back, msg))
+    tracing::info!("subsonic app password of '{name}' {action} by {by}");
+    Ok((pw.filter(|_| action == "generate"), msg))
 }
 
 pub(crate) async fn revoke_device(

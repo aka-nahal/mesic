@@ -112,6 +112,12 @@ pub async fn set_password(state: &AppState, user_id: Id, password: &str) -> AppR
         .bind(user_id)
         .execute(&state.db)
         .await?;
+    // A generated first-admin password is replaced now: stop nagging about it.
+    sqlx::query("DELETE FROM settings WHERE key = ? AND value = ?")
+        .bind(KEY_GENERATED_PASSWORD)
+        .bind(user_id.to_string())
+        .execute(&state.db)
+        .await?;
     revoke_access_tokens(state, user_id).await?;
     Ok(())
 }
@@ -127,8 +133,13 @@ pub async fn revoke_access_tokens(state: &AppState, user_id: Id) -> AppResult<()
     Ok(())
 }
 
+/// Setting holding the id of the first admin while it still has the password generated at
+/// startup (no ADMIN_PASSWORD); removed by [`set_password`] for that user.
+pub const KEY_GENERATED_PASSWORD: &str = "admin_password_generated";
+
 /// Creates the first admin from ADMIN_USER/ADMIN_PASSWORD when no users exist
-/// (generates and logs a password if none is configured).
+/// (generates and logs a password if none is configured). Runs only on an empty users table, so
+/// ADMIN_PASSWORD is never re-applied on restart: a password changed in the panel stays.
 pub async fn bootstrap_admin(state: &AppState) -> anyhow::Result<()> {
     let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM users")
         .fetch_one(&state.db)
@@ -141,17 +152,20 @@ pub async fn bootstrap_admin(state: &AppState) -> anyhow::Result<()> {
         .admin_user
         .clone()
         .unwrap_or_else(|| "admin".into());
-    let pw = match &state.config.admin_password {
-        Some(p) => p.clone(),
+    let (pw, generated) = match &state.config.admin_password {
+        Some(p) => (p.clone(), false),
         None => {
             let p = random_token(12);
             tracing::warn!("no ADMIN_PASSWORD set; created admin '{user}' with password: {p}");
-            p
+            (p, true)
         }
     };
-    create_user(state, &user, &pw, Role::Admin)
+    let id = create_user(state, &user, &pw, Role::Admin)
         .await
         .map_err(|e| anyhow::anyhow!("{e:?}"))?;
+    if generated {
+        crate::db::set_setting(&state.db, KEY_GENERATED_PASSWORD, &id.to_string()).await?;
+    }
     tracing::info!("created admin user '{user}'");
     Ok(())
 }

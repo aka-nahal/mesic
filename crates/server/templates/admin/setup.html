@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="htmx-config" content='{"includeIndicatorStyles":false,"allowEval":false,"allowScriptTags":false}'>
+<title>Setup · Mesic admin</title>
+<link rel="preload" href="/admin/assets/fonts/pixelify-sans-400.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/admin/assets/admin.css">
+<script src="/admin/assets/htmx-2.0.4.min.js" defer></script>
+<script src="/admin/assets/htmx-ext-sse-2.2.2.js" defer></script>
+<script src="/admin/assets/admin.js" defer></script>
+</head>
+<body class="setup">
+<main class="wizard win" aria-labelledby="wiz-h">
+  <div class="titlebar"><span class="tb-icon" aria-hidden="true"></span><span class="tb-title">Mesic Setup</span><span class="tb-btns" aria-hidden="true"><span class="tb-close"></span></span></div>
+  <div class="wiz-main">
+    <div class="wiz-art">
+      <div class="wiz-pic" aria-hidden="true"></div>
+      <ol class="wiz-steps" aria-label="Setup steps">
+      {% for s in steps %}<li{% if loop.index == step %} class="on" aria-current="step"{% else if loop.index < step %} class="past"{% endif %}>{{ s }}</li>
+      {% endfor %}</ol>
+    </div>
+    <div class="wiz-body">
+      <p class="wiz-count">Step {{ step }} of {{ steps.len() }}</p>
+{% if let Some(m) = msg %}<div class="flash{% if err %} err{% endif %}" role="status"><span class="flash-icon" aria-hidden="true"></span><span>{{ m }}</span></div>{% endif %}
+{% if step == 1 %}
+      <h1 id="wiz-h">Welcome to Mesic</h1>
+      <p>This wizard takes your new server from first login to music playing in an app: secure your account, check the music folder, then connect an app. It takes about two minutes.</p>
+      {% if generated %}
+      <div class="wiz-alert" role="alert"><span class="warn-icon" aria-hidden="true"></span><div><b>Change your password now.</b> This account was created with a generated password that was printed to the server log. Anyone who can read the log can sign in as you.</div></div>
+      {% endif %}
+      <h2>Secure your account</h2>
+      <p class="small muted">{% if from_env %}ADMIN_PASSWORD only created this account on the first start. It is never applied again, so a password you set here stays after restarts.{% else %}Choose a new password for <b>{{ user }}</b>. Your other sessions and app logins are signed out.{% endif %}</p>
+      <form method="post" action="/admin/setup/password" class="wiz-form">
+        <input type="text" name="username" value="{{ user }}" autocomplete="username" hidden>
+        <div class="field"><label for="pw">New password</label><input id="pw" type="password" name="password" minlength="4" autocomplete="new-password" required></div>
+        <div class="field"><label for="pw2">Type it again</label><input id="pw2" type="password" name="confirm" minlength="4" autocomplete="new-password" required></div>
+        <button{% if generated %} class="primary"{% endif %} type="submit">Change password</button>
+      </form>
+      {% if !generated %}<p class="small muted gap-top">Happy with your current password? Click Next.</p>{% endif %}
+{% else if step == 2 %}
+      <h1 id="wiz-h">Music library</h1>
+      <p>Mesic plays the audio files in its music folder (<code>MUSIC_DIR</code>). This is what the server sees:</p>
+      {% if let Some(l) = lib %}
+      <table class="facts">
+      <tbody>
+      <tr><th scope="row">Music folder</th><td class="mono path-cell">{{ l.dir }}</td></tr>
+      <tr><th scope="row">Exists</th><td>{% if l.exists %}<span class="badge ok">yes</span>{% else %}<span class="badge bad">no</span>{% endif %}</td></tr>
+      <tr><th scope="row">Readable</th><td>{% if l.readable %}<span class="badge ok">yes</span>{% else %}<span class="badge bad">no</span>{% endif %}</td></tr>
+      <tr><th scope="row">Writable</th><td>{% if l.writable %}<span class="badge ok">yes</span>{% else %}<span class="badge warn">read-only</span> <span class="small muted">fine for playing; tag edits are kept in the database</span>{% endif %}</td></tr>
+      <tr><th scope="row">Audio files</th><td><b>{{ l.audio_files }}{% if l.capped %}+{% endif %}</b></td></tr>
+      <tr><th scope="row">Tracks in library</th><td><b>{{ l.tracks }}</b>{% if l.tracks == 0 && l.audio_files > 0 %} <span class="small muted">(run a scan to add them)</span>{% endif %}</td></tr>
+      </tbody>
+      </table>
+      {% if l.audio_files == 0 %}
+      <div class="wiz-alert"><span class="warn-icon" aria-hidden="true"></span><div>
+        <p><b>The music folder is {% if !l.exists %}missing{% else if !l.readable %}not readable{% else %}empty{% endif %}.</b> In Docker it must be mounted at <code>/music</code>:</p>
+        <ul>
+          <li><b>Docker Compose:</b> <code>deploy/docker-compose.yml</code> mounts <code>${MUSIC_HOST_DIR:-./music}:/music</code>. Put <code>MUSIC_HOST_DIR=/path/to/your/music</code> in <code>.env</code>, then run <code>docker compose up -d</code>.</li>
+          <li><b>Coolify:</b> Persistent Storage, add a directory mount with your music folder as source and <code>/music</code> as destination path, then redeploy.</li>
+          <li>Or add files later with Upload in the panel.</li>
+        </ul>
+      </div></div>
+      {% endif %}
+      {% endif %}
+      <h2>Scan</h2>
+      <div class="box" hx-ext="sse" sse-connect="/admin/scan/events" sse-swap="status">
+{% include "admin/scan_status.html" %}
+      </div>
+      <form method="post" action="/admin/setup/scan"><button type="submit">Scan now</button></form>
+      <p class="small muted gap-top">No need to wait: the scan keeps running when you click Next.</p>
+{% else if step == 3 %}
+      <h1 id="wiz-h">Connect apps</h1>
+      <p>Point an app at this address and sign in with your Mesic user name and password.</p>
+      <label for="srv">Server URL</label>
+      <div class="copy-row"><input id="srv" type="text" value="{{ server_url }}" readonly><button type="button" data-copy="srv">Copy</button></div>
+      {% if !url_from_config %}<p class="small muted">Detected from this browser's address. If apps reach the server under another address, set <code>PUBLIC_URL</code> to it (share links use it too).</p>{% endif %}
+      <h2>Mesic apps</h2>
+      <ul class="wiz-list">
+        <li><a href="{{ releases }}" target="_blank" rel="noopener noreferrer">Desktop app</a> for Windows, macOS and Linux</li>
+        <li><a href="{{ releases }}" target="_blank" rel="noopener noreferrer">Android app</a> (APK)</li>
+      </ul>
+      <h2>Subsonic apps (Symfonium, Feishin, …)</h2>
+      <p class="small">These use an app password instead of your login password. Server: the URL above. User name: <b>{{ user }}</b>.</p>
+      {% if let Some(pw) = app_password %}
+      <div class="secret"><div class="small muted">App password for {{ user }}. Copy it now; it is not shown again:</div><div class="copy-row"><code id="apppw" class="mono">{{ pw }}</code><button type="button" class="sm" data-copy="apppw">Copy</button></div></div>
+      {% endif %}
+      <form method="post" action="/admin/setup/app-password"{% if has_app_password && app_password.is_none() %} data-confirm="Replace your current Subsonic app password? Apps using it must sign in again."{% endif %}><button type="submit">{% if has_app_password %}Generate a new app password{% else %}Generate app password{% endif %}</button></form>
+      <p class="small muted gap-top">Accounts for other people are made on the Users page; each gets their own login and app password.</p>
+{% else %}
+      <h1 id="wiz-h">You're all set</h1>
+      <p>Mesic is ready to play. Here is what each part of the panel is for:</p>
+      <dl class="wiz-map">
+      {% for m in map %}<div><dt>{{ m.0 }}</dt><dd>{{ m.2 }}</dd></div>
+      {% endfor %}</dl>
+      <p class="small muted">You can run this wizard again from Settings.</p>
+{% endif %}
+    </div>
+  </div>
+  <div class="wiz-actions">
+    <form method="post" action="/admin/setup/skip" class="wiz-skip"><button type="submit">Skip setup</button></form>
+    <div class="wiz-nav">
+      {% if step > 1 %}<a class="btn" href="/admin/setup?step={{ step - 1 }}">&lt; Back</a>{% else %}<button type="button" disabled>&lt; Back</button>{% endif %}
+      {% if step < steps.len() %}<a class="btn primary" href="/admin/setup?step={{ step + 1 }}">Next &gt;</a>{% else %}<form method="post" action="/admin/setup/finish"><button class="primary" type="submit">Go to dashboard</button></form>{% endif %}
+    </div>
+  </div>
+</main>
+</body>
+</html>
