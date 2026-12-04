@@ -6,6 +6,8 @@ use reqwest::{Method, StatusCode};
 use serde::de::DeserializeOwned;
 use url::Url;
 
+pub use reqwest;
+
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
     #[error("invalid server url: {0}")]
@@ -18,6 +20,20 @@ pub enum Error {
     NoSession,
 }
 pub type Result<T> = std::result::Result<T, Error>;
+
+impl Error {
+    /// HTTP status of a non-2xx answer.
+    pub fn status(&self) -> Option<u16> {
+        match self {
+            Error::Status { status, .. } => Some(*status),
+            _ => None,
+        }
+    }
+    /// The server could not be reached (offline, DNS, timeout, connection reset).
+    pub fn is_network(&self) -> bool {
+        matches!(self, Error::Http(e) if !e.is_decode() && !e.is_builder())
+    }
+}
 
 type TokenHook = Arc<dyn Fn(&TokenPair) + Send + Sync>;
 
@@ -275,6 +291,23 @@ impl Client {
         s.url = self.resolve(&s.url)?.to_string();
         Ok(s)
     }
+    /// Fetches a (signed) URL from byte `from` on: a Range request when `from > 0`, so an
+    /// interrupted download resumes. The caller checks for 206 vs 200.
+    pub async fn fetch_from(&self, url: &str, from: u64) -> Result<reqwest::Response> {
+        let mut req = self.http.get(self.resolve(url)?);
+        if from > 0 {
+            req = req.header(reqwest::header::RANGE, format!("bytes={from}-"));
+        }
+        check(req.send().await?).await
+    }
+
+    // ---------- devices ----------
+    /// Licence check-in for downloads: returns this device's download key and limits.
+    /// A revoked device or removed user answers 401 (after a failed refresh).
+    pub async fn checkin(&self) -> Result<DeviceCheckin> {
+        self.call(Method::POST, "devices/checkin", None).await
+    }
+
     pub async fn cover(&self, cover_id: &str, size: u32) -> Result<Vec<u8>> {
         let u = self.api_url(&format!("covers/{cover_id}?size={size}"))?;
         Ok(self
@@ -383,5 +416,38 @@ mod tests {
         assert_eq!(c.tokens().unwrap().access_token, "new");
         let seen = srv.await.unwrap();
         assert_eq!(seen[1], "POST /api/v1/auth/refresh HTTP/1.1");
+    }
+
+    #[tokio::test]
+    async fn checkin_and_ranged_fetch() {
+        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = l.local_addr().unwrap();
+        let srv = tokio::spawn(async move {
+            let mut seen = vec![];
+            for _ in 0..2 {
+                let (mut s, _) = l.accept().await.unwrap();
+                let mut buf = vec![0; 4096];
+                let n = s.read(&mut buf).await.unwrap();
+                let req = String::from_utf8_lossy(&buf[..n]).to_string();
+                let (code, body) = if req.starts_with("POST /api/v1/devices/checkin") {
+                    ("200 OK", r#"{"device_id":"d1","download_key":"KEY","downloads_allowed":true,"checkin_interval_days":30,"server_time":5}"#.to_string())
+                } else {
+                    ("206 Partial Content", "56789".to_string())
+                };
+                seen.push(req.to_lowercase());
+                let resp = format!("HTTP/1.1 {code}\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}", body.len());
+                s.write_all(resp.as_bytes()).await.unwrap();
+            }
+            seen
+        });
+        let c = Client::new(&format!("http://{addr}"), Some(serde_json::from_str(&pair("a")).unwrap())).unwrap();
+        let ck = c.checkin().await.unwrap();
+        assert_eq!((ck.download_key.as_str(), ck.checkin_interval_days), ("KEY", 30));
+        let r = c.fetch_from("/api/v1/stream/1?sig=x", 5).await.unwrap();
+        assert_eq!(r.status().as_u16(), 206);
+        assert_eq!(r.text().await.unwrap(), "56789");
+        let seen = srv.await.unwrap();
+        assert!(seen[0].contains("authorization: bearer a"));
+        assert!(seen[1].starts_with("get /api/v1/stream/1?sig=x") && seen[1].contains("range: bytes=5-"));
     }
 }

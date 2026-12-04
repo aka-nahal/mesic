@@ -5,6 +5,7 @@
 	import { api } from '$lib/api';
 	import { playback } from '$lib/playback.svelte';
 	import { initConnect } from '$lib/connect.svelte';
+	import { downloads } from '$lib/downloads.svelte';
 	import MiniPlayer from '$lib/components/MiniPlayer.svelte';
 	import Icon from '$lib/components/Icon.svelte';
 
@@ -17,6 +18,7 @@
 			else {
 				await playback.init().catch((e) => (playback.error = String(e)));
 				initConnect().catch(() => {});
+				downloads.init().catch(() => {});
 			}
 			ready = true;
 		});
@@ -32,6 +34,13 @@
 </script>
 
 <div class="mx-auto flex h-dvh max-w-3xl flex-col">
+	{#if chrome && downloads.offline}
+		<div role="status"><a href="/downloads" class="flex items-center justify-center gap-2 bg-neutral-800 py-1 text-xs text-neutral-300">
+			<Icon name="offline" size={14} />Offline: playing downloads; likes and plays sync later{downloads.lockMessage ? ` · ${downloads.lockMessage}` : ''}
+		</a></div>
+	{:else if chrome && downloads.lockMessage && downloads.items.some((i) => i.state === 'done')}
+		<div role="status"><a href="/downloads" class="block bg-amber-900/40 py-1 text-center text-xs text-amber-200">{downloads.lockMessage}</a></div>
+	{/if}
 	<main class="flex-1 overflow-y-auto px-4 pb-4">
 		{#if ready}{@render children()}{/if}
 	</main>

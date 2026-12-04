@@ -3,19 +3,25 @@
 	import { api } from '$lib/api';
 	import { playback } from '$lib/playback.svelte';
 	import { persistSettings, settings } from '$lib/settings.svelte';
+	import { downloads } from '$lib/downloads.svelte';
+	import { fmtBytes, pickEvictions } from '$lib/dl';
 
 	const tiers = ['low', 'normal', 'high', 'original'] as const;
 	const qualities = [
 		{ key: 'wifiTier', label: 'Wi-Fi streaming' },
-		{ key: 'mobileTier', label: 'Mobile data streaming' },
-		{ key: 'downloadTier', label: 'Downloads' }
+		{ key: 'mobileTier', label: 'Mobile data streaming' }
 	] as const;
+	const limits = [0, 1024, 2048, 5120, 10240, 20480, 51200];
+	const dlTiers = ['low', 'normal', 'high'] as const;
+	const dl = $derived(downloads.status?.settings);
+	let pendingLimit = $state<number | null>(null);
+	const evictPreview = $derived(pendingLimit ? pickEvictions(downloads.items, pendingLimit * 1024 * 1024) : []);
 	const sleepOptions = [15, 30, 45, 60];
 
 	async function logout() {
 		await playback.toggle().catch(() => {});
 		await api.logout();
-		localStorage.removeItem('mesic.resume');
+		localStorage.removeItem('mesic.resume'); // downloads and the download key are wiped in Rust
 		location.href = '/login';
 	}
 	$effect(() => persistSettings());
@@ -33,6 +39,38 @@
 		</label>
 	{/each}
 </section>
+
+{#if dl}
+	<section class="mb-6 space-y-3">
+		<h2 class="flex items-center justify-between font-semibold">Downloads <a href="/downloads" class="text-sm font-normal text-lime-400">Manage ({fmtBytes(downloads.status?.used_bytes ?? 0)})</a></h2>
+		<label class="flex items-center justify-between">Download quality
+			<select value={dl.tier} onchange={(e) => downloads.setSettings({ tier: e.currentTarget.value as (typeof dlTiers)[number] })} class="rounded bg-neutral-900 px-2 py-1">
+				{#each dlTiers as t (t)}<option value={t}>{t}</option>{/each}
+			</select>
+		</label>
+		<label class="flex items-center justify-between">Download on Wi-Fi only
+			<input type="checkbox" checked={dl.wifi_only} onchange={(e) => downloads.setSettings({ wifi_only: e.currentTarget.checked })} class="h-5 w-5 accent-lime-400" />
+		</label>
+		<label class="flex items-center justify-between">Auto-download Liked Songs
+			<input type="checkbox" checked={dl.auto_liked} onchange={(e) => downloads.setSettings({ auto_liked: e.currentTarget.checked })} class="h-5 w-5 accent-lime-400" />
+		</label>
+		<label class="flex items-center justify-between">Storage limit
+			<select value={dl.limit_mb} onchange={(e) => (pendingLimit = Number(e.currentTarget.value))} class="rounded bg-neutral-900 px-2 py-1">
+				{#each limits as l (l)}<option value={l}>{l ? fmtBytes(l * 1024 * 1024) : 'No limit'}</option>{/each}
+			</select>
+		</label>
+		{#if pendingLimit !== null}
+			<div class="rounded bg-neutral-900 p-3 text-sm">
+				<p>{evictPreview.length ? `This removes the ${evictPreview.length} oldest download${evictPreview.length === 1 ? '' : 's'} (${fmtBytes(evictPreview.reduce((s, i) => s + i.bytes, 0))}).` : 'Nothing needs to be removed.'} When full, the oldest downloads make room for new ones.</p>
+				<div class="mt-2 flex gap-2">
+					<button onclick={() => { downloads.setSettings({ limit_mb: pendingLimit ?? 0 }); pendingLimit = null; }} class="rounded-full bg-lime-400 px-3 py-1 font-semibold text-black">Apply</button>
+					<button onclick={() => (pendingLimit = null)} class="rounded-full bg-neutral-800 px-3 py-1">Cancel</button>
+				</div>
+			</div>
+		{/if}
+		<p class="text-xs text-neutral-500">Downloads are encrypted and only play in Mesic. They keep working offline as long as the app connects to the server every {downloads.status?.checkin_days ?? 30} days.</p>
+	</section>
+{/if}
 
 <section class="mb-6 space-y-3">
 	<h2 class="font-semibold">Playback</h2>

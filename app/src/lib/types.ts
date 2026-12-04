@@ -29,3 +29,13 @@ export interface StreamUrl { url: string; expires_at: number }
 export interface PlayReport { track_id: Id; listened_ms: number; skipped: boolean; played_at: number }
 export interface DeviceInfo { id: string; name: string; platform: string; active: boolean }
 export interface Session { server: string; user: User }
+
+// Downloads (src-tauri/src/downloads.rs)
+export type DlState = 'queued' | 'downloading' | 'done' | 'failed';
+export type LockReason = 'checkin' | 'revoked' | 'disabled';
+export interface DlItem { track: Track; state: DlState; source: 'manual' | 'liked'; bytes: number; total: number | null; error: string | null; done_at: number | null }
+export interface DlSettings { tier: Tier; wifi_only: boolean; auto_liked: boolean; limit_mb: number }
+export interface DlStatus {
+	locked: LockReason | null; last_checkin: number | null; checkin_days: number; online: boolean;
+	used_bytes: number; pending_sync: number; settings: DlSettings;
+}

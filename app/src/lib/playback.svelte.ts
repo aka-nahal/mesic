@@ -1,6 +1,7 @@
 // Engine-independent playback controller: queue, preload, play reports, resume, sleep timer.
 import { listen } from '@tauri-apps/api/event';
 import { api } from './api';
+import { downloads } from './downloads.svelte';
 import { createPlayer, type Player } from './player';
 import * as Q from './queue';
 import { settings, streamTier } from './settings.svelte';
@@ -134,6 +135,10 @@ class Playback {
 
 	// ---------- internals ----------
 	private async url(t: Track) {
+		// Downloaded and unlocked: the in-app localhost server decrypts it (both engines take a URL).
+		const local = await api.dlLocalUrl(t.id).catch(() => null);
+		if (local) return local;
+		if (downloads.isDone(t.id) && downloads.lockMessage && downloads.offline) throw new Error(downloads.lockMessage);
 		const hit = this.preloaded.get(t.id);
 		this.preloaded.delete(t.id);
 		if (hit && hit.exp - Date.now() > 30_000) return hit.url;
@@ -165,7 +170,7 @@ class Playback {
 		this.lastPos = this.positionMs = ms;
 		const t = this.current;
 		const next = Q.upcoming(this.q);
-		if (t && next && next.id !== t.id && t.duration_ms - ms < PRELOAD_MS && !this.preloaded.has(next.id)) {
+		if (t && next && next.id !== t.id && t.duration_ms - ms < PRELOAD_MS && !this.preloaded.has(next.id) && !downloads.isDone(next.id)) {
 			this.preloaded.set(next.id, { url: '', exp: 0 });
 			api.streamUrl(next.id, streamTier())
 				.then((s) => this.preloaded.set(next.id, { url: s.url, exp: toMs(s.expires_at) }))

@@ -4,6 +4,7 @@
 	import { playback } from '$lib/playback.svelte';
 	import Cover from '$lib/components/Cover.svelte';
 	import TrackList from '$lib/components/TrackList.svelte';
+	import DownloadButton from '$lib/components/DownloadButton.svelte';
 
 	const id = $derived(Number(page.params.id));
 	let reload = $state(0);
@@ -19,6 +20,7 @@
 			<div class="flex gap-2">
 				<button onclick={() => playback.playTracks(tracks)} class="rounded-full bg-lime-400 px-6 py-2 font-semibold text-black">Play</button>
 				<button onclick={() => playback.playTracks(tracks, Math.floor(Math.random() * tracks.length), true)} class="rounded-full bg-neutral-800 px-6 py-2">Shuffle</button>
+				<DownloadButton {tracks} />
 			</div>
 		</div>
 		<TrackList {tracks} onremove={remove} />

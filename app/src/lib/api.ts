@@ -1,6 +1,6 @@
 // All server calls go through Rust (tokens never reach the webview).
 import { invoke } from '@tauri-apps/api/core';
-import type { Album, Artist, HomeSection, Id, Lyrics, PlayReport, Playlist, SearchResults, Session, StreamUrl, Tier, Track, User } from './types';
+import type { Album, Artist, DlItem, DlSettings, DlStatus, HomeSection, Id, Lyrics, PlayReport, Playlist, SearchResults, Session, StreamUrl, Tier, Track, User } from './types';
 
 export const api = {
 	session: () => invoke<Session | null>('session'),
@@ -23,7 +23,17 @@ export const api = {
 	reportPlay: (report: PlayReport) => invoke<void>('report_play', { report }),
 	streamUrl: (id: Id, tier: Tier) => invoke<StreamUrl>('stream_url', { id, tier }),
 	lyrics: (id: Id) => invoke<Lyrics>('lyrics', { id }),
-	platform: () => invoke<string>('platform')
+	platform: () => invoke<string>('platform'),
+	// Encrypted downloads (played back through the in-app localhost server).
+	dlStatus: () => invoke<DlStatus>('dl_status'),
+	dlList: () => invoke<DlItem[]>('dl_list'),
+	dlAdd: (tracks: Track[]) => invoke<void>('dl_add', { tracks }),
+	dlRemove: (ids: Id[]) => invoke<void>('dl_remove', { ids }),
+	dlRetry: (ids: Id[]) => invoke<void>('dl_retry', { ids }),
+	dlSetSettings: (settings: DlSettings) => invoke<void>('dl_set_settings', { settings }),
+	dlSetNetwork: (cellular: boolean) => invoke<void>('dl_set_network', { cellular }),
+	dlCheckin: () => invoke<DlStatus>('dl_checkin'),
+	dlLocalUrl: (id: Id) => invoke<string | null>('dl_local_url', { id })
 };
 
 const covers = new Map<string, Promise<string>>();

@@ -3,6 +3,7 @@
 	import type { Item } from '$lib/types';
 	import TrackList from '$lib/components/TrackList.svelte';
 	import Cover from '$lib/components/Cover.svelte';
+	import Icon from '$lib/components/Icon.svelte';
 
 	const tabs = ['Playlists', 'Artists', 'Albums', 'Liked'] as const;
 	let tab = $state<(typeof tabs)[number]>('Playlists');
@@ -19,7 +20,10 @@
 	}
 </script>
 
-<h1 class="my-4 text-2xl font-bold">Library</h1>
+<div class="my-4 flex items-center justify-between">
+	<h1 class="text-2xl font-bold">Library</h1>
+	<a href="/downloads" class="flex items-center gap-1 rounded-full bg-neutral-800 px-3 py-1 text-sm"><Icon name="download" size={16} />Downloads</a>
+</div>
 <div class="mb-4 flex gap-2" role="tablist">
 	{#each tabs as t (t)}
 		<button role="tab" aria-selected={tab === t} onclick={() => (tab = t)} class="rounded-full px-3 py-1 text-sm {tab === t ? 'bg-white text-black' : 'bg-neutral-800'}">{t}</button>

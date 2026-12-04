@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { api, fmtTime } from '$lib/api';
 	import { playback } from '$lib/playback.svelte';
+	import { downloads } from '$lib/downloads.svelte';
 	import type { Playlist, Track } from '$lib/types';
 	import Icon from './Icon.svelte';
 
@@ -26,7 +27,10 @@
 		<li class="flex items-center gap-2 rounded px-1 py-2 hover:bg-neutral-900">
 			<button class="min-w-0 flex-1 text-left" onclick={() => playback.playTracks(tracks, i)} aria-label="Play {t.title}">
 				<div class="truncate {playback.current?.id === t.id ? 'text-lime-400' : ''}">{t.title}</div>
-				<div class="truncate text-xs text-neutral-400">{t.artist} · {fmtTime(t.duration_ms)}</div>
+				<div class="flex items-center gap-1 truncate text-xs text-neutral-400">
+					{#if downloads.isDone(t.id)}<span class="text-lime-400" title="Downloaded"><Icon name="download" size={12} /><span class="sr-only">Downloaded</span></span>{/if}
+					{t.artist} · {fmtTime(t.duration_ms)}
+				</div>
 			</button>
 			<button onclick={() => like(t)} aria-label={isLiked(t) ? 'Unlike' : 'Like'} aria-pressed={isLiked(t)} class="p-2 {isLiked(t) ? 'text-lime-400' : 'text-neutral-500'}">
 				<Icon name="heart" size={20} />
@@ -47,6 +51,11 @@
 							<button class="block w-full px-3 py-2 text-left hover:bg-neutral-700" onclick={() => { playback.playNext([t]); close(); }}>Play next</button>
 							<button class="block w-full px-3 py-2 text-left hover:bg-neutral-700" onclick={() => { playback.enqueue([t]); close(); }}>Add to queue</button>
 							<button class="block w-full px-3 py-2 text-left hover:bg-neutral-700" onclick={async () => (lists = await api.playlists())}>Add to playlist…</button>
+							{#if downloads.byId.has(t.id)}
+								<button class="block w-full px-3 py-2 text-left hover:bg-neutral-700" onclick={() => { downloads.remove([t.id]); close(); }}>Remove download</button>
+							{:else}
+								<button class="block w-full px-3 py-2 text-left hover:bg-neutral-700" onclick={() => { downloads.add([t]); close(); }}>Download</button>
+							{/if}
 							<a class="block px-3 py-2 hover:bg-neutral-700" href="/album/{t.album_id}">Go to album</a>
 							{#if onremove}
 								<button class="block w-full px-3 py-2 text-left hover:bg-neutral-700" onclick={() => { onremove(i); close(); }}>Remove from playlist</button>

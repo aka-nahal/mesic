@@ -74,7 +74,11 @@ struct RemoteFile { s: Shared, pos: u64 }
 
 impl RemoteFile {
     fn open(url: &str) -> Res<Self> {
-        let http = reqwest::blocking::Client::builder().timeout(None).build().map_err(|e| e.to_string())?;
+        let mut http = reqwest::blocking::Client::builder().timeout(None);
+        if url.starts_with("http://127.0.0.1:") {
+            http = http.no_proxy(); // downloads' local server
+        }
+        let http = http.build().map_err(|e| e.to_string())?;
         let first = http.get(url).send().and_then(|r| r.error_for_status()).map_err(|e| e.to_string())?;
         let ranges = first.headers().get("accept-ranges").is_some_and(|v| v == "bytes");
         let len = first.content_length();
