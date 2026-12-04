@@ -1,0 +1,18 @@
+# Only Cargo.toml, Cargo.lock and crates/ (plus .sqlx if present) are needed.
+.git
+.github
+target
+target*
+**/target
+app
+docs
+scripts
+deploy
+data
+music
+*.db
+*.db-*
+**/node_modules
+**/*.log
+.env
+.env.*
