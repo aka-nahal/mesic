@@ -46,6 +46,9 @@ reqwest = { version = "0.12", default-features = false, features = ["blocking", 
 rodio = { version = "0.20", default-features = false }
 symphonia = { version = "0.5", default-features = false, features = ["aac", "isomp4", "mp3", "flac"] }
 souvlaki = "0.8"
+# In-app updates (desktop only; Android checks GitHub for a new APK, iOS has none).
+tauri-plugin-updater = "2"
+tauri-plugin-process = "2"
 
 [profile.release]
 opt-level = 3

@@ -14,6 +14,8 @@
 	import Toasts from '$lib/components/Toasts.svelte';
 	import DevicePicker from '$lib/components/DevicePicker.svelte';
 	import StartGroup from '$lib/components/StartGroup.svelte';
+	import UpdateBanner from '$lib/components/UpdateBanner.svelte';
+	import { initUpdates } from '$lib/updates.svelte';
 
 	let { children } = $props();
 	let ready = $state(false);
@@ -38,6 +40,7 @@
 			}
 			ready = true;
 			void initDeepLinks((p) => void goto(p));
+			api.platform().then((os) => initUpdates(os)).catch(() => {});
 		});
 	});
 
@@ -62,6 +65,7 @@
 		{#if ready}{@render children()}{/if}
 	</main>
 	{#if chrome}
+		<UpdateBanner />
 		{#if connect.resumeOffer}
 			<div class="flex items-center gap-2 bg-lime-400/10 px-3 py-2 text-sm" role="status">
 				<span class="min-w-0 flex-1 truncate">Resume <b>{connect.resumeOffer.track.title}</b> from {connect.resumeOffer.device}?</span>

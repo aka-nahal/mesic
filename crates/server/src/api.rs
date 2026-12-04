@@ -80,6 +80,7 @@ pub fn router() -> Router<AppState> {
         .routes(routes!(lyrics))
         .routes(routes!(admin_ping))
         .routes(routes!(scan_status, start_scan))
+        .routes(routes!(crate::update::version))
         .merge(crate::social::api_routes())
         .merge(crate::recommend::api_routes())
         .merge(crate::ws::api_routes())

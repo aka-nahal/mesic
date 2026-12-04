@@ -28,6 +28,8 @@ FROM chef AS builder
 COPY --from=planner /src/recipe.json recipe.json
 RUN cargo chef cook --release --locked -p mesic-server --recipe-path recipe.json
 COPY . .
+# Commit shown by GET /api/v1/version (optional; empty = unknown).
+ARG GIT_SHA=""
 RUN cargo build --release --locked -p mesic-server \
  && install -D -m 0755 target/release/mesic-server /out/mesic-server
 

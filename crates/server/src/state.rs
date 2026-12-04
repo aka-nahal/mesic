@@ -44,6 +44,8 @@ pub struct Inner {
     pub auth_epoch: AtomicU64,
     /// MusicBrainz / Cover Art Archive client (shared rate limiter and cache).
     pub meta: crate::metadata::Client,
+    /// Release check and deploy-webhook state.
+    pub update: crate::update::Runtime,
 }
 
 impl Deref for AppState {
@@ -83,6 +85,7 @@ impl AppState {
             analysis: crate::recommend::Control::default(),
             auth_epoch: AtomicU64::new(0),
             meta: crate::metadata::Client::default(),
+            update: crate::update::Runtime::default(),
         }));
         let mut reg = registry().lock().unwrap();
         reg.retain(|w| w.strong_count() > 0);

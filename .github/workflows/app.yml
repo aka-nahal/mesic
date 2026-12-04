@@ -13,10 +13,28 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # One published release per tag, created up front so the parallel jobs below only upload to it.
+  release:
+    name: Release
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
+            gh release create "$TAG" -R "$GITHUB_REPOSITORY" --verify-tag --title "Mesic $TAG" --generate-notes \
+              $([[ "$TAG" == *-* ]] && echo --prerelease)
+
   desktop:
     name: Desktop (${{ matrix.name }})
+    needs: release
+    if: ${{ !cancelled() && needs.release.result != 'failure' }}
     permissions:
-      contents: write # tauri-action creates the draft release on tags
+      contents: write # tauri-action uploads the bundles and latest.json to the release
     strategy:
       fail-fast: false
       matrix:
@@ -31,7 +49,7 @@ jobs:
             rust_targets: ""
           - name: macos
             os: macos-latest
-            args: --target universal-apple-darwin --bundles dmg
+            args: --target universal-apple-darwin --bundles app,dmg
             rust_targets: aarch64-apple-darwin,x86_64-apple-darwin
     runs-on: ${{ matrix.os }}
     steps:
@@ -60,14 +78,19 @@ jobs:
       - uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Signs the updater bundles (.sig); the public key is in tauri.conf.json.
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
           projectPath: app
           tauriScript: npx tauri
           args: ${{ matrix.args }}
           tagName: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || '' }}
           releaseName: Mesic ${{ github.ref_name }}
-          releaseDraft: true
+          releaseDraft: false
           prerelease: false
+          # latest.json at releases/latest/download/latest.json is the app's update feed.
+          includeUpdaterJson: true
       - uses: actions/upload-artifact@v6
         with:
           name: desktop-${{ matrix.name }}
@@ -80,6 +103,10 @@ jobs:
 
   android:
     name: Android
+    needs: release
+    if: ${{ !cancelled() && needs.release.result != 'failure' }}
+    permissions:
+      contents: write # attaches mesic-android.apk to the release
     runs-on: ubuntu-latest
     env:
       NDK_VERSION: 27.2.12479018
@@ -143,6 +170,18 @@ jobs:
             rm "$aligned"
           done
           rm -f "$RUNNER_TEMP/release.jks"
+      # Stable name so the app can link releases/latest/download/mesic-android.apk. Android only
+      # installs it over the current app when it is signed with the same keystore every release.
+      - name: Attach APK to the release
+        if: startsWith(github.ref, 'refs/tags/v') && env.ANDROID_KEYSTORE != ''
+        working-directory: app/src-tauri/gen/android/app/build/outputs
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          apk=$(find apk -name '*release-signed.apk' | sort | head -1)
+          cp "$apk" "$RUNNER_TEMP/mesic-android.apk"
+          gh release upload "$GITHUB_REF_NAME" "$RUNNER_TEMP/mesic-android.apk" --clobber -R "$GITHUB_REPOSITORY"
       - uses: actions/upload-artifact@v6
         with:
           name: android

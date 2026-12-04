@@ -81,6 +81,7 @@ async fn run() -> anyhow::Result<()> {
     transcode::spawn_workers(&state);
     mesic_server::recommend::spawn(&state);
     mesic_server::social::spawn(&state);
+    mesic_server::update::spawn(&state);
 
     let listener = tokio::net::TcpListener::bind(SocketAddr::from(([0, 0, 0, 0], port))).await?;
     tracing::info!("listening on :{port}");

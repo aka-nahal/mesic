@@ -28,6 +28,9 @@ services:
       TRANSCODE_WORKERS: ${TRANSCODE_WORKERS:-1}
       PREBUILD_TIERS: ${PREBUILD_TIERS:-normal}
       RUST_LOG: ${RUST_LOG:-info}
+      # Optional: Coolify deploy webhook + API token for the admin panel's "Update now".
+      UPDATE_WEBHOOK_URL: ${UPDATE_WEBHOOK_URL:-}
+      UPDATE_WEBHOOK_TOKEN: ${UPDATE_WEBHOOK_TOKEN:-}
     # Optional hard memory cap (idle target is < 50 MB; transcodes spike briefly):
     # mem_limit: 512m
 

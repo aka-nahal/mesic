@@ -63,7 +63,7 @@ Put music in `deploy/music` (mounted read-write at `/music`, so the file manager
 `http://localhost:8080/admin` to manage it. Data (database, covers, transcodes)
 lives in the `mesic-data` volume at `/data`.
 
-Prebuilt images: `ghcr.io/aka-nahal/mesic:latest`.
+Prebuilt images: `ghcr.io/aka-nahal/mesic:stable` (newest release) or `:latest` (`main`).
 
 ### Coolify
 
@@ -91,6 +91,21 @@ cargo run -p mesic-server --release   # needs ffmpeg on PATH
 | `PREBUILD_TIERS` | `normal` | Tiers built ahead of time |
 | `FFMPEG_PATH` | `ffmpeg` | ffmpeg binary |
 | `RUST_LOG` | `info` | Log level |
+| `UPDATE_WEBHOOK_URL` / `UPDATE_WEBHOOK_TOKEN` | | Coolify deploy webhook + API token for **Update now** |
+
+## Updates
+
+**Server.** Once a day the server asks GitHub for the latest release (turn it off under
+Settings, **Updates**). A newer release shows a banner on the admin dashboard. Run the image
+`ghcr.io/aka-nahal/mesic:stable` and set `UPDATE_WEBHOOK_URL` / `UPDATE_WEBHOOK_TOKEN` to your
+Coolify deploy webhook and API token: **Update now** then waits until the release image is on
+GHCR and has Coolify redeploy it. **Update automatically** does this once per release. Without a
+webhook, redeploy in Coolify or run `docker compose pull && docker compose up -d`.
+Details: [`deploy/README.md`](deploy/README.md#updates).
+
+**App.** The desktop app checks for a signed update at launch (at most once a day; toggle and
+**Check for updates** in Settings), then downloads, installs and restarts. Android shows a link
+to the new APK on the release page. iOS has no in-app updates.
 
 ## File manager & metadata lookup
 
@@ -143,6 +158,19 @@ npx tauri dev                                   # desktop app
 
 Building the app for Android/iOS runs in CI (`.github/workflows/app.yml`,
 start it manually for a debug APK).
+
+## Releasing
+
+Bump the version in `Cargo.toml` (workspace), `app/src-tauri/tauri.conf.json` and
+`app/package.json`, then `git tag vX.Y.Z && git push --tags`. CI publishes the image
+(`X.Y.Z`, `stable`) and the "Mesic vX.Y.Z" release with signed desktop bundles, `latest.json`
+and `mesic-android.apk`.
+
+Repository secrets: `TAURI_SIGNING_PRIVATE_KEY`, `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` (also
+needed for local `npx tauri build`), and `ANDROID_KEYSTORE`, `ANDROID_KEYSTORE_PASSWORD`,
+`ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`. Android only installs an update signed with the same
+keystore. Back up the updater key and the keystore: losing the updater key strands installed
+desktop apps on their current version.
 
 ## Contributors
 

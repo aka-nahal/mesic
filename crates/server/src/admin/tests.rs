@@ -244,6 +244,8 @@ async fn non_admin_gets_403_everywhere() {
         "/admin/analysis/workers",
         "/admin/analysis/recommend",
         "/admin/analysis/reset-weights",
+        "/admin/update",
+        "/admin/update/check",
     ];
     for uri in posts {
         let (s, _, _) = call(&st, post_form(uri, Some(&bob), "")).await;

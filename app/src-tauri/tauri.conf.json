@@ -14,11 +14,16 @@
     "security": { "csp": "default-src 'self'; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; connect-src ipc: http://ipc.localhost" }
   },
   "plugins": {
-    "deep-link": { "desktop": { "schemes": ["mesic"] }, "mobile": [{ "scheme": ["mesic"], "appLink": false }] }
+    "deep-link": { "desktop": { "schemes": ["mesic"] }, "mobile": [{ "scheme": ["mesic"], "appLink": false }] },
+    "updater": {
+      "endpoints": ["https://github.com/aka-nahal/mesic/releases/latest/download/latest.json"],
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDEyNzZEQ0Q0MTVCMjVDRUMKUldUc1hMSVYxTngyRXNLRERmQmZnMlpVanRYbFREZEdYNm93U0x1Nk9HVzRGczFWZ0dzbnhJdFAK"
+    }
   },
   "bundle": {
     "active": true,
     "targets": "all",
+    "createUpdaterArtifacts": true,
     "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.icns", "icons/icon.ico"],
     "iOS": { "minimumSystemVersion": "16.0" },
     "android": { "minSdkVersion": 26 }

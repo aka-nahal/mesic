@@ -2,7 +2,7 @@
 use super::{fmt_bytes, fmt_time, render, Admin, Ctx, FlashQ, OrFail, PageResult};
 use crate::db::{set_setting, setting, setting_bool};
 use crate::state::AppState;
-use crate::{scanner, transcode};
+use crate::{scanner, transcode, update};
 use askama::Template;
 use axum::extract::{Path, Query, State};
 use axum::response::sse::{Event, KeepAlive, Sse};
@@ -28,6 +28,30 @@ struct Dashboard {
     c: Ctx,
     stats: Vec<Stat>,
     scan: ScanView,
+    update: UpdateView,
+}
+
+/// Update banner / last deploy result on the dashboard.
+pub(crate) struct UpdateView {
+    pub current: &'static str,
+    /// (version, release page URL) when a newer release exists.
+    pub available: Option<(String, String)>,
+    pub webhook: bool,
+    /// (when, version, ok, message) of the last deploy trigger.
+    pub last: Option<(String, String, bool, String)>,
+}
+
+impl UpdateView {
+    pub(crate) async fn load(st: &AppState) -> Self {
+        UpdateView {
+            current: update::VERSION,
+            available: update::available(st).await.map(|r| (r.version, r.url)),
+            webhook: st.update.webhook_configured(),
+            last: update::last_deploy(st)
+                .await
+                .map(|d| (fmt_time(Some(d.at)), d.version, d.ok, d.message)),
+        }
+    }
 }
 
 /// Free/total bytes of the filesystem holding `path`.
@@ -131,7 +155,44 @@ pub(crate) async fn dashboard(
         c: Ctx::new(&st, &a, "dashboard", &f),
         stats,
         scan: ScanView::from(st.scan_status()),
+        update: UpdateView::load(&st).await,
     }))
+}
+
+// ---------- updates ----------
+
+/// "Update now": checks the release image exists on GHCR, then calls the deploy webhook.
+pub(crate) async fn update_now(State(st): State<AppState>, a: Admin) -> Response {
+    let back = |m: &str| super::flash(&st, "/admin", m);
+    match update::deploy(&st, &a.0.username).await {
+        update::Deploy::NotConfigured => back(
+            "!No deploy webhook set. In Coolify: Redeploy, or set UPDATE_WEBHOOK_URL/TOKEN; or `docker compose pull && docker compose up -d`.",
+        ),
+        update::Deploy::UpToDate => back("Mesic is up to date."),
+        update::Deploy::ImageMissing(v) => back(&format!(
+            "!The image for v{v} is still building, try again shortly."
+        )),
+        update::Deploy::Triggered(r) if r.ok => back(&format!(
+            "Update to v{} started. The server restarts when the new image is running.",
+            r.version
+        )),
+        update::Deploy::Triggered(r) => back(&format!("!Update failed: {}", r.message)),
+    }
+}
+
+/// "Check now" on the settings page.
+pub(crate) async fn update_check(State(st): State<AppState>, _a: Admin) -> Response {
+    let back = |m: &str| super::flash(&st, "/admin/settings", m);
+    match update::check(&st).await {
+        Some(r) if update::is_newer(&r.version, update::VERSION) => {
+            back(&format!("Mesic v{} is available.", r.version))
+        }
+        Some(_) => back(&format!(
+            "Mesic v{} is the latest release.",
+            update::VERSION
+        )),
+        None => back("!No release information available (no releases yet, or GitHub unreachable)."),
+    }
 }
 
 // ---------- scan ----------
@@ -241,6 +302,11 @@ struct SettingsPage {
     guest_join_enabled: bool,
     group_max_members: usize,
     group_max_session_minutes: i64,
+    update_check: bool,
+    auto_update: bool,
+    webhook: bool,
+    version: &'static str,
+    last_check: String,
 }
 
 const TIERS: [Tier; 3] = [Tier::Low, Tier::Normal, Tier::High];
@@ -278,6 +344,18 @@ pub(crate) async fn settings(
         guest_join_enabled: setting_bool(&st.db, "guest_join_enabled", false).await,
         group_max_members: crate::ws::max_members(&st.db).await,
         group_max_session_minutes: int_setting(&st, "group_max_session_minutes", 240).await,
+        update_check: setting_bool(&st.db, update::KEY_CHECK, true).await,
+        auto_update: setting_bool(&st.db, update::KEY_AUTO, false).await,
+        webhook: st.update.webhook_configured(),
+        version: update::VERSION,
+        last_check: match update::latest(&st).await {
+            Some(r) => format!(
+                "{} (latest release v{})",
+                fmt_time(Some(r.checked_at)),
+                r.version
+            ),
+            None => "never".into(),
+        },
     })
 }
 
@@ -305,6 +383,13 @@ pub(crate) struct SettingsForm {
     #[serde(default)]
     group_max_members: Option<String>,
     group_max_session_minutes: String,
+    /// Absent (older form) = keep the current values.
+    #[serde(default)]
+    update_form: Option<String>,
+    #[serde(default)]
+    update_check: Option<String>,
+    #[serde(default)]
+    auto_update: Option<String>,
 }
 
 pub(crate) async fn save_settings(
@@ -372,6 +457,14 @@ pub(crate) async fn save_settings(
         ("group_max_session_minutes", mins.to_string()),
     ] {
         set_setting(db, k, &v).await.or_fail()?;
+    }
+    if f.update_form.is_some() {
+        set_setting(db, update::KEY_CHECK, b(&f.update_check))
+            .await
+            .or_fail()?;
+        set_setting(db, update::KEY_AUTO, b(&f.auto_update))
+            .await
+            .or_fail()?;
     }
     transcode::wake(&st);
     tracing::info!("settings changed by {}", a.0.username);

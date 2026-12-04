@@ -7,10 +7,11 @@ One container: the `mesic-server` binary plus a small audio-only ffmpeg (built f
 | Tag | When | Platforms |
 |---|---|---|
 | `latest`, `sha-<short>` | every push to `main` | linux/amd64 |
-| `X.Y.Z`, `X.Y`, `sha-<short>` | tag `vX.Y.Z` | linux/amd64, linux/arm64 |
+| `X.Y.Z`, `X.Y`, `stable`, `sha-<short>` | tag `vX.Y.Z` | linux/amd64, linux/arm64 |
 
-`latest` follows `main` only (release tags do not move it), so it is always amd64. On arm64
-hosts, use a version tag.
+`stable` is the newest release; use it in production so a redeploy (or the admin panel's
+**Update now**) moves to the newest release. `latest` follows `main` only (release tags do not
+move it), so it is always amd64.
 
 ## Coolify
 
@@ -21,8 +22,8 @@ Pick one of these:
 2. **Docker Compose (build from repo).** Build Pack **Docker Compose**, Base Directory `/`,
    Docker Compose Location `/deploy/docker-compose.yml`. Coolify reads the `${VAR}` entries
    and shows them as environment variables. Required ones are marked with `:?`.
-3. **Prebuilt image (fastest deploys).** New resource, then Docker Image, `ghcr.io/aka-nahal/mesic:latest`
-   (or a version tag). If the package is private, add a GHCR login on the server
+3. **Prebuilt image (fastest deploys, recommended).** New resource, then Docker Image,
+   `ghcr.io/aka-nahal/mesic:stable` (newest release; `latest` follows `main`). If the package is private, add a GHCR login on the server
    (`docker login ghcr.io` with a PAT that has `read:packages`). Ports Exposes `8080`.
 
 For options 1 and 3, add the volumes under **Persistent Storage**:
@@ -51,6 +52,26 @@ Coolify uses it automatically. Set the domain to port 8080.
 | `TRANSCODE_WORKERS` | `1` | Background pre-build workers. |
 | `PREBUILD_TIERS` | `normal` | Comma list of `low`, `normal`, `high`. |
 | `RUST_LOG` | `info` | |
+| `UPDATE_WEBHOOK_URL` | (none) | Coolify **Deploy Webhook** URL, called by **Update now** / auto-update. |
+| `UPDATE_WEBHOOK_TOKEN` | (none) | Coolify API token (`deploy` permission), sent as `Authorization: Bearer`. |
+| `UPDATE_WEBHOOK_METHOD` | `POST` | Current Coolify v4 only accepts POST on `/api/v1/deploy`; set `GET` for old versions or other hooks. |
+
+## Updates
+
+The server checks `api.github.com` once a day for a new release (setting **Check GitHub for new
+releases**; nothing about your server is sent). When one exists, the dashboard shows a banner.
+**Update now** checks that the release image is on GHCR, then calls Coolify's deploy webhook,
+which pulls `:stable` again and restarts the container. **Update automatically** does the same
+once per new release.
+
+1. Use the image `ghcr.io/aka-nahal/mesic:stable` (option 3 above).
+2. In Coolify, open the resource, **Webhooks**, copy the **Deploy Webhook** URL
+   (`https://coolify.example/api/v1/deploy?uuid=...&force=false`).
+3. Create an API token under **Keys & Tokens**, **API tokens**, with the `deploy` permission.
+4. Set `UPDATE_WEBHOOK_URL` and `UPDATE_WEBHOOK_TOKEN` on the resource and redeploy.
+
+Without them, the banner tells you to redeploy in Coolify, or with Compose:
+`docker compose pull && docker compose up -d`.
 
 ## Reverse proxy
 

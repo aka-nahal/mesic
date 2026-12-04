@@ -35,6 +35,17 @@
   <div class="field narrow"><label for="gm">Maximum session length (minutes)</label><input id="gm" type="number" name="group_max_session_minutes" min="5" max="1440" value="{{ group_max_session_minutes }}" required></div>
   <p class="muted small">Sessions can never have more than 5 people including the host. Live sessions are listed on the <a href="/admin/groups">group sessions</a> page.</p>
 </div>
+<div class="box">
+  <h2 class="first">Updates</h2>
+  <input type="hidden" name="update_form" value="1">
+  <p class="small">Running <b>v{{ version }}</b>. Last check: {{ last_check }}.</p>
+  <label class="check"><input type="checkbox" name="update_check" value="1"{% if update_check %} checked{% endif %}> Check GitHub for new releases once a day</label>
+  <div class="hint">Only the release version is requested from api.github.com; nothing about this server is sent.</div>
+  <label class="check"><input type="checkbox" name="auto_update" value="1"{% if auto_update %} checked{% endif %}{% if !webhook %} disabled{% endif %}> Update automatically (once per new release)</label>
+  <div class="hint">{% if webhook %}Calls the deploy webhook when a newer release's image is published.{% else %}Needs <code>UPDATE_WEBHOOK_URL</code> and <code>UPDATE_WEBHOOK_TOKEN</code> (Coolify deploy webhook and API token).{% endif %}</div>
+  <button class="sm" type="submit" form="update-check">Check now</button>
+</div>
 <button class="primary" type="submit">Save settings</button>
 </form>
+<form id="update-check" method="post" action="/admin/update/check"></form>
 {% endblock %}

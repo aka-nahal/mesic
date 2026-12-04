@@ -18,6 +18,7 @@ mod localserver;
 mod mcache;
 mod rest;
 mod store;
+mod update;
 mod ws;
 
 use downloads::{DlSettings, DlStatus, Downloads};
@@ -203,6 +204,7 @@ macro_rules! handlers {
             playlist_remove, report_play, stream_url, lyrics, cover, ws_connect, dl_status, dl_list,
             dl_add, dl_remove, dl_retry, dl_set_settings, dl_set_network, dl_checkin, dl_local_url,
             ws::ws_send, rest::api_call, rest::group_stream_url, rest::api_bytes, rest::group_lookup, rest::guest_join, rest::guest_leave,
+            update::latest_release,
             $($extra)*
         ]
     };
@@ -245,6 +247,11 @@ pub fn run() {
             Ok(())
         });
 
+    // In-app updates: signed bundles from the GitHub release's latest.json (desktop only).
+    #[cfg(desktop)]
+    let builder = builder
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_process::init());
     #[cfg(desktop)]
     let builder = builder.invoke_handler(handlers![
         audio::player_load, audio::player_play, audio::player_pause, audio::player_seek,

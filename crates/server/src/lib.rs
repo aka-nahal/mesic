@@ -16,6 +16,7 @@ pub mod subsonic;
 #[cfg(test)]
 mod tests;
 pub mod transcode;
+pub mod update;
 pub mod ws;
 
 use axum::Router;

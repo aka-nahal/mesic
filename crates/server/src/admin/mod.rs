@@ -28,6 +28,8 @@ mod system;
 mod tests;
 #[cfg(test)]
 mod tests_files;
+#[cfg(test)]
+mod tests_update;
 mod users;
 
 pub use library::clean_upload_tmp;
@@ -81,6 +83,8 @@ pub fn router() -> Router<AppState> {
             "/admin/settings",
             get(system::settings).post(system::save_settings),
         )
+        .route("/admin/update", post(system::update_now))
+        .route("/admin/update/check", post(system::update_check))
         .route("/admin/transcodes", get(system::transcodes))
         .route("/admin/transcodes/{action}", post(system::transcode_action))
         .route("/admin/logs", get(system::logs_page))

@@ -7,6 +7,8 @@
 	import { persistSettings, settings } from '$lib/settings.svelte';
 	import { downloads } from '$lib/downloads.svelte';
 	import { fmtBytes, pickEvictions } from '$lib/dl';
+	import { checkForUpdates, kindFor, openApk, persistUpdatePrefs, updatePrefs, updates } from '$lib/updates.svelte';
+	import { toast } from '$lib/toast.svelte';
 
 	const tiers = ['low', 'normal', 'high', 'original'] as const;
 	const qualities = [
@@ -27,6 +29,16 @@
 		location.href = '/login';
 	}
 	$effect(() => persistSettings());
+
+	let os = $state('');
+	$effect(() => {
+		api.platform().then((p) => (os = p)).catch(() => {});
+	});
+	async function checkNow() {
+		const found = await checkForUpdates(os);
+		if (found) updates.dismissed = false;
+		else if (!updates.error) toast('Mesic is up to date');
+	}
 </script>
 
 <h1 class="my-4 text-2xl font-bold">Settings</h1>
@@ -98,6 +110,24 @@
 	</div>
 	{#if typeof playback.sleep === 'number'}
 		<p class="text-sm text-neutral-400">Stops at {new Date(playback.sleep).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</p>
+	{/if}
+</section>
+
+<section class="mb-6 space-y-3">
+	<h2 class="font-semibold">About</h2>
+	<p class="text-sm text-neutral-400">Mesic {updates.current ? `v${updates.current}` : ''}</p>
+	{#if os && kindFor(os) !== 'none'}
+		<label class="flex items-center justify-between">Automatically check for updates
+			<input type="checkbox" bind:checked={updatePrefs.auto} onchange={persistUpdatePrefs} class="h-5 w-5 accent-lime-400" />
+		</label>
+		<div class="flex flex-wrap items-center gap-2">
+			<button onclick={checkNow} disabled={updates.checking} class="rounded-full bg-neutral-800 px-3 py-1 text-sm disabled:opacity-50">{updates.checking ? 'Checking…' : 'Check for updates'}</button>
+			{#if updates.available}
+				<span class="text-sm text-lime-300">v{updates.available.version} available</span>
+				{#if updates.available.kind === 'android'}<button onclick={() => openApk()} class="rounded-full bg-lime-400 px-3 py-1 text-sm font-semibold text-black">Update available – download APK</button>{/if}
+			{/if}
+		</div>
+		{#if updates.error}<p class="text-sm text-red-400">Update check failed: {updates.error}</p>{/if}
 	{/if}
 </section>
 
