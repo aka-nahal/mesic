@@ -1,0 +1,29 @@
+{% extends "admin/base.html" %}
+{% block title %}Edit {{ title }}{% endblock %}
+{% block content %}
+<div class="crumbs"><a href="/admin/library">Library</a> / <a href="/admin/library/album/{{ album_id }}">{{ album }}</a> /</div>
+<h1>{{ title }}</h1>
+<div class="split">
+  <form class="box" method="post" action="/admin/library/track/{{ id }}">
+    <div class="field"><label for="title">Title</label><input id="title" type="text" name="title" value="{{ title }}" required maxlength="300"></div>
+    <div class="field"><label for="artist">Artist</label><input id="artist" type="text" name="artist" value="{{ artist }}" required maxlength="300"></div>
+    <div class="field"><label for="album">Album</label><input id="album" type="text" name="album" value="{{ album }}" required maxlength="300"></div>
+    <div class="row">
+      <div class="field"><label for="track_no">Track</label><input id="track_no" type="number" min="0" max="9999" name="track_no" value="{{ track_no }}"></div>
+      <div class="field"><label for="year">Year</label><input id="year" type="number" min="0" max="9999" name="year" value="{{ year }}"></div>
+      <div class="field"><label for="genre">Genre</label><input id="genre" type="text" name="genre" value="{{ genre }}" maxlength="100"></div>
+    </div>
+    <button class="primary" type="submit">Save tags</button>
+    {% if writable %}<span class="muted small">&nbsp; Tags are written into the file and the library.</span>
+    {% else %}<span class="muted small">&nbsp; The file is read-only: changes are stored in the library database only.</span>{% endif %}
+  </form>
+  <div class="box">
+    {% if let Some(cv) = cover %}<img class="cover-lg" src="/api/v1/covers/{{ cv }}?size=256" alt="">{% endif %}
+    <p class="small mt">{{ info }}</p>
+    <p class="small path mono">{{ path }}</p>
+    <p class="small muted">Added {{ added }}</p>
+    <p>{% if writable %}<span class="badge ok">file writable</span>{% else %}<span class="badge warn">read-only file</span>{% endif %}
+    {% if overridden %}<span class="badge acc">database override</span>{% endif %}</p>
+  </div>
+</div>
+{% endblock %}

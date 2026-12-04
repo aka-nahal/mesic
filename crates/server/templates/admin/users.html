@@ -1,0 +1,36 @@
+{% extends "admin/base.html" %}
+{% block title %}Users{% endblock %}
+{% block content %}
+<h1>Users</h1>
+<table>
+<thead><tr><th>User</th><th>Role</th><th>Downloads</th><th>Subsonic</th><th class="num">Devices</th><th>Created</th><th></th></tr></thead>
+<tbody>
+{% for u in users %}<tr>
+<td><a href="/admin/users/{{ u.id }}">{{ u.username }}</a>{% if u.me %} <span class="badge">you</span>{% endif %}</td>
+<td>{% if u.admin %}<span class="badge acc">admin</span>{% else %}<span class="badge">user</span>{% endif %}</td>
+<td>{% if u.downloads %}<span class="badge ok">enabled</span>{% else %}<span class="badge bad">disabled</span>{% endif %}</td>
+<td>{% if u.subsonic %}<span class="badge ok">app password</span>{% else %}<span class="muted small">—</span>{% endif %}</td>
+<td class="num">{{ u.devices }}</td>
+<td class="muted small">{{ u.created }}</td>
+<td class="actions">
+  <a class="btn sm" href="/admin/users/{{ u.id }}">Devices &amp; stats</a>
+  {% if !u.me %}
+  <form method="post" action="/admin/users/{{ u.id }}/role"><input type="hidden" name="role" value="{% if u.admin %}user{% else %}admin{% endif %}"><button class="sm" type="submit">{% if u.admin %}Make user{% else %}Make admin{% endif %}</button></form>
+  {% endif %}
+  <form method="post" action="/admin/users/{{ u.id }}/downloads"><input type="hidden" name="enabled" value="{% if u.downloads %}0{% else %}1{% endif %}"><button class="sm" type="submit">{% if u.downloads %}Disable downloads{% else %}Enable downloads{% endif %}</button></form>
+  {% if !u.me %}
+  <form method="post" action="/admin/users/{{ u.id }}/delete" data-confirm="Delete {{ u.username }} and all their playlists, likes and history?"><button class="sm danger" type="submit">Delete</button></form>
+  {% endif %}
+</td>
+</tr>
+{% endfor %}
+</tbody>
+</table>
+<h2>Create user</h2>
+<form class="box row" method="post" action="/admin/users">
+  <div class="field"><label for="nu">Username</label><input id="nu" type="text" name="username" required maxlength="64" autocomplete="off"></div>
+  <div class="field"><label for="np">Password</label><input id="np" type="password" name="password" required minlength="4" autocomplete="new-password"></div>
+  <div class="field"><label for="nr">Role</label><select id="nr" name="role"><option value="user">User</option><option value="admin">Admin</option></select></div>
+  <div class="field grow0"><button class="primary" type="submit">Create</button></div>
+</form>
+{% endblock %}

@@ -1,0 +1,16 @@
+{% extends "admin/base.html" %}
+{% block title %}Playlists{% endblock %}
+{% block content %}
+<h1>Playlists</h1>
+<table>
+<thead><tr><th>Name</th><th>Owner</th><th>Type</th><th class="num">Tracks</th><th>Updated</th><th></th></tr></thead>
+<tbody>
+{% for p in rows %}<tr>
+<td>{{ p.name }}</td><td>{{ p.owner }}</td><td><span class="badge">{{ p.kind }}</span></td><td class="num">{{ p.tracks }}</td><td class="muted small">{{ p.updated }}</td>
+<td class="actions"><form method="post" action="/admin/playlists/{{ p.id }}/delete" data-confirm="Delete the playlist {{ p.name }} of {{ p.owner }}?"><button class="sm danger" type="submit">Delete</button></form></td>
+</tr>
+{% else %}<tr><td colspan="6" class="empty">No playlists yet.</td></tr>
+{% endfor %}
+</tbody>
+</table>
+{% endblock %}

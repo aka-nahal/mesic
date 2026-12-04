@@ -70,6 +70,7 @@ pub fn router() -> Router<AppState> {
         .routes(routes!(lyrics))
         .routes(routes!(admin_ping))
         .routes(routes!(scan_status, start_scan))
+        .merge(crate::social::api_routes())
         .split_for_parts();
     let spec = api.to_json().expect("openapi json");
     router
@@ -577,7 +578,12 @@ async fn followed_artists(State(st): State<AppState>, u: AuthUser) -> AppResult<
 // ---------- playlists ----------
 
 /// Loads a playlist the user may read; `edit` also requires owner or collaborator of a collaborative playlist.
-async fn playlist_for(st: &AppState, u: &AuthUser, id: Id, edit: bool) -> AppResult<Playlist> {
+pub(crate) async fn playlist_for(
+    st: &AppState,
+    u: &AuthUser,
+    id: Id,
+    edit: bool,
+) -> AppResult<Playlist> {
     let r = sqlx::query(&format!("{PLAYLIST_SELECT} WHERE p.id = ?"))
         .bind(id)
         .fetch_optional(&st.db)
@@ -598,7 +604,7 @@ async fn playlist_for(st: &AppState, u: &AuthUser, id: Id, edit: bool) -> AppRes
     Ok(p)
 }
 
-async fn playlist_owned(st: &AppState, u: &AuthUser, id: Id) -> AppResult<Playlist> {
+pub(crate) async fn playlist_owned(st: &AppState, u: &AuthUser, id: Id) -> AppResult<Playlist> {
     let p = playlist_for(st, u, id, false).await?;
     if p.owner_id != u.id {
         return Err(AppError::Forbidden);
@@ -642,6 +648,9 @@ async fn create_playlist(
 ) -> AppResult<Json<Playlist>> {
     let name = check_name(&req.name)?;
     check_folder(&st, u.id, req.folder_id).await?;
+    if let Some(r) = &req.smart_rules {
+        crate::social::smart::validate(r)?;
+    }
     let rules = req.smart_rules.as_ref().map(|v| v.to_string());
     let id = sqlx::query("INSERT INTO playlists(owner_id, name, folder_id, collaborative, smart_rules, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
         .bind(u.id).bind(name).bind(req.folder_id).bind(req.collaborative).bind(rules).bind(now()).bind(now())
@@ -655,7 +664,14 @@ async fn get_playlist(
     u: AuthUser,
     Path(id): Path<Id>,
 ) -> AppResult<Json<PlaylistDetail>> {
-    let playlist = playlist_for(&st, &u, id, false).await?;
+    let mut playlist = playlist_for(&st, &u, id, false).await?;
+    if let Some(rules) = &playlist.smart_rules {
+        // Smart playlist: evaluated on every read with the owner's stats.
+        let tracks = crate::social::smart::evaluate(&st, u.id, playlist.owner_id, rules).await?;
+        playlist.track_count = tracks.len() as i64;
+        playlist.duration_ms = tracks.iter().map(|t| t.duration_ms).sum();
+        return Ok(Json(PlaylistDetail { playlist, tracks }));
+    }
     let rows = sqlx::query(&format!("{TRACK_SELECT} JOIN playlist_tracks pt ON pt.track_id = t.id WHERE pt.playlist_id = ?2 ORDER BY pt.position"))
         .bind(u.id).bind(id).fetch_all(&st.db).await?;
     Ok(Json(PlaylistDetail {
@@ -674,6 +690,9 @@ async fn update_playlist(
     playlist_owned(&st, &u, id).await?;
     let name = req.name.as_deref().map(check_name).transpose()?;
     check_folder(&st, u.id, req.folder_id).await?;
+    if let Some(r) = &req.smart_rules {
+        crate::social::smart::validate(r)?;
+    }
     sqlx::query("UPDATE playlists SET name = COALESCE(?, name), collaborative = COALESCE(?, collaborative), \
         smart_rules = COALESCE(?, smart_rules), folder_id = COALESCE(?, folder_id), updated_at = ? WHERE id = ?")
         .bind(name).bind(req.collaborative).bind(req.smart_rules.map(|v| v.to_string())).bind(req.folder_id).bind(now()).bind(id)
@@ -732,7 +751,11 @@ async fn add_playlist_tracks(
     Path(id): Path<Id>,
     Json(req): Json<AddTracks>,
 ) -> AppResult<StatusCode> {
-    playlist_for(&st, &u, id, true).await?;
+    if playlist_for(&st, &u, id, true).await?.smart_rules.is_some() {
+        return Err(AppError::BadRequest(
+            "smart playlists are filled by their rules".into(),
+        ));
+    }
     for t in &req.track_ids {
         ensure(&st, "tracks", *t)
             .await
@@ -883,7 +906,11 @@ async fn home(State(st): State<AppState>, u: AuthUser) -> AppResult<Json<Vec<Hom
     Ok(Json(vec![
         s("jump_back_in", "Jump back in", albums(jump)),
         s("recently_played", "Recently played", tracks(recent)),
-        s("made_for_you", "Made for you", vec![]),
+        s(
+            "made_for_you",
+            "Made for you",
+            crate::recommend::made_for_you(&st, u.id).await,
+        ),
         s("new_in_library", "New in library", albums(new)),
         s("top_songs_month", "Top songs this month", tracks(top)),
         s(
@@ -907,9 +934,10 @@ async fn report_play(
     } else {
         p.played_at
     };
-    sqlx::query("INSERT INTO plays(user_id, track_id, played_at, listened_ms, skipped, device_id) VALUES (?, ?, ?, ?, ?, ?)")
+    let play_id = sqlx::query("INSERT INTO plays(user_id, track_id, played_at, listened_ms, skipped, device_id) VALUES (?, ?, ?, ?, ?, ?)")
         .bind(u.id).bind(p.track_id).bind(at).bind(p.listened_ms.clamp(0, 86_400_000)).bind(p.skipped).bind(&u.device_id)
-        .execute(&st.db).await?;
+        .execute(&st.db).await?.last_insert_rowid();
+    crate::social::on_play(&st, play_id).await;
     Ok(StatusCode::NO_CONTENT)
 }
 

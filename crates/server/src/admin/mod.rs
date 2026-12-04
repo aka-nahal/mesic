@@ -1,7 +1,455 @@
-//! Admin panel under /admin (filled in by the admin module). Use `auth::AdminSession` for pages.
+//! Admin panel under /admin: server-rendered Askama pages + HTMX, assets embedded with rust-embed.
+//!
+//! Security: every page uses the `Admin` extractor (`AdminSession`: redirect to login / 403 for
+//! non-admins); every non-GET request must carry an Origin (or Referer) matching the Host
+//! (CSRF defence on top of the SameSite=Strict cookie); pages get a strict CSP.
+use crate::auth::{self, AdminSession, ClientIp};
 use crate::state::AppState;
-use axum::Router;
+use askama::Template;
+use axum::extract::{FromRequestParts, Path, Request, State};
+use axum::http::request::Parts;
+use axum::http::{header, HeaderMap, HeaderValue, Method, StatusCode};
+use axum::middleware::{self, Next};
+use axum::response::{Html, IntoResponse, Redirect, Response};
+use axum::routing::{get, post};
+use axum::{Form, Router};
+use hmac::{Hmac, Mac};
+use mesic_core::Role;
+use serde::Deserialize;
+use sha2::Sha256;
+
+mod library;
+pub mod logs;
+mod system;
+#[cfg(test)]
+mod tests;
+mod users;
+
+pub use logs::log_layer;
 
 pub fn router() -> Router<AppState> {
     Router::new()
+        .route("/admin", get(system::dashboard))
+        .route("/admin/", get(system::dashboard))
+        .route("/admin/login", get(login_page).post(login))
+        .route("/admin/logout", post(logout))
+        .route("/admin/assets/{*path}", get(asset))
+        .route("/admin/library", get(library::index))
+        .route("/admin/library/artist/{id}", get(library::artist))
+        .route("/admin/library/album/{id}", get(library::album))
+        .route(
+            "/admin/library/track/{id}",
+            get(library::track).post(library::save_track),
+        )
+        .route(
+            "/admin/upload",
+            get(library::upload_page).post(library::upload),
+        )
+        .route(
+            "/admin/scan",
+            get(system::scan_page).post(system::start_scan),
+        )
+        .route("/admin/scan/events", get(system::scan_events))
+        .route("/admin/users", get(users::list).post(users::create))
+        .route("/admin/users/{id}", get(users::detail))
+        .route("/admin/users/{id}/password", post(users::password))
+        .route("/admin/users/{id}/role", post(users::role))
+        .route("/admin/users/{id}/downloads", post(users::downloads))
+        .route("/admin/users/{id}/delete", post(users::delete))
+        .route("/admin/users/{id}/subsonic", post(users::subsonic))
+        .route("/admin/devices/{id}/revoke", post(users::revoke_device))
+        .route("/admin/stats", get(users::stats))
+        .route("/admin/playlists", get(users::playlists))
+        .route("/admin/playlists/{id}/delete", post(users::delete_playlist))
+        .route("/admin/shares", get(users::shares))
+        .route("/admin/shares/{token}/revoke", post(users::revoke_share))
+        .route(
+            "/admin/settings",
+            get(system::settings).post(system::save_settings),
+        )
+        .route("/admin/transcodes", get(system::transcodes))
+        .route("/admin/transcodes/{action}", post(system::transcode_action))
+        .route("/admin/logs", get(system::logs_page))
+        .route("/admin/logs/lines", get(system::log_lines))
+        .route("/admin/groups", get(system::soon))
+        .route("/admin/analysis", get(system::soon))
+        .layer(middleware::from_fn(security_headers))
+}
+
+/// Admin page extractor: `AdminSession` (login redirect / 403) plus, for any non-GET/HEAD
+/// request, a same-origin check of Origin/Referer against Host or PUBLIC_URL (CSRF defence).
+pub(crate) struct Admin(pub mesic_core::User);
+
+impl FromRequestParts<AppState> for Admin {
+    type Rejection = Response;
+    async fn from_request_parts(parts: &mut Parts, st: &AppState) -> Result<Self, Response> {
+        check_origin(parts, st)?;
+        let AdminSession(u) = AdminSession::from_request_parts(parts, st).await?;
+        Ok(Admin(u))
+    }
+}
+
+/// Same-origin check only (for login/logout, which have no admin session yet).
+pub(crate) struct SameOrigin;
+
+impl FromRequestParts<AppState> for SameOrigin {
+    type Rejection = Response;
+    async fn from_request_parts(parts: &mut Parts, st: &AppState) -> Result<Self, Response> {
+        check_origin(parts, st).map(|_| SameOrigin)
+    }
+}
+
+/// 403 for state-changing requests that don't come from this origin.
+pub(crate) fn check_origin(parts: &Parts, st: &AppState) -> Result<(), Response> {
+    if matches!(parts.method, Method::GET | Method::HEAD)
+        || same_origin(parts, &st.config.public_url)
+    {
+        return Ok(());
+    }
+    tracing::warn!(
+        "admin: refused cross-origin {} {}",
+        parts.method,
+        parts.uri.path()
+    );
+    Err((StatusCode::FORBIDDEN, "cross-origin request refused").into_response())
+}
+
+/// Shared page context (layout, nav, signed flash message).
+pub(crate) struct Ctx {
+    pub user: String,
+    pub active: &'static str,
+    pub msg: Option<String>,
+    pub err: bool,
+}
+
+pub(crate) struct NavItem {
+    pub href: &'static str,
+    pub label: &'static str,
+    pub on: bool,
+}
+
+const NAV: &[(&str, &str, &str)] = &[
+    ("/admin", "Dashboard", "dashboard"),
+    ("/admin/library", "Library", "library"),
+    ("/admin/upload", "Upload", "upload"),
+    ("/admin/scan", "Scan", "scan"),
+    ("/admin/users", "Users", "users"),
+    ("/admin/stats", "Stats", "stats"),
+    ("/admin/playlists", "Playlists", "playlists"),
+    ("/admin/shares", "Share links", "shares"),
+    ("/admin/transcodes", "Transcodes", "transcodes"),
+    ("/admin/settings", "Settings", "settings"),
+    ("/admin/groups", "Group sessions", "groups"),
+    ("/admin/analysis", "Analysis", "analysis"),
+    ("/admin/logs", "Logs", "logs"),
+];
+
+impl Ctx {
+    pub fn new(st: &AppState, s: &Admin, active: &'static str, f: &FlashQ) -> Ctx {
+        let (msg, err) = f.verify(st);
+        Ctx {
+            user: s.0.username.clone(),
+            active,
+            msg,
+            err,
+        }
+    }
+    pub fn nav(&self) -> Vec<NavItem> {
+        NAV.iter()
+            .map(|(href, label, key)| NavItem {
+                href,
+                label,
+                on: *key == self.active,
+            })
+            .collect()
+    }
+}
+
+/// `?msg=..&sig=..` flash message, HMAC-signed so links can't inject text into admin pages.
+#[derive(Deserialize, Default)]
+pub(crate) struct FlashQ {
+    msg: Option<String>,
+    sig: Option<String>,
+}
+
+fn flash_mac(st: &AppState, msg: &str) -> Hmac<Sha256> {
+    let mut m = Hmac::<Sha256>::new_from_slice(&st.config.jwt_secret).expect("hmac key");
+    m.update(b"admin-flash:");
+    m.update(msg.as_bytes());
+    m
+}
+
+impl FlashQ {
+    fn verify(&self, st: &AppState) -> (Option<String>, bool) {
+        let (Some(msg), Some(sig)) = (&self.msg, &self.sig) else {
+            return (None, false);
+        };
+        let ok = hex::decode(sig)
+            .ok()
+            .is_some_and(|s| flash_mac(st, msg).verify_slice(&s).is_ok());
+        if !ok {
+            return (None, false);
+        }
+        match msg.strip_prefix('!') {
+            Some(e) => (Some(e.to_string()), true),
+            None => (Some(msg.clone()), false),
+        }
+    }
+}
+
+fn enc(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for b in s.bytes() {
+        if b.is_ascii_alphanumeric() || b"-_.~".contains(&b) {
+            out.push(b as char);
+        } else {
+            out.push_str(&format!("%{b:02X}"));
+        }
+    }
+    out
+}
+
+/// 303 redirect to `path` with a signed flash message (prefix `!` = error).
+pub(crate) fn flash(st: &AppState, path: &str, msg: &str) -> Response {
+    let sig = hex::encode(flash_mac(st, msg).finalize().into_bytes());
+    let sep = if path.contains('?') { '&' } else { '?' };
+    Redirect::to(&format!("{path}{sep}msg={}&sig={sig}", enc(msg))).into_response()
+}
+
+/// Renders a template to an HTML response.
+pub(crate) fn render<T: Template>(t: &T) -> Response {
+    match t.render() {
+        Ok(s) => Html(s).into_response(),
+        Err(e) => {
+            tracing::error!("template: {e}");
+            (StatusCode::INTERNAL_SERVER_ERROR, "template error").into_response()
+        }
+    }
+}
+
+/// Error page response helper: logs internal errors, keeps message generic.
+pub(crate) fn fail(e: impl std::fmt::Display) -> Response {
+    tracing::error!("admin: {e}");
+    (StatusCode::INTERNAL_SERVER_ERROR, "internal error").into_response()
+}
+
+pub(crate) type PageResult = Result<Response, Response>;
+
+pub(crate) trait OrFail<T> {
+    fn or_fail(self) -> Result<T, Response>;
+}
+impl<T, E: std::fmt::Display> OrFail<T> for Result<T, E> {
+    fn or_fail(self) -> Result<T, Response> {
+        self.map_err(fail)
+    }
+}
+
+// ---------- security middleware ----------
+
+/// Host the request was sent to (Host header, or the URI authority for HTTP/2).
+fn request_host(req: &Parts) -> Option<String> {
+    req.headers
+        .get(header::HOST)
+        .and_then(|v| v.to_str().ok())
+        .map(String::from)
+        .or_else(|| req.uri.authority().map(|a| a.to_string()))
+}
+
+/// "https://host:port/path" -> "host:port"
+fn authority_of(url: &str) -> Option<&str> {
+    let rest = url.split_once("://")?.1;
+    rest.split(['/', '?', '#']).next().filter(|a| !a.is_empty())
+}
+
+/// True when the request's Origin (or Referer) names this server (Host or PUBLIC_URL).
+pub(crate) fn same_origin(req: &Parts, public_url: &str) -> bool {
+    let h = &req.headers;
+    let src = h
+        .get(header::ORIGIN)
+        .or_else(|| h.get(header::REFERER))
+        .and_then(|v| v.to_str().ok());
+    let Some(from) = src.and_then(authority_of) else {
+        return false;
+    };
+    let host_ok = request_host(req).is_some_and(|host| host.eq_ignore_ascii_case(from));
+    let public_ok = authority_of(public_url).is_some_and(|p| p.eq_ignore_ascii_case(from));
+    host_ok || public_ok
+}
+
+/// CSP and hardening headers on every admin response; pages are never cached.
+async fn security_headers(req: Request, next: Next) -> Response {
+    let is_asset = req.uri().path().starts_with("/admin/assets/");
+    let mut res = next.run(req).await;
+    let h = res.headers_mut();
+    h.insert(
+        header::CONTENT_SECURITY_POLICY,
+        HeaderValue::from_static(
+            "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; \
+             connect-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'; object-src 'none'",
+        ),
+    );
+    h.insert(header::X_FRAME_OPTIONS, HeaderValue::from_static("DENY"));
+    h.insert(
+        header::X_CONTENT_TYPE_OPTIONS,
+        HeaderValue::from_static("nosniff"),
+    );
+    h.insert(
+        header::REFERRER_POLICY,
+        HeaderValue::from_static("same-origin"),
+    );
+    if !is_asset && !h.contains_key(header::CACHE_CONTROL) {
+        h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    }
+    res
+}
+
+// ---------- assets ----------
+
+#[derive(rust_embed::RustEmbed)]
+#[folder = "assets/"]
+struct Assets;
+
+async fn asset(Path(path): Path<String>, headers: HeaderMap) -> Response {
+    let Some(f) = Assets::get(&path) else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let etag = format!("\"{}\"", hex::encode(&f.metadata.sha256_hash()[..12]));
+    if headers
+        .get(header::IF_NONE_MATCH)
+        .is_some_and(|v| v.as_bytes() == etag.as_bytes())
+    {
+        return StatusCode::NOT_MODIFIED.into_response();
+    }
+    let ct = match path.rsplit('.').next() {
+        Some("css") => "text/css; charset=utf-8",
+        Some("js") => "text/javascript; charset=utf-8",
+        Some("svg") => "image/svg+xml",
+        _ => "application/octet-stream",
+    };
+    (
+        [
+            (header::CONTENT_TYPE, ct.to_string()),
+            (header::ETAG, etag),
+            (header::CACHE_CONTROL, "no-cache".to_string()),
+        ],
+        f.data.into_owned(),
+    )
+        .into_response()
+}
+
+// ---------- login / logout ----------
+
+#[derive(Template)]
+#[template(path = "admin/login.html")]
+struct LoginPage {
+    error: Option<String>,
+    username: String,
+}
+
+async fn login_page() -> Response {
+    render(&LoginPage {
+        error: None,
+        username: String::new(),
+    })
+}
+
+#[derive(Deserialize)]
+struct LoginForm {
+    username: String,
+    password: String,
+}
+
+async fn login(
+    State(st): State<AppState>,
+    _: SameOrigin,
+    ClientIp(ip): ClientIp,
+    Form(f): Form<LoginForm>,
+) -> Response {
+    let fail = |msg: &str, code: StatusCode| {
+        let mut r = render(&LoginPage {
+            error: Some(msg.into()),
+            username: f.username.clone(),
+        });
+        *r.status_mut() = code;
+        r
+    };
+    match auth::check_login(&st, &ip, &f.username, &f.password).await {
+        Ok(u) if u.role == Role::Admin => match auth::create_session(&st, u.id).await {
+            Ok(cookie) => {
+                tracing::info!("admin login: {}", u.username);
+                let mut r = Redirect::to("/admin").into_response();
+                r.headers_mut().insert(header::SET_COOKIE, cookie);
+                r
+            }
+            Err(e) => fail(&format!("{e:?}"), StatusCode::INTERNAL_SERVER_ERROR),
+        },
+        Ok(_) => fail(
+            "This account is not an administrator.",
+            StatusCode::FORBIDDEN,
+        ),
+        Err(crate::error::AppError::TooManyRequests) => fail(
+            "Too many attempts. Wait a minute and try again.",
+            StatusCode::TOO_MANY_REQUESTS,
+        ),
+        Err(_) => fail("Wrong username or password.", StatusCode::UNAUTHORIZED),
+    }
+}
+
+async fn logout(State(st): State<AppState>, _: SameOrigin, headers: HeaderMap) -> Response {
+    let mut r = Redirect::to("/admin/login").into_response();
+    if let Ok(c) = auth::destroy_session(&st, &headers).await {
+        r.headers_mut().insert(header::SET_COOKIE, c);
+    }
+    r
+}
+
+// ---------- formatting helpers (used by templates via pre-formatted strings) ----------
+
+/// 1536 -> "1.5 KB"
+pub(crate) fn fmt_bytes(n: i64) -> String {
+    let n = n.max(0) as f64;
+    const U: [&str; 5] = ["B", "KB", "MB", "GB", "TB"];
+    let mut v = n;
+    let mut i = 0;
+    while v >= 1024.0 && i < U.len() - 1 {
+        v /= 1024.0;
+        i += 1;
+    }
+    if i == 0 {
+        format!("{n} B")
+    } else {
+        format!("{v:.1} {}", U[i])
+    }
+}
+
+/// Unix seconds -> "2026-01-31 14:05 UTC" ("never" for None).
+pub(crate) fn fmt_time(t: Option<i64>) -> String {
+    let Some(t) = t else { return "never".into() };
+    let days = t.div_euclid(86400);
+    let secs = t.rem_euclid(86400);
+    // Civil-from-days (Howard Hinnant).
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = yoe + era * 400 + i64::from(m <= 2);
+    format!(
+        "{y:04}-{m:02}-{d:02} {:02}:{:02} UTC",
+        secs / 3600,
+        (secs % 3600) / 60
+    )
+}
+
+/// 185000 ms -> "3:05"
+pub(crate) fn fmt_dur(ms: i64) -> String {
+    let s = ms.max(0) / 1000;
+    if s >= 3600 {
+        format!("{}:{:02}:{:02}", s / 3600, (s % 3600) / 60, s % 60)
+    } else {
+        format!("{}:{:02}", s / 60, s % 60)
+    }
 }

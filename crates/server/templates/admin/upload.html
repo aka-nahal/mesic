@@ -1,0 +1,16 @@
+{% extends "admin/base.html" %}
+{% block title %}Upload{% endblock %}
+{% block content %}
+<h1>Upload music</h1>
+<div id="drop" class="drop" tabindex="0" role="button" aria-label="Choose files to upload" data-exts="{{ exts_csv }}" data-max="{{ max_bytes }}">
+  <div class="big">Drop audio files here, or click to choose</div>
+  <div class="muted small">{{ exts }} · up to {{ max_mb }} MB each · files are sorted into folders by their artist and album tags</div>
+  <input id="files" type="file" multiple accept="{{ accept }}">
+</div>
+<div id="uploads" class="uploads"></div>
+<div id="summary" class="summary"></div>
+<h2>Library scan</h2>
+<div class="box" hx-ext="sse" sse-connect="/admin/scan/events" sse-swap="status">
+  <div class="muted">Connecting…</div>
+</div>
+{% endblock %}

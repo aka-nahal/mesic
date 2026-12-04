@@ -1,0 +1,17 @@
+{% extends "admin/base.html" %}
+{% block title %}Stats{% endblock %}
+{% block content %}
+<h1>Listening stats</h1>
+<table>
+<thead><tr><th>User</th><th class="num">Plays</th><th class="num">Last 30 days</th><th class="num">Minutes</th><th class="num">Skips</th><th>Top artists</th><th>Last played</th></tr></thead>
+<tbody>
+{% for r in rows %}<tr>
+<td><a href="/admin/users/{{ r.id }}">{{ r.username }}</a></td>
+<td class="num">{{ r.stats.plays }}</td><td class="num">{{ r.stats.plays_30d }}</td><td class="num">{{ r.stats.minutes }}</td><td class="num">{{ r.stats.skips }}</td>
+<td>{% for t in r.stats.top_artists %}{% if !loop.first %}, {% endif %}{{ t.name }} <span class="muted small">({{ t.plays }})</span>{% else %}<span class="muted">—</span>{% endfor %}</td>
+<td class="muted small">{{ r.stats.last_played }}</td>
+</tr>
+{% endfor %}
+</tbody>
+</table>
+{% endblock %}

@@ -1,0 +1,18 @@
+{% extends "admin/base.html" %}
+{% block title %}Scan{% endblock %}
+{% block content %}
+<h1>Library scan</h1>
+<div class="box" hx-ext="sse" sse-connect="/admin/scan/events" sse-swap="status">
+{% include "admin/scan_status.html" %}
+</div>
+<form method="post" action="/admin/scan"><button class="primary" type="submit">Start scan</button></form>
+<h2>Scanned folders</h2>
+<table>
+<thead><tr><th>Folder</th><th>Status</th></tr></thead>
+<tbody>
+{% for r in roots %}<tr><td class="mono">{{ r.0 }}</td><td>{% if r.1 %}<span class="badge ok">available</span>{% else %}<span class="badge bad">missing</span>{% endif %}</td></tr>
+{% endfor %}
+</tbody>
+</table>
+<p class="muted small gap-top">Scans are incremental (unchanged files are skipped). File changes in these folders also trigger a scan automatically.</p>
+{% endblock %}

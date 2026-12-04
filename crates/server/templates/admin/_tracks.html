@@ -1,0 +1,15 @@
+<table>
+<thead><tr><th class="num">#</th><th>Title</th><th>Artist</th>{% if show_album %}<th>Album</th>{% endif %}<th class="num">Time</th><th>Format</th><th></th></tr></thead>
+<tbody>
+{% for t in tracks %}<tr>
+<td class="num muted">{{ t.no }}</td>
+<td>{{ t.title }}{% if t.uploaded %} <span class="badge acc">uploaded</span>{% endif %}</td>
+<td>{{ t.artist }}</td>
+{% if show_album %}<td><a href="/admin/library/album/{{ t.album_id }}">{{ t.album }}</a></td>{% endif %}
+<td class="num muted">{{ t.duration }}</td>
+<td class="muted">{{ t.format }}</td>
+<td class="actions"><a class="btn sm" href="/admin/library/track/{{ t.id }}">Edit tags</a></td>
+</tr>
+{% endfor %}
+</tbody>
+</table>

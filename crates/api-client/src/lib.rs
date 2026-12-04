@@ -435,19 +435,32 @@ mod tests {
                     ("206 Partial Content", "56789".to_string())
                 };
                 seen.push(req.to_lowercase());
-                let resp = format!("HTTP/1.1 {code}\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}", body.len());
+                let resp = format!(
+                    "HTTP/1.1 {code}\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                    body.len()
+                );
                 s.write_all(resp.as_bytes()).await.unwrap();
             }
             seen
         });
-        let c = Client::new(&format!("http://{addr}"), Some(serde_json::from_str(&pair("a")).unwrap())).unwrap();
+        let c = Client::new(
+            &format!("http://{addr}"),
+            Some(serde_json::from_str(&pair("a")).unwrap()),
+        )
+        .unwrap();
         let ck = c.checkin().await.unwrap();
-        assert_eq!((ck.download_key.as_str(), ck.checkin_interval_days), ("KEY", 30));
+        assert_eq!(
+            (ck.download_key.as_str(), ck.checkin_interval_days),
+            ("KEY", 30)
+        );
         let r = c.fetch_from("/api/v1/stream/1?sig=x", 5).await.unwrap();
         assert_eq!(r.status().as_u16(), 206);
         assert_eq!(r.text().await.unwrap(), "56789");
         let seen = srv.await.unwrap();
         assert!(seen[0].contains("authorization: bearer a"));
-        assert!(seen[1].starts_with("get /api/v1/stream/1?sig=x") && seen[1].contains("range: bytes=5-"));
+        assert!(
+            seen[1].starts_with("get /api/v1/stream/1?sig=x")
+                && seen[1].contains("range: bytes=5-")
+        );
     }
 }

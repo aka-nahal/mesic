@@ -1,0 +1,36 @@
+{% extends "admin/base.html" %}
+{% block title %}Library{% endblock %}
+{% block content %}
+<h1>Library</h1>
+<form class="toolbar" method="get" action="/admin/library">
+  <input type="search" name="q" value="{{ q }}" placeholder="Search titles, artists, albums…" aria-label="Search"
+    hx-get="/admin/library" hx-trigger="input changed delay:300ms, search" hx-target="#results" hx-select="#results" hx-swap="outerHTML" hx-push-url="true">
+  <button type="submit">Search</button>
+  <span class="muted small">{{ total_artists }} artists</span>
+</form>
+<div id="results">
+{% if q.is_empty() %}
+  <table>
+  <thead><tr><th>Artist</th><th class="num">Albums</th><th class="num">Tracks</th></tr></thead>
+  <tbody>
+  {% for ar in artists %}<tr><td><a href="/admin/library/artist/{{ ar.id }}">{{ ar.name }}</a></td><td class="num">{{ ar.albums }}</td><td class="num">{{ ar.tracks }}</td></tr>
+  {% else %}<tr><td colspan="3" class="empty">The library is empty. <a href="/admin/upload">Upload music</a> or check the <a href="/admin/scan">scan</a>.</td></tr>
+  {% endfor %}
+  </tbody>
+  </table>
+  <div class="pager">
+  {% if page > 0 %}<a class="btn" href="/admin/library?page={{ page - 1 }}">← Previous</a>{% endif %}
+  {% if has_more %}<a class="btn" href="/admin/library?page={{ page + 1 }}">Next →</a>{% endif %}
+  </div>
+{% else %}
+  {% if artists.is_empty() && albums.is_empty() && tracks.is_empty() %}<div class="box empty">Nothing matches “{{ q }}”.</div>{% endif %}
+  {% if !artists.is_empty() %}<h2>Artists</h2>
+  <table><tbody>
+  {% for ar in artists %}<tr><td><a href="/admin/library/artist/{{ ar.id }}">{{ ar.name }}</a></td><td class="num muted">{{ ar.albums }} albums · {{ ar.tracks }} tracks</td></tr>
+  {% endfor %}
+  </tbody></table>{% endif %}
+  {% if !albums.is_empty() %}<h2>Albums</h2>{% include "admin/_albums.html" %}{% endif %}
+  {% if !tracks.is_empty() %}<h2>Tracks</h2>{% let show_album = true %}{% include "admin/_tracks.html" %}{% endif %}
+{% endif %}
+</div>
+{% endblock %}

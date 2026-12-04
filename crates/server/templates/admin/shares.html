@@ -1,0 +1,19 @@
+{% extends "admin/base.html" %}
+{% block title %}Share links{% endblock %}
+{% block content %}
+<h1>Share links</h1>
+<table>
+<thead><tr><th>Link</th><th>Shared by</th><th>What</th><th>Created</th><th>Expires</th><th class="num">Views</th><th></th></tr></thead>
+<tbody>
+{% for s in rows %}<tr>
+<td class="mono">{{ s.short }}</td><td>{{ s.owner }}</td><td><span class="badge">{{ s.kind }}</span> {{ s.target }}</td>
+<td class="muted small">{{ s.created }}</td>
+<td class="small">{% if s.expired %}<span class="badge warn">expired</span>{% else %}<span class="muted">{{ s.expires }}</span>{% endif %}</td>
+<td class="num">{{ s.views }}</td>
+<td class="actions"><form method="post" action="/admin/shares/{{ s.token }}/revoke" data-confirm="Revoke this share link? It stops working immediately."><button class="sm danger" type="submit">Revoke</button></form></td>
+</tr>
+{% else %}<tr><td colspan="7" class="empty">No share links.</td></tr>
+{% endfor %}
+</tbody>
+</table>
+{% endblock %}

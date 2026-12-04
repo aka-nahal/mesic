@@ -1,0 +1,13 @@
+<div class="scan-live">
+  <div class="scan-head">
+    <div>{% if scan.running %}<span class="dot live"></span>Scanning… {{ scan.scanned }} / {{ scan.total }} files{% else %}<span class="dot"></span>Idle{% endif %}</div>
+    <div class="muted">{{ scan.percent }}%</div>
+  </div>
+  <progress class="pbar{% if !scan.running %} done{% endif %}" max="100" value="{{ scan.percent }}">{{ scan.percent }}%</progress>
+  <div class="scan-stats">
+    <div>Added <b>{{ scan.added }}</b></div>
+    <div>Updated <b>{{ scan.updated }}</b></div>
+    <div>Removed <b>{{ scan.removed }}</b></div>
+    <div>Last finished <b>{{ scan.last }}</b></div>
+  </div>
+</div>

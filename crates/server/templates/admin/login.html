@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Log in · Mesic admin</title>
+<link rel="stylesheet" href="/admin/assets/admin.css">
+</head>
+<body>
+<div class="login-wrap">
+  <div class="brand login-brand">mesic<span>.</span></div>
+  <div class="box">
+    <h1>Admin login</h1>
+    {% if let Some(e) = error %}<div class="flash err">{{ e }}</div>{% endif %}
+    <form method="post" action="/admin/login">
+      <div class="field"><label for="u">Username</label><input id="u" type="text" name="username" value="{{ username }}" autocomplete="username" required autofocus></div>
+      <div class="field"><label for="p">Password</label><input id="p" type="password" name="password" autocomplete="current-password" required></div>
+      <button class="primary" type="submit">Log in</button>
+    </form>
+  </div>
+</div>
+</body>
+</html>

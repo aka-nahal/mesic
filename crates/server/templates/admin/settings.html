@@ -1,0 +1,33 @@
+{% extends "admin/base.html" %}
+{% block title %}Settings{% endblock %}
+{% block content %}
+<h1>Settings</h1>
+<form method="post" action="/admin/settings">
+<div class="box">
+  <h2 class="first">Streaming quality</h2>
+  <p class="muted small">Tiers are AAC in .m4a. Checked tiers are pre-built in the background after scans and uploads; the others are built the first time someone plays them, then kept.</p>
+  {% for t in tiers %}
+  <label class="check"><input type="checkbox" name="tier_{{ t.0 }}" value="1"{% if t.2 %} checked{% endif %}> Pre-build <b>{{ t.0 }}</b> <span class="muted">({{ t.1 }})</span></label>
+  {% endfor %}
+  <label class="check"><input type="checkbox" name="allow_original" value="1"{% if allow_original %} checked{% endif %}> Allow original / lossless streaming</label>
+  <div class="hint">Lets apps request the untouched source file (can be large FLAC/WAV).</div>
+</div>
+<div class="box">
+  <h2 class="first">Downloads</h2>
+  <div class="field narrow"><label for="dd">Download expiry (days without check-in)</label><input id="dd" type="number" name="download_checkin_days" min="1" max="365" value="{{ download_checkin_days }}" required></div>
+  <p class="muted small">Offline downloads lock when a device hasn't checked in for this long. Downloads can be disabled per user on the <a href="/admin/users">users</a> page.</p>
+</div>
+<div class="box">
+  <h2 class="first">Lyrics</h2>
+  <label class="check"><input type="checkbox" name="lyrics_online" value="1"{% if lyrics_online %} checked{% endif %}> Look up lyrics online (LRCLIB)</label>
+  <div class="hint">When off, only embedded lyrics and .lrc sidecar files are used; nothing is sent to external servers.</div>
+</div>
+<div class="box">
+  <h2 class="first">Group sessions</h2>
+  <label class="check"><input type="checkbox" name="guest_join_enabled" value="1"{% if guest_join_enabled %} checked{% endif %}> Allow guests without an account to join</label>
+  <div class="field narrow"><label for="gm">Maximum session length (minutes)</label><input id="gm" type="number" name="group_max_session_minutes" min="5" max="1440" value="{{ group_max_session_minutes }}" required></div>
+  <p class="muted small">Sessions are limited to 5 people including the host.</p>
+</div>
+<button class="primary" type="submit">Save settings</button>
+</form>
+{% endblock %}

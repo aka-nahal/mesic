@@ -1,0 +1,15 @@
+{% extends "admin/base.html" %}
+{% block title %}Dashboard{% endblock %}
+{% block content %}
+<h1>Dashboard</h1>
+<div class="cards">
+{% for s in stats %}
+  <div class="card"><div class="label">{{ s.label }}</div><div class="value">{{ s.value }}</div>{% if !s.sub.is_empty() %}<div class="sub">{{ s.sub }}</div>{% endif %}</div>
+{% endfor %}
+</div>
+<h2>Library scan</h2>
+<div class="box" hx-ext="sse" sse-connect="/admin/scan/events" sse-swap="status">
+{% include "admin/scan_status.html" %}
+</div>
+<p class="muted small">Quick links: <a href="/admin/upload">upload music</a> · <a href="/admin/scan">scan controls</a> · <a href="/admin/transcodes">transcode cache</a> · <a href="/admin/logs">logs</a></p>
+{% endblock %}

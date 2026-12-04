@@ -1,0 +1,7 @@
+{% extends "admin/base.html" %}
+{% block title %}{{ name }}{% endblock %}
+{% block content %}
+<div class="crumbs"><a href="/admin/library">Library</a> /</div>
+<h1>{{ name }}</h1>
+{% if albums.is_empty() %}<div class="box empty">No albums.</div>{% else %}{% include "admin/_albums.html" %}{% endif %}
+{% endblock %}

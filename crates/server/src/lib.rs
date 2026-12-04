@@ -6,7 +6,9 @@ pub mod config;
 pub mod db;
 pub mod error;
 pub mod lyrics;
+pub mod recommend;
 pub mod scanner;
+pub mod social;
 pub mod state;
 pub mod stream;
 pub mod subsonic;
@@ -26,5 +28,7 @@ pub fn app(state: AppState) -> Router {
         .merge(subsonic::router())
         .merge(admin::router())
         .merge(ws::router())
+        .merge(recommend::router())
+        .merge(social::router())
         .with_state(state)
 }

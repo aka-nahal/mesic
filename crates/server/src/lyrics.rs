@@ -77,6 +77,11 @@ pub async fn get_lyrics(state: &AppState, id: Id) -> AppResult<Lyrics> {
     if let Ok(l) =
         tokio::fs::read_to_string(std::path::Path::new(&path).with_extension("lrc")).await
     {
+        // Cached so the text is searchable (search inside lyrics); only written when it changed.
+        let _ = sqlx::query("INSERT INTO lyrics_cache(track_id, lyrics, source, fetched_at) VALUES (?, ?, 'sidecar', ?) \
+            ON CONFLICT(track_id) DO UPDATE SET lyrics = excluded.lyrics, source = excluded.source, fetched_at = excluded.fetched_at \
+            WHERE lyrics IS NOT excluded.lyrics")
+            .bind(id).bind(&l).bind(now()).execute(&state.db).await;
         return Ok(parse_lrc(&l, "sidecar"));
     }
     let cached: Option<(Option<String>, String)> =

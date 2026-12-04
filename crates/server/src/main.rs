@@ -3,11 +3,18 @@ use mesic_server::{app, auth, config, db, scanner, state::AppState, transcode};
 use std::net::SocketAddr;
 
 fn main() -> anyhow::Result<()> {
-    tracing_subscriber::fmt()
-        .with_env_filter(
+    if std::env::args().nth(1).as_deref() == Some("analyze-audio") {
+        mesic_server::recommend::analyze_cli(&std::env::args().skip(2).collect::<Vec<_>>())
+    }
+    use tracing_subscriber::prelude::*;
+    tracing_subscriber::registry()
+        .with(
             tracing_subscriber::EnvFilter::try_from_default_env()
                 .unwrap_or_else(|_| "info,sqlx=warn,symphonia=warn".into()),
         )
+        .with(tracing_subscriber::fmt::layer())
+        // Last ~500 lines kept in memory for the admin logs page.
+        .with(mesic_server::admin::log_layer())
         .init();
     let rt = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
@@ -64,6 +71,8 @@ async fn run() -> anyhow::Result<()> {
     scanner::trigger_scan(&state).await;
     let _watcher = scanner::start_watcher(&state);
     transcode::spawn_workers(&state);
+    mesic_server::recommend::spawn(&state);
+    mesic_server::social::spawn(&state);
 
     let listener = tokio::net::TcpListener::bind(SocketAddr::from(([0, 0, 0, 0], port))).await?;
     tracing::info!("listening on :{port}");

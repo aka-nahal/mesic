@@ -1,0 +1,13 @@
+{% extends "admin/base.html" %}
+{% block title %}{{ album.title }}{% endblock %}
+{% block content %}
+<div class="crumbs"><a href="/admin/library">Library</a> / <a href="/admin/library/artist/{{ artist_id }}">{{ album.artist }}</a> /</div>
+<div class="head">
+  {% if let Some(cv) = album.cover %}<img class="cover-lg" src="/api/v1/covers/{{ cv }}?size=256" alt="">{% else %}<div class="cover-lg"></div>{% endif %}
+  <div>
+    <h1>{{ album.title }}</h1>
+    <div class="muted">{{ album.artist }}{% if !album.year.is_empty() %} · {{ album.year }}{% endif %} · {{ album.tracks }} tracks</div>
+  </div>
+</div>
+{% let show_album = false %}{% include "admin/_tracks.html" %}
+{% endblock %}

@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="htmx-config" content='{"includeIndicatorStyles":false,"allowEval":false,"allowScriptTags":false}'>
+<title>{% block title %}{% endblock %} · Mesic admin</title>
+<link rel="stylesheet" href="/admin/assets/admin.css">
+<script src="/admin/assets/htmx-2.0.4.min.js" defer></script>
+<script src="/admin/assets/htmx-ext-sse-2.2.2.js" defer></script>
+<script src="/admin/assets/admin.js" defer></script>
+</head>
+<body>
+<aside class="side">
+  <div class="brand">mesic<span>.</span> admin</div>
+  <nav>
+  {% for n in c.nav() %}<a href="{{ n.href }}"{% if n.on %} class="on" aria-current="page"{% endif %}>{{ n.label }}</a>
+  {% endfor %}
+  </nav>
+  <div class="me">Signed in as <b>{{ c.user }}</b><br>
+    <form method="post" action="/admin/logout"><button class="sm" type="submit">Log out</button></form>
+  </div>
+</aside>
+<main>
+{% if let Some(m) = c.msg %}<div class="flash{% if c.err %} err{% endif %}" role="status">{{ m }}</div>{% endif %}
+{% block content %}{% endblock %}
+</main>
+</body>
+</html>

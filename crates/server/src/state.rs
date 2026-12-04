@@ -27,7 +27,12 @@ pub struct Inner {
     pub active_streams: AtomicUsize,
     /// Login attempt counters: key -> (window start, count).
     pub login_attempts: Mutex<HashMap<String, (Instant, u32)>>,
-    // ws/group coder: add the group/connect hub field here (and init it in `AppState::new`).
+    /// Connect device registry and group play sessions.
+    pub hub: crate::ws::Hub,
+    /// Scrobble queue worker (library/social features).
+    pub social: crate::social::Runtime,
+    /// Audio analysis job control and the similarity index cache.
+    pub analysis: crate::recommend::Control,
 }
 
 impl Deref for AppState {
@@ -39,7 +44,10 @@ impl Deref for AppState {
 
 impl AppState {
     pub fn new(db: SqlitePool, config: Config) -> Self {
+        let hub = crate::ws::Hub::new(db.clone());
         AppState(Arc::new(Inner {
+            hub,
+            social: crate::social::Runtime::default(),
             db,
             config,
             scan: Mutex::new(ScanStatus {
@@ -61,6 +69,7 @@ impl AppState {
                 .expect("http client"),
             active_streams: AtomicUsize::new(0),
             login_attempts: Mutex::new(HashMap::new()),
+            analysis: crate::recommend::Control::default(),
         }))
     }
 

@@ -1,0 +1,31 @@
+{% extends "admin/base.html" %}
+{% block title %}Transcodes{% endblock %}
+{% block content %}
+<h1>Transcode cache</h1>
+<div class="cards">
+  <div class="card"><div class="label">Cache size</div><div class="value">{{ total }}</div><div class="sub">{{ tracks }} tracks in library</div></div>
+  <div class="card"><div class="label">Pending pre-builds</div><div class="value">{{ pending }}</div><div class="sub">{% if paused %}worker paused{% else %}worker running{% endif %}</div></div>
+  <div class="card"><div class="label">Background worker</div><div class="value">{% if paused %}<span class="badge warn">paused</span>{% else %}<span class="badge ok">running</span>{% endif %}</div>
+    <div class="sub">
+    {% if paused %}<form method="post" action="/admin/transcodes/resume"><button class="sm" type="submit">Resume</button></form>
+    {% else %}<form method="post" action="/admin/transcodes/pause"><button class="sm" type="submit">Pause</button></form>{% endif %}
+    </div></div>
+</div>
+<h2>Tiers</h2>
+<table>
+<thead><tr><th>Tier</th><th class="num">Bitrate</th><th>Pre-built</th><th class="num">Files</th><th class="num">Size</th><th></th></tr></thead>
+<tbody>
+{% for r in rows %}<tr>
+<td><b>{{ r.tier }}</b></td><td class="num">{{ r.kbps }} kbps</td>
+<td>{% if r.prebuilt %}<span class="badge ok">yes</span>{% else %}<span class="badge">on demand</span>{% endif %}</td>
+<td class="num">{{ r.files }}</td><td class="num">{{ r.size }}</td>
+<td class="actions"><form method="post" action="/admin/transcodes/clear" data-confirm="Delete all {{ r.tier }} transcodes?"><input type="hidden" name="tier" value="{{ r.tier }}"><button class="sm danger" type="submit"{% if r.files == 0 %} disabled{% endif %}>Clear tier</button></form></td>
+</tr>
+{% endfor %}
+</tbody>
+</table>
+<div class="mt">
+<form method="post" action="/admin/transcodes/rebuild" data-confirm="Delete every transcode and rebuild the pre-build tiers in the background?"><button type="submit">Rebuild all</button></form>
+</div>
+<p class="muted small mt">Pre-build tiers are chosen in <a href="/admin/settings">settings</a>. Cleared tiers that are still pre-built are rebuilt in the background at low priority.</p>
+{% endblock %}

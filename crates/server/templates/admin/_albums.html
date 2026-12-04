@@ -1,0 +1,8 @@
+<div class="albums">
+{% for al in albums %}<a class="album" href="/admin/library/album/{{ al.id }}">
+{% if let Some(cv) = al.cover %}<img src="/api/v1/covers/{{ cv }}?size=256" alt="" loading="lazy">{% else %}<div class="ph"></div>{% endif %}
+<div class="t" title="{{ al.title }}">{{ al.title }}</div>
+<div class="s">{{ al.artist }}{% if !al.year.is_empty() %} · {{ al.year }}{% endif %} · {{ al.tracks }} tracks</div>
+</a>
+{% endfor %}
+</div>

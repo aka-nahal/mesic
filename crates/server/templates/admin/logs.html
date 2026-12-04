@@ -1,0 +1,19 @@
+{% extends "admin/base.html" %}
+{% block title %}Logs{% endblock %}
+{% block content %}
+<h1>Logs</h1>
+<form class="toolbar" method="get" action="/admin/logs">
+  <label class="inline" for="lv">Level
+  <select id="lv" name="level">
+    <option value=""{% if level.is_empty() %} selected{% endif %}>all</option>
+    <option value="info"{% if level == "info" %} selected{% endif %}>info and above</option>
+    <option value="warn"{% if level == "warn" %} selected{% endif %}>warnings and errors</option>
+    <option value="error"{% if level == "error" %} selected{% endif %}>errors</option>
+  </select></label>
+  <button type="submit">Filter</button>
+  <span class="muted small">Last 500 lines, newest first, refreshes every 3 s.</span>
+</form>
+<div class="logs" hx-get="/admin/logs/lines?level={{ level|urlencode }}" hx-trigger="every 3s" hx-swap="innerHTML">
+{% include "admin/log_lines.html" %}
+</div>
+{% endblock %}
