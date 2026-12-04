@@ -85,28 +85,32 @@ async fn stream(
             .ok_or(AppError::NotFound)?;
         (std::path::PathBuf::from(p), None)
     } else {
-        let p = crate::transcode::tier_path(&state, id, q.tier);
-        if !p.exists() {
-            // Build on the fly at normal priority; the spawned task finishes (and keeps the file) even if the client leaves.
-            let permit = state
-                .transcode
-                .live
-                .clone()
-                .try_acquire_owned()
-                .map_err(|_| AppError::Busy(5))?;
-            let st = state.clone();
-            let tier = q.tier;
-            tokio::spawn(async move {
-                let r = crate::transcode::build_tier(&st, id, tier, false).await;
-                drop(permit);
-                r
-            })
-            .await
-            .map_err(anyhow::Error::from)??;
-        }
-        (p, Some("audio/mp4"))
+        (tier_file(&state, id, q.tier).await?, Some("audio/mp4"))
     };
     serve_file(&state, &path, mime, req).await
+}
+
+/// Path of a built transcode tier, building it on the fly (normal priority) when missing. 503 when too many live builds run.
+pub async fn tier_file(state: &AppState, id: Id, tier: Tier) -> AppResult<std::path::PathBuf> {
+    let p = crate::transcode::tier_path(state, id, tier);
+    if !p.exists() {
+        // The spawned task finishes (and keeps the file) even if the client leaves.
+        let permit = state
+            .transcode
+            .live
+            .clone()
+            .try_acquire_owned()
+            .map_err(|_| AppError::Busy(5))?;
+        let st = state.clone();
+        tokio::spawn(async move {
+            let r = crate::transcode::build_tier(&st, id, tier, false).await;
+            drop(permit);
+            r
+        })
+        .await
+        .map_err(anyhow::Error::from)??;
+    }
+    Ok(p)
 }
 
 /// Serves a file with Range/If-Modified-Since (tower-http) plus ETag and immutable caching; counts active streams.

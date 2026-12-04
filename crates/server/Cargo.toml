@@ -8,7 +8,7 @@ mesic-core = { path = "../core", features = ["openapi"] }
 serde.workspace = true
 serde_json.workspace = true
 anyhow = "1"
-axum = "0.8"
+axum = { version = "0.8", features = ["multipart", "ws"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "fs", "process", "signal", "sync", "time"] }
 tower = { version = "0.5", features = ["util"] }
 tower-http = { version = "0.6", features = ["fs"] }
@@ -33,6 +33,15 @@ libc = "0.2"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }
 utoipa = "5"
 utoipa-axum = "0.2"
+futures-util = "0.3.34"
+aes-gcm = "0.10"
+md-5 = "0.10"
+form_urlencoded = "1"
+askama = "0.16.1"
+rust-embed = "8.14.0"
+bliss-audio = { version = "0.14", default-features = false, features = ["symphonia-all"] }
 
 [dev-dependencies]
+roxmltree = "0.20"
 tempfile = "3"
+tokio-tungstenite = "0.30.0"
