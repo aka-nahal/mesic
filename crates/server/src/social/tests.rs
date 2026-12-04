@@ -123,12 +123,14 @@ async fn library(st: &AppState) {
         .await
         .unwrap();
     }
+    // Track t was added t days and an hour ago: off the day boundary, so "in last N days"
+    // rules don't depend on whether the clock ticks between insert and query.
     for t in 1..=8i64 {
         let al = (t + 1) / 2;
         sqlx::query("INSERT INTO tracks(id, path, mtime, size, title, artist_id, album_id, genre, year, duration_ms, added_at, updated_at) \
             VALUES (?, ?, 0, 0, ?, ?, ?, ?, ?, 200000, ?, 0)")
             .bind(t).bind(format!("/m/{t}.mp3")).bind(format!("Song {t}")).bind(if al <= 2 { 1 } else { 2 }).bind(al)
-            .bind(if t % 2 == 1 { "Rock" } else { "Jazz" }).bind(1990 + t).bind(crate::db::now() - t * 86_400)
+            .bind(if t % 2 == 1 { "Rock" } else { "Jazz" }).bind(1990 + t).bind(crate::db::now() - t * 86_400 - 3_600)
             .execute(db).await.unwrap();
     }
 }
