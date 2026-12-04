@@ -125,6 +125,11 @@ npx tauri dev                                   # desktop app
 Building the app for Android/iOS runs in CI (`.github/workflows/app.yml`,
 start it manually for a debug APK).
 
+## Contributors
+
+- [aka-nahal](https://github.com/aka-nahal)
+- [YashitaRathi](https://github.com/YashitaRathi)
+
 ## License
 
 MIT
