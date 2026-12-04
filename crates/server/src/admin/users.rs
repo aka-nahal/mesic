@@ -447,12 +447,7 @@ pub(crate) async fn subsonic(
     );
     if f.action == "generate" {
         // Render directly so the password is shown once and never lands in a URL or history.
-        let c = Ctx {
-            user: a.0.username.clone(),
-            active: "users",
-            msg: Some(msg.into()),
-            err: false,
-        };
+        let c = Ctx::with_msg(&st, &a, "users", Some(msg.into()), false);
         return detail_page(&st, &a, id, c, pw).await;
     }
     Ok(flash(&st, &back, msg))

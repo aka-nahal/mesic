@@ -5,25 +5,34 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="htmx-config" content='{"includeIndicatorStyles":false,"allowEval":false,"allowScriptTags":false}'>
 <title>{% block title %}{% endblock %} · Mesic admin</title>
+<link rel="preload" href="/admin/assets/fonts/pixelify-sans-400.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/admin/assets/admin.css">
 <script src="/admin/assets/htmx-2.0.4.min.js" defer></script>
 <script src="/admin/assets/htmx-ext-sse-2.2.2.js" defer></script>
 <script src="/admin/assets/admin.js" defer></script>
 </head>
 <body>
-<aside class="side">
-  <div class="brand">mesic<span>.</span> admin</div>
+<div class="desktop">
+<aside class="side" aria-label="Sections">
+  <div class="stripe" aria-hidden="true"><span>mesic<b>admin</b></span></div>
   <nav>
   {% for n in c.nav() %}<a href="{{ n.href }}"{% if n.on %} class="on" aria-current="page"{% endif %}>{{ n.label }}</a>
   {% endfor %}
   </nav>
-  <div class="me">Signed in as <b>{{ c.user }}</b><br>
-    <form method="post" action="/admin/logout"><button class="sm" type="submit">Log out</button></form>
-  </div>
 </aside>
-<main>
-{% if let Some(m) = c.msg %}<div class="flash{% if c.err %} err{% endif %}" role="status">{{ m }}</div>{% endif %}
+<main class="win main-win">
+  <div class="titlebar"><span class="tb-icon" aria-hidden="true"></span><span class="tb-title">{{ c.title() }} - Mesic Admin</span><span class="tb-btns" aria-hidden="true"><span class="tb-min"></span><span class="tb-max"></span><span class="tb-close"></span></span></div>
+  <div class="win-body">
+{% if let Some(m) = c.msg %}<div class="flash{% if c.err %} err{% endif %}" role="status"><span class="flash-icon" aria-hidden="true"></span><span>{{ m }}</span></div>{% endif %}
 {% block content %}{% endblock %}
+  </div>
 </main>
+</div>
+<footer class="taskbar">
+  <a class="start" href="/admin"><span class="logo" aria-hidden="true"></span>mesic</a>
+  <span class="task">Signed in as <b>{{ c.user }}</b></span>
+  <form method="post" action="/admin/logout"><button class="sm" type="submit">Log out</button></form>
+  <span class="tray" title="Last library scan">Last scan: {{ c.last_scan }}</span>
+</footer>
 </body>
 </html>

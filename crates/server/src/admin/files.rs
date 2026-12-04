@@ -684,12 +684,7 @@ async fn page(
         None => (None, false),
     };
     Ok(render(&FilesPage {
-        c: Ctx {
-            user: a.0.username.clone(),
-            active: "files",
-            msg,
-            err,
-        },
+        c: Ctx::with_msg(st, a, "files", msg, err),
         tabs: ROOTS
             .iter()
             .map(|r| RootTab {

@@ -136,6 +136,8 @@ pub(crate) struct Ctx {
     pub active: &'static str,
     pub msg: Option<String>,
     pub err: bool,
+    /// When the last library scan finished, for the taskbar clock.
+    pub last_scan: String,
 }
 
 pub(crate) struct NavItem {
@@ -164,12 +166,28 @@ const NAV: &[(&str, &str, &str)] = &[
 impl Ctx {
     pub fn new(st: &AppState, s: &Admin, active: &'static str, f: &FlashQ) -> Ctx {
         let (msg, err) = f.verify(st);
+        Ctx::with_msg(st, s, active, msg, err)
+    }
+    pub fn with_msg(
+        st: &AppState,
+        s: &Admin,
+        active: &'static str,
+        msg: Option<String>,
+        err: bool,
+    ) -> Ctx {
         Ctx {
             user: s.0.username.clone(),
             active,
             msg,
             err,
+            last_scan: fmt_time(st.scan_status().last_finished),
         }
+    }
+    /// Window title: the label of the active nav section.
+    pub fn title(&self) -> &'static str {
+        NAV.iter()
+            .find(|n| n.2 == self.active)
+            .map_or("Mesic", |n| n.1)
     }
     pub fn nav(&self) -> Vec<NavItem> {
         NAV.iter()
@@ -341,6 +359,8 @@ async fn asset(Path(path): Path<String>, headers: HeaderMap) -> Response {
         Some("css") => "text/css; charset=utf-8",
         Some("js") => "text/javascript; charset=utf-8",
         Some("svg") => "image/svg+xml",
+        Some("woff2") => "font/woff2",
+        Some("txt") => "text/plain; charset=utf-8",
         _ => "application/octet-stream",
     };
     (
