@@ -4,23 +4,38 @@
 	import { page } from '$app/state';
 	import { api } from '$lib/api';
 	import { playback } from '$lib/playback.svelte';
-	import { initConnect } from '$lib/connect.svelte';
+	import { connect, initConnect } from '$lib/connect.svelte';
+	import { group, initGroup } from '$lib/group.svelte';
 	import { downloads } from '$lib/downloads.svelte';
+	import { initDeepLinks } from '$lib/deeplink';
 	import MiniPlayer from '$lib/components/MiniPlayer.svelte';
 	import Icon from '$lib/components/Icon.svelte';
+	import Toasts from '$lib/components/Toasts.svelte';
+	import DevicePicker from '$lib/components/DevicePicker.svelte';
+	import StartGroup from '$lib/components/StartGroup.svelte';
 
 	let { children } = $props();
 	let ready = $state(false);
+	let signedIn = $state(false);
+
+	/** Pages a guest (no account) may see: group invites and the session itself. */
+	const guestPage = (p: string) => p.startsWith('/join') || p === '/group';
 
 	$effect(() => {
 		api.session().then(async (s) => {
-			if (!s) await goto('/login');
-			else {
+			signedIn = !!s;
+			if (!s) {
+				if (!guestPage(page.url.pathname)) await goto('/login');
+				await playback.init().catch(() => {});
+				initGroup().catch(() => {});
+			} else {
 				await playback.init().catch((e) => (playback.error = String(e)));
 				initConnect().catch(() => {});
+				initGroup().catch(() => {});
 				downloads.init().catch(() => {});
 			}
 			ready = true;
+			void initDeepLinks((p) => void goto(p));
 		});
 	});
 
@@ -30,7 +45,7 @@
 		{ href: '/library', label: 'Library', icon: 'library' },
 		{ href: '/settings', label: 'Settings', icon: 'settings' }
 	] as const;
-	const chrome = $derived(page.url.pathname !== '/login' && page.url.pathname !== '/now');
+	const chrome = $derived(page.url.pathname !== '/login' && page.url.pathname !== '/now' && !page.url.pathname.startsWith('/settings/calibrate'));
 </script>
 
 <div class="mx-auto flex h-dvh max-w-3xl flex-col">
@@ -45,13 +60,28 @@
 		{#if ready}{@render children()}{/if}
 	</main>
 	{#if chrome}
+		{#if connect.resumeOffer}
+			<div class="flex items-center gap-2 bg-lime-400/10 px-3 py-2 text-sm" role="status">
+				<span class="min-w-0 flex-1 truncate">Resume <b>{connect.resumeOffer.track.title}</b> from {connect.resumeOffer.device}?</span>
+				<button onclick={() => connect.acceptResume()} class="rounded-full bg-lime-400 px-3 py-1 font-semibold text-black">Resume</button>
+				<button onclick={() => (connect.resumeOffer = null)} aria-label="Dismiss" class="p-1 text-neutral-400"><Icon name="close" size={18} /></button>
+			</div>
+		{/if}
+		{#if group.active && !playback.current && page.url.pathname !== '/group'}
+			<a href="/group" class="flex items-center gap-2 bg-neutral-900 px-3 py-2 text-sm text-lime-300"><Icon name="group" size={18} />Group session {group.code}</a>
+		{/if}
 		<MiniPlayer />
-		<nav class="flex justify-around border-t border-neutral-800 pb-[env(safe-area-inset-bottom)]" aria-label="Main">
-			{#each tabs as t (t.href)}
-				<a href={t.href} class="flex flex-col items-center px-4 py-2 text-xs {page.url.pathname === t.href ? 'text-white' : 'text-neutral-500'}" aria-current={page.url.pathname === t.href ? 'page' : undefined}>
-					<Icon name={t.icon} size={22} />{t.label}
-				</a>
-			{/each}
-		</nav>
+		{#if signedIn}
+			<nav class="flex justify-around border-t border-neutral-800 pb-[env(safe-area-inset-bottom)]" aria-label="Main">
+				{#each tabs as t (t.href)}
+					<a href={t.href} class="flex flex-col items-center px-4 py-2 text-xs {page.url.pathname === t.href ? 'text-white' : 'text-neutral-500'}" aria-current={page.url.pathname === t.href ? 'page' : undefined}>
+						<Icon name={t.icon} size={22} />{t.label}
+					</a>
+				{/each}
+			</nav>
+		{/if}
 	{/if}
 </div>
+<Toasts />
+<DevicePicker />
+<StartGroup />

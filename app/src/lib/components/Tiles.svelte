@@ -1,15 +1,21 @@
 <script lang="ts">
 	import type { Item } from '$lib/types';
 	import Cover from './Cover.svelte';
+	import Mosaic from './Mosaic.svelte';
 	import { playback } from '$lib/playback.svelte';
 
 	let { items }: { items: Item[] } = $props();
-	const title = (it: Item) => (it.kind === 'album' || it.kind === 'track' ? it.title : it.name);
-	const sub = (it: Item) => (it.kind === 'album' || it.kind === 'track' ? it.artist : it.kind === 'playlist' ? it.owner : 'Artist');
+	const title = (it: Item) => (it.kind === 'album' || it.kind === 'track' || it.kind === 'mix' ? it.title : it.name);
+	const sub = (it: Item) =>
+		it.kind === 'album' || it.kind === 'track' ? it.artist : it.kind === 'playlist' ? it.owner : it.kind === 'mix' ? it.description : 'Artist';
 </script>
 
 {#snippet tile(it: Item)}
-	<Cover id={it.cover_id} class="aspect-square w-32 {it.kind === 'artist' ? 'rounded-full' : ''}" />
+	{#if it.kind === 'mix'}
+		<Mosaic ids={it.cover_ids} class="aspect-square w-32" />
+	{:else}
+		<Cover id={it.cover_id} class="aspect-square w-32 {it.kind === 'artist' ? 'rounded-full' : ''}" />
+	{/if}
 	<div class="mt-1 truncate text-sm">{title(it)}</div>
 	<div class="truncate text-xs text-neutral-400">{sub(it)}</div>
 {/snippet}

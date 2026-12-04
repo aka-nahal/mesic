@@ -3,6 +3,8 @@
 	import { api } from '$lib/api';
 	import { playback } from '$lib/playback.svelte';
 	import { initConnect } from '$lib/connect.svelte';
+	import { initGroup } from '$lib/group.svelte';
+	import { page } from '$app/state';
 
 	let server = $state(''), username = $state(''), password = $state(''), error = $state(''), busy = $state(false);
 
@@ -14,7 +16,9 @@
 			await api.login(server, username, password);
 			await playback.init();
 			initConnect().catch(() => {});
-			await goto('/');
+			initGroup().catch(() => {});
+			const next = page.url.searchParams.get('next');
+			await goto(next?.startsWith('/') && !next.startsWith('//') ? next : '/');
 		} catch (err) {
 			error = String(err);
 		} finally {

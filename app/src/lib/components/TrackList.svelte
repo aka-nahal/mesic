@@ -3,9 +3,19 @@
 	import { playback } from '$lib/playback.svelte';
 	import { downloads } from '$lib/downloads.svelte';
 	import type { Playlist, Track } from '$lib/types';
+	import { radio } from '$lib/discovery';
+	import { share } from '$lib/social';
+	import { ui } from '$lib/ui.svelte';
+	import { toast } from '$lib/toast.svelte';
 	import Icon from './Icon.svelte';
 
-	let { tracks, onremove }: { tracks: Track[]; onremove?: (position: number) => void } = $props();
+	let { tracks, onremove, recommended }: { tracks: Track[]; onremove?: (position: number) => void; recommended?: boolean[] } = $props();
+
+	async function startRadio(t: Track) {
+		const more = await radio({ track: t.id }, [t.id]);
+		if (!more.length) return toast('No radio for this song yet');
+		await playback.playTracks([t, ...more.filter((x) => x.id !== t.id)]);
+	}
 	let menu = $state<number | null>(null);
 	let liked = $state<Record<number, boolean>>({});
 	let lists = $state<Playlist[] | null>(null);
@@ -28,6 +38,7 @@
 			<button class="min-w-0 flex-1 text-left" onclick={() => playback.playTracks(tracks, i)} aria-label="Play {t.title}">
 				<div class="truncate {playback.current?.id === t.id ? 'text-lime-400' : ''}">{t.title}</div>
 				<div class="flex items-center gap-1 truncate text-xs text-neutral-400">
+					{#if recommended?.[i]}<span class="rounded bg-lime-400/15 px-1 text-[10px] font-semibold text-lime-300 uppercase" title="Recommended by smart shuffle">Rec</span>{/if}
 					{#if downloads.isDone(t.id)}<span class="text-lime-400" title="Downloaded"><Icon name="download" size={12} /><span class="sr-only">Downloaded</span></span>{/if}
 					{t.artist} · {fmtTime(t.duration_ms)}
 				</div>
@@ -51,6 +62,9 @@
 							<button class="block w-full px-3 py-2 text-left hover:bg-neutral-700" onclick={() => { playback.playNext([t]); close(); }}>Play next</button>
 							<button class="block w-full px-3 py-2 text-left hover:bg-neutral-700" onclick={() => { playback.enqueue([t]); close(); }}>Add to queue</button>
 							<button class="block w-full px-3 py-2 text-left hover:bg-neutral-700" onclick={async () => (lists = await api.playlists())}>Add to playlist…</button>
+							<button class="block w-full px-3 py-2 text-left hover:bg-neutral-700" onclick={() => { void startRadio(t); close(); }}>Start radio</button>
+							<button class="block w-full px-3 py-2 text-left hover:bg-neutral-700" onclick={() => { ui.startGroup = { trackIds: [t.id], title: t.title }; close(); }}>Start group session</button>
+							<button class="block w-full px-3 py-2 text-left hover:bg-neutral-700" onclick={() => { void share('track', t.id); close(); }}>Share</button>
 							{#if downloads.byId.has(t.id)}
 								<button class="block w-full px-3 py-2 text-left hover:bg-neutral-700" onclick={() => { downloads.remove([t.id]); close(); }}>Remove download</button>
 							{:else}

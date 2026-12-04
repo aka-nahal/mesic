@@ -1,13 +1,35 @@
-//! Desktop playback engine: HTTP (Range) → growing buffer → symphonia decode → rodio output.
+//! Desktop playback engine: HTTP (Range) → growing buffer → symphonia decode (one thread per track)
+//! → deck (gapless / crossfade / ReplayGain / volume) → EQ → limiter → speed → cpal output.
 //! OS media keys / MPRIS via souvlaki.
+//!
+//! Position accuracy: every output callback publishes the track position of the first frame it
+//! writes together with cpal's playback timestamp for that frame (the backend's own estimate of
+//! the output buffer + device latency). `player_position` interpolates from that snapshot at the
+//! current playback rate, so it reports what is audible now, not what was decoded. Error budget:
+//! the backend's latency estimate (typically within a few ms on ALSA/PipeWire, CoreAudio and
+//! WASAPI) plus at most one resampler frame; when a backend reports no timestamp we assume one
+//! buffer of latency. `player_schedule_start` starts at an exact frame inside the callback whose
+//! playback window contains the target time, using the same timestamps.
+#[path = "audio_deck.rs"]
+mod deck;
+#[path = "audio_dsp.rs"]
+mod dsp;
+
 use std::{
     cell::RefCell,
     io::{self, Read, Seek, SeekFrom},
-    sync::{Arc, Condvar, Mutex},
-    time::Duration,
+    sync::{
+        atomic::{AtomicBool, AtomicUsize, Ordering},
+        mpsc::{self, Receiver, Sender},
+        Arc, Condvar, Mutex,
+    },
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
-use rodio::{OutputStream, OutputStreamHandle, Sink, Source};
+use rodio::{
+    cpal::{self, traits::{DeviceTrait, HostTrait, StreamTrait}, SampleFormat},
+    source::UniformSourceIterator,
+};
 use souvlaki::{MediaControlEvent, MediaControls, MediaMetadata, MediaPlayback, PlatformConfig};
 use symphonia::core::{
     audio::SampleBuffer,
@@ -16,9 +38,12 @@ use symphonia::core::{
     io::{MediaSource, MediaSourceStream},
     meta::MetadataOptions,
     probe::Hint,
-    units::Time,
+    units::{Time, TimeBase},
 };
 use tauri::{AppHandle, Emitter, Manager, State};
+
+use deck::{Clock, Deck, DeckSource, Event, Frames, Track};
+use dsp::{EqControl, Equalizer, Limiter, Rate, Speed};
 
 type Res<T> = Result<T, String>;
 
@@ -192,21 +217,23 @@ impl Drop for RemoteFile {
     }
 }
 
-// ---------------------------------------------------------------- decoder source
+// ---------------------------------------------------------------- decoder
 
 struct Decoded {
     format: Box<dyn FormatReader>,
     decoder: Box<dyn Decoder>,
     track: u32,
-    channels: u16,
+    channels: usize,
     rate: u32,
-    buf: Vec<f32>,
-    pos: usize,
+    time_base: Option<TimeBase>,
+    /// After a seek: drop decoded frames before this frame index (accurate seek).
+    skip_to: Option<u64>,
 }
 
 impl Decoded {
     fn open(url: &str) -> Res<Self> {
         let mss = MediaSourceStream::new(Box::new(RemoteFile::open(url)?), Default::default());
+        // enable_gapless: encoder delay/padding (LAME/iTunSMPB) is trimmed by the decoders.
         let probed = symphonia::default::get_probe()
             .format(&Hint::new(), mss, &FormatOptions { enable_gapless: true, ..Default::default() }, &MetadataOptions::default())
             .map_err(|e| e.to_string())?;
@@ -216,86 +243,271 @@ impl Decoded {
         let decoder = symphonia::default::get_codecs().make(params, &DecoderOptions::default()).map_err(|e| e.to_string())?;
         Ok(Self {
             track: track.id,
-            channels: params.channels.map_or(2, |c| c.count() as u16),
+            channels: params.channels.map_or(2, |c| c.count()),
             rate: params.sample_rate.unwrap_or(44_100),
+            time_base: params.time_base,
             format,
             decoder,
-            buf: vec![],
-            pos: 0,
+            skip_to: None,
         })
     }
 
-    fn refill(&mut self) -> bool {
+    /// Track timestamp → frame index.
+    fn frames(&self, ts: u64) -> u64 {
+        match self.time_base {
+            Some(tb) => {
+                let t = tb.calc_time(ts);
+                ((t.seconds as f64 + t.frac) * self.rate as f64).round() as u64
+            }
+            None => ts,
+        }
+    }
+}
+
+impl Frames for Decoded {
+    fn channels(&self) -> usize { self.channels }
+    fn rate(&self) -> u32 { self.rate }
+
+    fn read(&mut self) -> Res<Option<Vec<f32>>> {
+        use symphonia::core::errors::Error as E;
         loop {
-            let Ok(packet) = self.format.next_packet() else { return false };
+            let packet = match self.format.next_packet() {
+                Ok(p) => p,
+                Err(E::IoError(e)) if e.kind() == io::ErrorKind::UnexpectedEof => return Ok(None),
+                Err(e) => return Err(e.to_string()),
+            };
             if packet.track_id() != self.track { continue }
+            let start = self.frames(packet.ts());
             match self.decoder.decode(&packet) {
                 Ok(audio) => {
+                    let n = audio.frames();
+                    if n == 0 { continue }
                     let mut sb = SampleBuffer::<f32>::new(audio.capacity() as u64, *audio.spec());
                     sb.copy_interleaved_ref(audio);
-                    self.buf.clear();
-                    self.buf.extend_from_slice(sb.samples());
-                    self.pos = 0;
-                    if !self.buf.is_empty() { return true }
+                    let mut s = sb.samples().to_vec();
+                    if let Some(to) = self.skip_to {
+                        if start + n as u64 <= to { continue }
+                        let skip = (to.saturating_sub(start) as usize * self.channels).min(s.len());
+                        s.drain(..skip);
+                        self.skip_to = None;
+                    }
+                    return Ok(Some(s));
                 }
-                Err(symphonia::core::errors::Error::DecodeError(_)) => continue,
-                Err(_) => return false,
+                Err(E::DecodeError(_)) => continue,
+                Err(e) => return Err(e.to_string()),
             }
         }
     }
 
-    fn seek_to(&mut self, pos: Duration) -> Res<()> {
-        let to = SeekTo::Time { time: Time::from(pos.as_secs_f64()), track_id: Some(self.track) };
-        self.format.seek(SeekMode::Accurate, to).map_err(|e| e.to_string())?;
+    fn seek(&mut self, ms: u64) -> Res<()> {
+        let to = SeekTo::Time { time: Time::from(ms as f64 / 1000.0), track_id: Some(self.track) };
+        let at = self.format.seek(SeekMode::Accurate, to).map_err(|e| e.to_string())?;
         self.decoder.reset();
-        self.buf.clear();
-        self.pos = 0;
+        self.skip_to = Some(self.frames(at.required_ts));
         Ok(())
-    }
-}
-
-impl Iterator for Decoded {
-    type Item = f32;
-    fn next(&mut self) -> Option<f32> {
-        while self.pos >= self.buf.len() {
-            if !self.refill() { return None }
-        }
-        self.pos += 1;
-        Some(self.buf[self.pos - 1])
-    }
-}
-
-impl Source for Decoded {
-    fn current_frame_len(&self) -> Option<usize> { None }
-    fn channels(&self) -> u16 { self.channels }
-    fn sample_rate(&self) -> u32 { self.rate }
-    fn total_duration(&self) -> Option<Duration> { None }
-    fn try_seek(&mut self, pos: Duration) -> Result<(), rodio::source::SeekError> {
-        self.seek_to(pos).map_err(|e| rodio::source::SeekError::Other(Box::new(io::Error::other(e))))
     }
 }
 
 // ---------------------------------------------------------------- engine
 
-struct Inner {
-    sink: Option<Sink>,
-    /// Position the current source started at (rodio counts from 0 until the first seek).
-    offset: Duration,
-    volume: f32,
-    gain: f32,
-    rate: f32,
-    playing: bool,
+/// Commands for the audio thread, applied at the start of the next output callback.
+enum Cmd {
+    Load(Track),
+    /// Make the preloaded track current (manual skip to it).
+    Promote(String),
+    Preload(Option<Track>),
+    Seek(u64),
+    Play,
+    Pause,
+    StartAt(Instant),
+    Volume(f32),
+    Crossfade(u64),
 }
 
-pub struct Engine { handle: OutputStreamHandle, inner: Mutex<Inner> }
+#[derive(Default)]
+struct Ctl {
+    seq: u64,
+    /// Seq of the last Load/Promote; deck events older than it are stale.
+    load_seq: u64,
+    /// Position to report until the audio thread applied this load/seek (seq, ms).
+    pending: Option<(u64, u64)>,
+    next: Option<String>,
+    /// URL the deck switched to by itself; the frontend's load() of it is then a no-op.
+    handoff: Option<String>,
+}
 
-impl Inner {
-    fn apply_volume(&self) {
-        if let Some(s) = &self.sink { s.set_volume(self.volume * self.gain) }
+pub struct Engine {
+    tx: Sender<(u64, Cmd)>,
+    ctl: Mutex<Ctl>,
+    clock: Arc<Mutex<Clock>>,
+    eq: Arc<EqControl>,
+    rate: Arc<Rate>,
+    /// Decode-ahead per track (frames): crossfade length + 2 s.
+    cap: Arc<AtomicUsize>,
+    out_rate: u32,
+}
+
+impl Engine {
+    fn send(&self, c: &mut Ctl, cmd: Cmd) -> u64 {
+        c.seq += 1;
+        let _ = self.tx.send((c.seq, cmd));
+        c.seq
     }
-    fn position(&self) -> Duration {
-        self.sink.as_ref().map_or(Duration::ZERO, |s| self.offset + s.get_pos())
+
+    fn cmd(&self, cmd: Cmd) { self.send(&mut self.ctl.lock().unwrap(), cmd); }
+
+    fn position_ms(&self) -> u64 {
+        let c = self.ctl.lock().unwrap();
+        let clock = *self.clock.lock().unwrap();
+        match c.pending {
+            Some((seq, ms)) if clock.applied < seq => ms,
+            _ => clock.at(Instant::now()).round() as u64,
+        }
     }
+
+    /// Opens, starts decoding and pre-buffers ~0.5 s so play/scheduled start is immediate.
+    async fn open(&self, url: String, start_ms: u64, gain_db: Option<f32>) -> Res<Track> {
+        let (rate, cap) = (self.out_rate, self.cap.clone());
+        tauri::async_runtime::spawn_blocking(move || {
+            let pipe = deck::spawn(Decoded::open(&url)?, rate, start_ms, cap);
+            let track = Track::new(url, gain_db.unwrap_or(0.0), pipe.clone(), start_ms * rate as u64 / 1000);
+            pipe.wait_buffered(rate as usize / 2, Duration::from_secs(5))?;
+            Ok(track)
+        }).await.map_err(|e| e.to_string())?
+    }
+}
+
+fn cap_frames(crossfade_s: f32, rate: u32) -> usize { ((crossfade_s.max(0.0) + 2.0) * rate as f32) as usize }
+
+/// Audio-thread side: owns the DSP chain and applies commands once per callback.
+struct Output {
+    deck: Arc<Mutex<Deck>>,
+    rx: Receiver<(u64, Cmd)>,
+    events: Sender<(u64, Event)>,
+    clock: Arc<Mutex<Clock>>,
+    left: Arc<AtomicUsize>,
+    flush: Arc<AtomicBool>,
+    rate: Arc<Rate>,
+    chain: UniformSourceIterator<Speed<Limiter<Equalizer<DeckSource>>>, f32>,
+    start_at: Option<Instant>,
+    applied: u64,
+    load_seq: u64,
+    dev_rate: u32,
+    channels: usize,
+}
+
+impl Output {
+    fn fill(&mut self, data: &mut [f32], info: &cpal::OutputCallbackInfo) {
+        let frames = data.len() / self.channels;
+        let ts = info.timestamp();
+        let latency = ts.playback.duration_since(&ts.callback)
+            .unwrap_or_else(|| Duration::from_secs_f64(frames as f64 / self.dev_rate as f64));
+        let play_at = Instant::now() + latency;
+        let mut skip = 0;
+        {
+            let mut d = self.deck.lock().unwrap();
+            // Events from the previous buffer, tagged with the load they belong to.
+            for e in d.events.drain(..) { let _ = self.events.send((self.load_seq, e)); }
+            let mut flushed = false;
+            while let Ok((seq, cmd)) = self.rx.try_recv() {
+                self.applied = seq;
+                match cmd {
+                    Cmd::Load(t) => { d.load(t); d.next = None; self.load_seq = seq; self.start_at = None; flushed = true }
+                    Cmd::Promote(url) => {
+                        // If the deck already switched to it by itself, keep playing.
+                        if d.promote(&url) { self.start_at = None; flushed = true }
+                        d.next = None;
+                        self.load_seq = seq;
+                    }
+                    Cmd::Preload(t) => d.next = t,
+                    Cmd::Seek(ms) => { d.seek(ms); flushed = true }
+                    Cmd::Play => { d.playing = true; self.start_at = None; flushed = true }
+                    Cmd::Pause => { d.playing = false; self.start_at = None; flushed = true }
+                    Cmd::StartAt(at) => { d.playing = false; self.start_at = Some(at); flushed = true }
+                    Cmd::Volume(v) => d.volume = v,
+                    Cmd::Crossfade(f) => d.xfade = f,
+                }
+            }
+            if flushed { self.flush.store(true, Ordering::Relaxed) }
+            // Scheduled start: begin at the exact frame that plays at `at`.
+            if let Some(at) = self.start_at {
+                let k = (at.saturating_duration_since(play_at).as_secs_f64() * self.dev_rate as f64) as usize;
+                if k < frames {
+                    skip = k;
+                    d.playing = true;
+                    self.start_at = None;
+                } else {
+                    skip = frames;
+                }
+            }
+            let rate = self.rate.get();
+            let left = if flushed { 0 } else { self.left.load(Ordering::Relaxed) as u64 };
+            let pos = d.position().saturating_sub(left).max(d.base);
+            *self.clock.lock().unwrap() = Clock {
+                applied: self.applied,
+                pos,
+                base: d.base,
+                span: ((frames - skip) as f64 * rate as f64) as u64,
+                play_at: play_at + Duration::from_secs_f64(skip as f64 / self.dev_rate as f64),
+                playing: d.playing,
+                rate,
+                out_rate: self.dev_rate,
+            };
+        }
+        let (silent, rest) = data.split_at_mut(skip * self.channels);
+        silent.fill(0.0);
+        for x in rest { *x = self.chain.next().unwrap_or(0.0) }
+    }
+}
+
+fn build_stream<T: cpal::SizedSample + cpal::FromSample<f32>>(
+    dev: &cpal::Device,
+    config: &cpal::StreamConfig,
+    mut out: Output,
+) -> Result<cpal::Stream, cpal::BuildStreamError> {
+    let mut buf = Vec::new();
+    dev.build_output_stream(
+        config,
+        move |data: &mut [T], info: &cpal::OutputCallbackInfo| {
+            buf.resize(data.len(), 0f32);
+            out.fill(&mut buf, info);
+            for (d, s) in data.iter_mut().zip(&buf) { *d = T::from_sample(*s) }
+        },
+        |e| eprintln!("audio output error: {e}"),
+        None,
+    )
+}
+
+struct Wiring { rx: Receiver<(u64, Cmd)>, events: Sender<(u64, Event)>, clock: Arc<Mutex<Clock>>, eq: Arc<EqControl>, rate: Arc<Rate> }
+
+/// Opens the default output device with our own cpal stream (instead of rodio's mixer) so each
+/// callback sees cpal's playback timestamp.
+fn open_output(w: Wiring) -> Res<(cpal::Stream, u32)> {
+    let dev = cpal::default_host().default_output_device().ok_or("no audio output device")?;
+    let cfg = dev.default_output_config().map_err(|e| e.to_string())?;
+    let (dev_rate, channels) = (cfg.sample_rate().0, cfg.channels());
+    let deck = Arc::new(Mutex::new(Deck::new(dev_rate)));
+    *w.clock.lock().unwrap() = Clock::new(dev_rate);
+    let src = DeckSource::new(deck.clone());
+    let (left, flush) = (src.left.clone(), src.flush.clone());
+    let chain = UniformSourceIterator::new(Speed::new(Limiter::new(Equalizer::new(src, w.eq)), w.rate.clone()), channels, dev_rate);
+    let out = Output {
+        deck, rx: w.rx, events: w.events, clock: w.clock, left, flush, rate: w.rate, chain,
+        start_at: None, applied: 0, load_seq: 0, dev_rate, channels: channels.max(1) as usize,
+    };
+    let config = cfg.config();
+    let stream = match cfg.sample_format() {
+        SampleFormat::F32 => build_stream::<f32>(&dev, &config, out),
+        SampleFormat::F64 => build_stream::<f64>(&dev, &config, out),
+        SampleFormat::I16 => build_stream::<i16>(&dev, &config, out),
+        SampleFormat::I32 => build_stream::<i32>(&dev, &config, out),
+        SampleFormat::U16 => build_stream::<u16>(&dev, &config, out),
+        SampleFormat::U8 => build_stream::<u8>(&dev, &config, out),
+        SampleFormat::I8 => build_stream::<i8>(&dev, &config, out),
+        f => return Err(format!("unsupported output sample format {f}")),
+    }.map_err(|e| e.to_string())?;
+    stream.play().map_err(|e| e.to_string())?;
+    Ok((stream, dev_rate))
 }
 
 thread_local! {
@@ -304,31 +516,46 @@ thread_local! {
 }
 
 pub fn setup(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
-    // OutputStream is !Send: keep it alive on its own thread.
-    let (tx, rx) = std::sync::mpsc::channel();
-    std::thread::spawn(move || match OutputStream::try_default() {
-        Ok((_stream, handle)) => {
-            let _ = tx.send(Ok(handle));
+    let (tx, rx) = mpsc::channel();
+    let (ev_tx, ev_rx) = mpsc::channel::<(u64, Event)>();
+    let clock = Arc::new(Mutex::new(Clock::new(48_000)));
+    let (eq, rate) = (Arc::<EqControl>::default(), Arc::<Rate>::default());
+    let wiring = Wiring { rx, events: ev_tx, clock: clock.clone(), eq: eq.clone(), rate: rate.clone() };
+    // cpal::Stream is !Send: keep it alive on its own thread.
+    let (otx, orx) = mpsc::channel();
+    std::thread::spawn(move || match open_output(wiring) {
+        Ok((_stream, out_rate)) => {
+            let _ = otx.send(Ok(out_rate));
             loop { std::thread::park() } // keeps `_stream` alive
         }
-        Err(e) => { let _ = tx.send(Err(e.to_string())); }
+        Err(e) => { let _ = otx.send(Err(e)); }
     });
-    let handle = rx.recv()??;
-    app.manage(Engine { handle, inner: Mutex::new(Inner { sink: None, offset: Duration::ZERO, volume: 1.0, gain: 1.0, rate: 1.0, playing: false }) });
+    let out_rate = orx.recv()??;
+    let cap = Arc::new(AtomicUsize::new(cap_frames(0.0, out_rate)));
+    app.manage(Engine { tx, ctl: Mutex::default(), clock, eq, rate, cap, out_rate });
 
-    // Time updates + end detection.
+    // Deck events → frontend, plus time updates.
     let app2 = app.clone();
-    std::thread::spawn(move || loop {
-        std::thread::sleep(Duration::from_millis(250));
-        let engine = app2.state::<Engine>();
-        let mut i = engine.inner.lock().unwrap();
-        let Some(sink) = &i.sink else { continue };
-        if !i.playing { continue }
-        if sink.empty() {
-            i.playing = false;
-            let _ = app2.emit("player://ended", ());
-        } else {
-            let _ = app2.emit("player://time", i.position().as_millis() as u64);
+    std::thread::spawn(move || {
+        for tick in 0u64.. {
+            std::thread::sleep(Duration::from_millis(50));
+            let engine = app2.state::<Engine>();
+            while let Ok((seq, ev)) = ev_rx.try_recv() {
+                let mut c = engine.ctl.lock().unwrap();
+                if seq < c.load_seq { continue } // the frontend already loaded something else
+                if let Event::Switched(url) = &ev {
+                    c.handoff = Some(url.clone());
+                    c.next = None;
+                }
+                drop(c);
+                // Same semantics as a natural end: the frontend reports the play and advances
+                // its queue; its load() of the next URL then finds it already playing.
+                let _ = app2.emit("player://ended", ());
+                if let Event::Switched(url) = ev { let _ = app2.emit("player://track-changed", url); }
+            }
+            if tick % 5 == 0 && engine.clock.lock().unwrap().playing {
+                let _ = app2.emit("player://time", engine.position_ms());
+            }
         }
     });
 
@@ -369,77 +596,111 @@ fn set_playback(app: &AppHandle, playing: bool) {
     });
 }
 
+// ---------------------------------------------------------------- commands
+
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
 pub async fn player_load(app: AppHandle, engine: State<'_, Engine>, url: String, start_ms: u64, gain_db: Option<f32>, title: String, artist: String, album: String) -> Res<()> {
-    let start = Duration::from_millis(start_ms);
-    let source = tauri::async_runtime::spawn_blocking(move || {
-        let mut d = Decoded::open(&url)?;
-        if start_ms > 0 { d.seek_to(start)? }
-        Ok::<_, String>(d)
-    }).await.map_err(|e| e.to_string())??;
-
-    let mut i = engine.inner.lock().unwrap();
-    if let Some(old) = i.sink.take() { old.stop() }
-    let sink = Sink::try_new(&engine.handle).map_err(|e| e.to_string())?;
-    sink.pause();
-    sink.set_speed(i.rate);
-    sink.append(source);
-    i.sink = Some(sink);
-    i.offset = start;
-    i.playing = false;
-    i.gain = 10f32.powf(gain_db.unwrap_or(0.0) / 20.0);
-    i.apply_volume();
     controls(&app, move |c| {
         let _ = c.set_metadata(MediaMetadata { title: Some(&title), artist: Some(&artist), album: Some(&album), ..Default::default() });
     });
+    {
+        let mut c = engine.ctl.lock().unwrap();
+        let handoff = c.handoff.take();
+        if handoff.as_deref() == Some(url.as_str()) && start_ms == 0 { return Ok(()) } // already playing (gapless/crossfade)
+        if c.next.as_deref() == Some(url.as_str()) {
+            c.next = None;
+            let seq = engine.send(&mut c, Cmd::Promote(url));
+            c.load_seq = seq;
+            c.pending = Some((seq, 0));
+            if start_ms > 0 {
+                let seq = engine.send(&mut c, Cmd::Seek(start_ms));
+                c.pending = Some((seq, start_ms));
+            }
+            return Ok(());
+        }
+    }
+    let track = engine.open(url, start_ms, gain_db).await?;
+    let mut c = engine.ctl.lock().unwrap();
+    c.next = None; // a fresh load drops the preloaded track; the frontend preloads again
+    let seq = engine.send(&mut c, Cmd::Load(track));
+    c.load_seq = seq;
+    c.pending = Some((seq, start_ms));
+    Ok(())
+}
+
+/// Opens and pre-decodes the track that follows, so it continues without a gap (or crossfades).
+/// `None` drops a preloaded track (queue changed).
+#[tauri::command]
+pub async fn player_preload(engine: State<'_, Engine>, url: Option<String>, gain_db: Option<f32>) -> Res<()> {
+    let Some(url) = url else {
+        let mut c = engine.ctl.lock().unwrap();
+        if c.next.take().is_some() { engine.send(&mut c, Cmd::Preload(None)); }
+        return Ok(());
+    };
+    let load_seq = {
+        let c = engine.ctl.lock().unwrap();
+        if c.next.as_deref() == Some(url.as_str()) { return Ok(()) }
+        c.load_seq
+    };
+    let track = engine.open(url.clone(), 0, gain_db).await?;
+    let mut c = engine.ctl.lock().unwrap();
+    if c.load_seq != load_seq { return Ok(()) } // a load happened meanwhile: this preload is stale
+    c.next = Some(url);
+    engine.send(&mut c, Cmd::Preload(Some(track)));
     Ok(())
 }
 
 #[tauri::command]
 pub fn player_play(app: AppHandle, engine: State<Engine>) {
-    let mut i = engine.inner.lock().unwrap();
-    if let Some(s) = &i.sink { s.play() }
-    i.playing = true;
+    engine.cmd(Cmd::Play);
     set_playback(&app, true);
 }
 
 #[tauri::command]
 pub fn player_pause(app: AppHandle, engine: State<Engine>) {
-    let mut i = engine.inner.lock().unwrap();
-    if let Some(s) = &i.sink { s.pause() }
-    i.playing = false;
+    engine.cmd(Cmd::Pause);
     set_playback(&app, false);
 }
 
+/// Starts playback when the wall clock (`Date.now()`) reads `at_ms`; the audio callback picks the
+/// exact output frame, so the loaded track must already be pre-buffered (load() does that).
 #[tauri::command]
-pub async fn player_seek(engine: State<'_, Engine>, ms: u64) -> Res<()> {
-    let mut i = engine.inner.lock().unwrap();
-    if let Some(s) = &i.sink {
-        s.try_seek(Duration::from_millis(ms)).map_err(|e| e.to_string())?;
-        i.offset = Duration::ZERO; // rodio's position now includes the seek target
-    }
-    Ok(())
+pub fn player_schedule_start(app: AppHandle, engine: State<Engine>, at_ms: f64) {
+    let now_ms = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs_f64() * 1000.0;
+    let at = Instant::now() + Duration::from_secs_f64((at_ms - now_ms).max(0.0) / 1000.0);
+    engine.cmd(Cmd::StartAt(at));
+    set_playback(&app, true);
 }
 
 #[tauri::command]
-pub fn player_set_rate(engine: State<Engine>, rate: f32) {
-    let mut i = engine.inner.lock().unwrap();
-    i.rate = rate;
-    if let Some(s) = &i.sink { s.set_speed(rate) }
+pub fn player_seek(engine: State<Engine>, ms: u64) {
+    let mut c = engine.ctl.lock().unwrap();
+    let seq = engine.send(&mut c, Cmd::Seek(ms));
+    c.pending = Some((seq, ms));
 }
 
+/// Speed changes pitch along with tempo (resampling, like rodio's `speed`): inaudible for the
+/// 0.97–1.03 range group sync uses, noticeable as a pitch shift beyond that.
 #[tauri::command]
-pub fn player_set_volume(engine: State<Engine>, volume: f32) {
-    let mut i = engine.inner.lock().unwrap();
-    i.volume = volume.clamp(0.0, 1.0);
-    i.apply_volume();
-}
+pub fn player_set_rate(engine: State<Engine>, rate: f32) { engine.rate.set(rate) }
 
 #[tauri::command]
-pub fn player_position(engine: State<Engine>) -> u64 {
-    engine.inner.lock().unwrap().position().as_millis() as u64
+pub fn player_set_volume(engine: State<Engine>, volume: f32) { engine.cmd(Cmd::Volume(volume.clamp(0.0, 1.0))) }
+
+#[tauri::command]
+pub fn player_set_crossfade(engine: State<Engine>, seconds: f32) {
+    let s = seconds.clamp(0.0, 12.0);
+    engine.cap.store(cap_frames(s, engine.out_rate), Ordering::Relaxed);
+    engine.cmd(Cmd::Crossfade((s * engine.out_rate as f32) as u64));
 }
+
+/// 10 gains in dB (31 Hz … 16 kHz), applied from the next ~5 ms block.
+#[tauri::command]
+pub fn player_set_eq(engine: State<Engine>, gains: Vec<f32>) { engine.eq.set(&gains) }
+
+#[tauri::command]
+pub fn player_position(engine: State<Engine>) -> u64 { engine.position_ms() }
 
 #[cfg(test)]
 mod tests {

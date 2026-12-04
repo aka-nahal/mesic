@@ -2,6 +2,8 @@
 	import { goto } from '$app/navigation';
 	import { api } from '$lib/api';
 	import { playback } from '$lib/playback.svelte';
+	import AudioSettings from '$lib/components/AudioSettings.svelte';
+	import SocialSettings from '$lib/components/SocialSettings.svelte';
 	import { persistSettings, settings } from '$lib/settings.svelte';
 	import { downloads } from '$lib/downloads.svelte';
 	import { fmtBytes, pickEvictions } from '$lib/dl';
@@ -74,13 +76,13 @@
 
 <section class="mb-6 space-y-3">
 	<h2 class="font-semibold">Playback</h2>
-	<label class="flex items-center justify-between gap-4">Crossfade: {settings.crossfadeS} s
-		<input type="range" min="0" max="12" step="1" bind:value={settings.crossfadeS} class="w-40" />
-	</label>
+	<AudioSettings />
 	<label class="flex items-center justify-between gap-4">Volume
 		<input type="range" min="0" max="1" step="0.01" value={settings.volume} oninput={(e) => playback.setVolume(Number(e.currentTarget.value))} class="w-40" />
 	</label>
 </section>
+
+<SocialSettings />
 
 <section class="mb-6 space-y-2">
 	<h2 class="font-semibold">Sleep timer</h2>

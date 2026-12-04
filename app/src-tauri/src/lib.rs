@@ -16,6 +16,7 @@ mod downloads;
 mod keystore;
 mod localserver;
 mod mcache;
+mod rest;
 mod store;
 mod ws;
 
@@ -201,6 +202,7 @@ macro_rules! handlers {
             recent_searches, set_liked, liked, playlists, playlist, create_playlist, playlist_add,
             playlist_remove, report_play, stream_url, lyrics, cover, ws_connect, dl_status, dl_list,
             dl_add, dl_remove, dl_retry, dl_set_settings, dl_set_network, dl_checkin, dl_local_url,
+            ws::ws_send, rest::api_call, rest::api_bytes, rest::group_lookup, rest::guest_join, rest::guest_leave,
             $($extra)*
         ]
     };
@@ -208,7 +210,10 @@ macro_rules! handlers {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    let builder = tauri::Builder::default().setup(|app| {
+    let builder = tauri::Builder::default()
+        .plugin(tauri_plugin_deep_link::init())
+        .plugin(tauri_plugin_opener::init())
+        .setup(|app| {
             let dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&dir)?;
             let dl = Downloads::open(&dir, true)?;
@@ -228,6 +233,11 @@ pub fn run() {
                     Err(err) => eprintln!("local playback server unavailable: {err}"),
                 }
             });
+            #[cfg(any(windows, target_os = "linux"))]
+            {
+                use tauri_plugin_deep_link::DeepLinkExt;
+                let _ = app.deep_link().register_all(); // mesic:// for dev builds and AppImages
+            }
             #[cfg(desktop)]
             if let Err(err) = audio::setup(app.handle()) {
                 eprintln!("audio engine unavailable: {err}");
@@ -238,7 +248,8 @@ pub fn run() {
     #[cfg(desktop)]
     let builder = builder.invoke_handler(handlers![
         audio::player_load, audio::player_play, audio::player_pause, audio::player_seek,
-        audio::player_set_rate, audio::player_set_volume, audio::player_position
+        audio::player_set_rate, audio::player_set_volume, audio::player_position,
+        audio::player_preload, audio::player_schedule_start, audio::player_set_crossfade, audio::player_set_eq
     ]);
     #[cfg(mobile)]
     let builder = builder.plugin(tauri_plugin_native_audio::init()).invoke_handler(handlers![]);

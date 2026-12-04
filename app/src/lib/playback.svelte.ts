@@ -1,8 +1,12 @@
 // Engine-independent playback controller: queue, preload, play reports, resume, sleep timer.
+// While a group session or another Connect device drives playback, `remote` takes over the
+// transport controls and what the UI shows (see group.svelte.ts and connect.svelte.ts).
 import { listen } from '@tauri-apps/api/event';
 import { api } from './api';
+import { autoplayAfter } from './discovery';
 import { downloads } from './downloads.svelte';
-import { createPlayer, type Player } from './player';
+import { createPlayer, eqGains, type Player, type PlayerCaps } from './player';
+import { preloadKey } from './player/gapless';
 import * as Q from './queue';
 import { settings, streamTier } from './settings.svelte';
 import { load, save } from './store';
@@ -11,6 +15,25 @@ import type { Id, Track } from './types';
 const PRELOAD_MS = 10_000;
 const SKIP_MS = 30_000;
 const toMs = (t: number) => (t > 1e12 ? t : t * 1000); // accept unix seconds or ms
+
+/** Something else in charge of playback (a group session, another Connect device). */
+export interface Remote {
+	readonly track: Track | undefined;
+	readonly playing: boolean;
+	readonly positionMs: number;
+	/** e.g. "Playing on Kitchen" or "Group session ABC123". */
+	readonly label: string;
+	toggle(): void;
+	next(): void;
+	prev(): void;
+	seek(ms: number): void;
+	/** A track list was tapped. */
+	playTracks(tracks: Track[], start: number): void;
+	/** "Play next" / "Add to queue" (a group session adds to its shared queue). */
+	enqueue?(tracks: Track[]): void;
+	/** The local engine finished the externally loaded track. */
+	ended?(): void;
+}
 
 class Playback {
 	q = $state(Q.newQueue());
@@ -21,10 +44,28 @@ class Playback {
 	error = $state('');
 	/** Pause at this Date.now(), or at the end of the current track. */
 	sleep = $state<number | 'track' | null>(null);
-	current = $derived(Q.current(this.q));
+	/** Set while a group session or another device drives playback. */
+	remote = $state.raw<Remote | null>(null);
+	current = $derived(this.remote ? this.remote.track : Q.current(this.q));
+	/** Bumped on every user-visible transport change (Connect reports them to the server). */
+	changes = $state(0);
+	/** What the UI shows (remote-aware). */
+	get isPlaying() {
+		return this.remote ? this.remote.playing : this.playing;
+	}
+	get pos() {
+		return this.remote ? this.remote.positionMs : this.positionMs;
+	}
 
 	private player: Player | null = null;
+	/** Track loaded by loadExternal (outside the queue). */
+	private ext: Track | null = null;
+	private autoplayBusy = false;
 	private preloaded = new Map<Id, { url: string; exp: number }>();
+	/** What the engine has preloaded (see preloadKey); '-' forces a refresh after a load. */
+	private preloadedNext = '-';
+	/** Engine features (EQ/crossfade are desktop-only). */
+	caps = $state<PlayerCaps>({ eq: false, crossfade: false, gapless: false, rate: true, preciseSchedule: false });
 	private listened = 0;
 	private lastPos = 0;
 	private startedAt = 0;
@@ -41,6 +82,8 @@ class Playback {
 			this.playing = false;
 		});
 		await p.setVolume(settings.volume);
+		this.caps = p.capabilities();
+		await this.applyAudio();
 		void listen<string>('media-key', (e) => {
 			const k = e.payload;
 			if (k === 'toggle') this.toggle();
@@ -58,25 +101,35 @@ class Playback {
 		}
 	}
 
+	/** The engine (group sync drives it directly). */
+	get engine(): Player | null {
+		return this.player;
+	}
+
 	// ---------- queue actions ----------
 	playTracks(tracks: Track[], start = 0, shuffle = false) {
+		if (this.remote) return this.remote.playTracks(tracks, shuffle ? Math.floor(Math.random() * tracks.length) : start);
 		this.report(false);
+		this.changes++;
 		Q.setTracks(this.q, tracks, start, shuffle);
 		this.shuffle = shuffle;
 		return this.loadCurrent(0, true);
 	}
 	playNext(tracks: Track[]) {
+		if (this.remote?.enqueue) return this.remote.enqueue(tracks);
 		const empty = this.q.index < 0;
 		Q.playNext(this.q, tracks);
 		if (empty) void this.loadCurrent(0, true);
 	}
 	enqueue(tracks: Track[]) {
+		if (this.remote?.enqueue) return this.remote.enqueue(tracks);
 		const empty = this.q.index < 0;
 		Q.enqueue(this.q, tracks);
 		if (empty) void this.loadCurrent(0, true);
 	}
 	jump(i: number) {
 		this.report(false);
+		this.changes++;
 		this.q.index = i;
 		return this.loadCurrent(0, true);
 	}
@@ -96,23 +149,30 @@ class Playback {
 
 	// ---------- transport ----------
 	async toggle() {
+		if (this.remote) return this.remote.toggle();
 		if (!this.player || !this.current) return;
 		if (this.playing) await this.player.pause();
 		else await this.player.play();
 		this.playing = !this.playing;
+		this.changes++;
 	}
 	next() {
+		if (this.remote) return this.remote.next();
 		this.report(false);
 		if (Q.advance(this.q, false)) void this.loadCurrent(0, true);
+		else void this.autoplay(false);
 	}
 	prev() {
+		if (this.remote) return this.remote.prev();
 		if (this.positionMs > 3000 || this.q.index === 0) return this.seek(0);
 		this.report(false);
 		Q.back(this.q);
 		void this.loadCurrent(0, true);
 	}
 	async seek(ms: number) {
+		if (this.remote) return this.remote.seek(ms);
 		this.positionMs = this.lastPos = ms;
+		this.changes++;
 		await this.player?.seek(ms);
 	}
 	async setRate(r: number) {
@@ -121,7 +181,73 @@ class Playback {
 	}
 	async setVolume(v: number) {
 		settings.volume = v;
+		this.changes++;
 		await this.player?.setVolume(v);
+	}
+
+	// ---------- external control (group sync, Connect) ----------
+	/** Loads `t` outside the queue (group play): plays now, stays paused, or starts at a local time. */
+	async loadExternal(t: Track, startMs: number, start: 'play' | 'pause' | { atLocalMs: number }) {
+		if (!this.player) return;
+		this.report(false);
+		this.ext = t;
+		this.error = '';
+		this.positionMs = this.lastPos = startMs;
+		this.listened = 0;
+		this.startedAt = Date.now();
+		try {
+			await this.player.load(await this.url(t), startMs, { title: t.title, artist: t.artist, album: t.album, gainDb: t.gain_db });
+			if (this.ext !== t) return; // superseded while loading
+			if (start === 'play') {
+				await this.player.play();
+				this.playing = true;
+			} else if (start === 'pause') {
+				this.playing = false;
+			} else {
+				this.player.scheduleStart(start.atLocalMs);
+				this.playing = true;
+			}
+		} catch (e) {
+			this.error = String(e);
+			this.playing = false;
+		}
+	}
+	/** Engine play/pause without touching the queue (group sync, remote commands). */
+	async setPlaying(on: boolean) {
+		if (!this.player || on === this.playing) return;
+		if (on) await this.player.play();
+		else await this.player.pause();
+		this.playing = on;
+	}
+	/** Starts the loaded track when the local clock reads `atLocalMs` (group play). */
+	startAt(atLocalMs: number) {
+		if (!this.player) return;
+		this.player.scheduleStart(atLocalMs);
+		this.playing = true;
+	}
+	/** Back to the local queue after a group session: reloads its current track, paused. */
+	async restoreLocal() {
+		this.ext = null;
+		await this.player?.setRate(this.rate).catch(() => {});
+		if (this.player && this.playing) await this.player.pause().catch(() => {});
+		this.playing = false;
+		const r = load('mesic.resume', { pos: 0 });
+		if (Q.current(this.q)) await this.loadCurrent(r.pos, false).catch(() => {});
+	}
+	/** Replaces the local queue (Connect transfer/resume) and starts at `startMs`. */
+	async playQueue(tracks: Track[], index: number, startMs: number, autoplay: boolean) {
+		this.report(false);
+		Q.setTracks(this.q, tracks, Math.max(0, Math.min(index, tracks.length - 1)));
+		this.shuffle = false;
+		await this.loadCurrent(startMs, autoplay);
+	}
+	/** Fetch a stream URL ahead of time (group play preloads the next queue item). */
+	prefetch(t: Track) {
+		if (this.preloaded.has(t.id) || downloads.isDone(t.id)) return;
+		this.preloaded.set(t.id, { url: '', exp: 0 });
+		api.streamUrl(t.id, streamTier())
+			.then((s) => this.preloaded.set(t.id, { url: s.url, exp: toMs(s.expires_at) }))
+			.catch(() => this.preloaded.delete(t.id));
 	}
 	setSleep(minutes: number | 'track' | null) {
 		clearTimeout(this.sleepTimer);
@@ -134,20 +260,47 @@ class Playback {
 	}
 
 	// ---------- internals ----------
-	private async url(t: Track) {
+	/** Pushes crossfade and EQ settings to the engine. */
+	async applyAudio() {
+		const p = this.player;
+		if (!p) return;
+		await p.setCrossfade(settings.crossfadeS).catch(() => {});
+		await p.setEq(eqGains(settings.eqPreset, settings.eqCustom)).catch(() => {});
+	}
+
+	/** Hands the next queue track to the engine ahead of time (gapless / crossfade). */
+	private preloadNext(t: Track | undefined, ms: number) {
+		const next = Q.upcoming(this.q);
+		const key = t ? preloadKey({ index: this.q.index, durationMs: t.duration_ms, positionMs: ms, next, crossfadeS: settings.crossfadeS, stopAfterTrack: this.sleep === 'track' }) : '';
+		const p = this.player;
+		if (key === this.preloadedNext || !p) return;
+		this.preloadedNext = key;
+		if (!key || !next) return void p.preload(null).catch(() => {});
+		void (async () => {
+			const url = await this.url(next, true);
+			if (this.preloadedNext === key) await p.preload(url, next.gain_db);
+		})().catch(() => {});
+	}
+
+	/** `keep`: remember a fetched stream URL so the later load() uses the very same URL. */
+	private async url(t: Track, keep = false) {
 		// Downloaded and unlocked: the in-app localhost server decrypts it (both engines take a URL).
 		const local = await api.dlLocalUrl(t.id).catch(() => null);
 		if (local) return local;
 		if (downloads.isDone(t.id) && downloads.lockMessage && downloads.offline) throw new Error(downloads.lockMessage);
 		const hit = this.preloaded.get(t.id);
-		this.preloaded.delete(t.id);
+		if (!keep) this.preloaded.delete(t.id);
 		if (hit && hit.exp - Date.now() > 30_000) return hit.url;
-		return (await api.streamUrl(t.id, streamTier())).url;
+		const s = await api.streamUrl(t.id, streamTier());
+		if (keep) this.preloaded.set(t.id, { url: s.url, exp: toMs(s.expires_at) });
+		return s.url;
 	}
 
 	private async loadCurrent(startMs: number, autoplay: boolean) {
-		const t = this.current;
+		const t = Q.current(this.q);
 		if (!t || !this.player) return;
+		this.ext = null;
+		this.preloadedNext = '-';
 		this.error = '';
 		this.positionMs = this.lastPos = startMs;
 		this.listened = 0;
@@ -170,35 +323,69 @@ class Playback {
 		this.lastPos = this.positionMs = ms;
 		const t = this.current;
 		const next = Q.upcoming(this.q);
-		if (t && next && next.id !== t.id && t.duration_ms - ms < PRELOAD_MS && !this.preloaded.has(next.id) && !downloads.isDone(next.id)) {
-			this.preloaded.set(next.id, { url: '', exp: 0 });
-			api.streamUrl(next.id, streamTier())
-				.then((s) => this.preloaded.set(next.id, { url: s.url, exp: toMs(s.expires_at) }))
-				.catch(() => this.preloaded.delete(next.id));
-		}
+		if (this.remote || this.ext) return;
+		if (t && next && next.id !== t.id && t.duration_ms - ms < PRELOAD_MS) this.prefetch(next);
+		this.preloadNext(t, ms);
 		if (Date.now() - this.lastSave > 5000) this.persist();
 	}
 
 	private ended() {
 		this.report(true);
-		if (this.sleep === 'track') {
-			this.sleep = null;
+		if (this.ext) {
 			this.playing = false;
+			this.remote?.ended?.();
 			return;
 		}
-		if (Q.advance(this.q, true)) void this.loadCurrent(0, true);
-		else this.playing = false;
+		if (this.sleep === 'track') {
+			void this.player?.pause(); // the engine may already have moved on to a preloaded track
+			this.sleep = null;
+			this.playing = false;
+			this.changes++;
+			return;
+		}
+		if (Q.advance(this.q, true)) void this.loadCurrent(0, true).then(() => this.changes++);
+		else void this.autoplay(true);
+	}
+
+	/** Queue ran out: append similar tracks (settings.autoplay) and keep going. */
+	private async autoplay(auto: boolean) {
+		if (!settings.autoplay || this.autoplayBusy || !this.q.items.length) {
+			if (auto) {
+				this.playing = false;
+				this.changes++;
+			}
+			return;
+		}
+		this.autoplayBusy = true;
+		try {
+			const recent = this.q.items.slice(-10).map((i) => i.track.id);
+			const known = new Set(this.q.items.map((i) => i.track.id));
+			const more = (await autoplayAfter(recent)).filter((t) => !known.has(t.id));
+			if (!more.length) throw new Error('nothing to add');
+			Q.enqueue(this.q, more);
+			Q.advance(this.q, false);
+			await this.loadCurrent(0, true);
+			this.changes++;
+		} catch {
+			if (auto) {
+				this.playing = false;
+				this.changes++;
+			}
+		} finally {
+			this.autoplayBusy = false;
+		}
 	}
 
 	/** Report the current play; listens under 30 s that didn't finish count as skips. */
 	private report(finished: boolean) {
-		const t = this.current;
+		const t = this.ext ?? Q.current(this.q);
 		if (!t || this.listened < 1000) return;
 		api.reportPlay({ track_id: t.id, listened_ms: Math.round(this.listened), skipped: !finished && this.listened < SKIP_MS, played_at: Math.floor(this.startedAt / 1000) }).catch(() => {});
 		this.listened = 0;
 	}
 
 	private persist() {
+		if (this.ext) return;
 		this.lastSave = Date.now();
 		save('mesic.resume', { tracks: this.q.items.map((i) => i.track), index: this.q.index, pos: Math.round(this.positionMs), repeat: this.q.repeat });
 	}

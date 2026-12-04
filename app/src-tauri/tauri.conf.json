@@ -13,6 +13,9 @@
     "windows": [{ "title": "Mesic", "width": 420, "height": 820, "minWidth": 360, "minHeight": 560 }],
     "security": { "csp": "default-src 'self'; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; connect-src ipc: http://ipc.localhost" }
   },
+  "plugins": {
+    "deep-link": { "desktop": { "schemes": ["mesic"] }, "mobile": [{ "scheme": ["mesic"], "appLink": false }] }
+  },
   "bundle": {
     "active": true,
     "targets": "all",
