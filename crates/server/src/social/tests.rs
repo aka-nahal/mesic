@@ -1315,3 +1315,65 @@ async fn scrobbling_with_retries() {
         crate::social::scrobble::lastfm_sig(&pairs, "SECRET")
     );
 }
+
+// A Subsonic client's scrobble goes to the user's linked services too.
+#[tokio::test(flavor = "multi_thread")]
+async fn subsonic_scrobble_is_forwarded() {
+    let c = setup().await;
+    let st = &c.st;
+    library(st).await;
+    let (mock, base) = mock_server().await;
+    st.social
+        .set_config(crate::social::scrobble::ScrobbleConfig {
+            listenbrainz_url: base.clone(),
+            lastfm_url: format!("{base}/2.0/"),
+            lastfm_auth_url: "https://last.example/auth/".into(),
+            lastfm: None,
+        });
+    let (alice, a) = user(st, "alice").await;
+    let rest = |q: String| async move {
+        let (s, _, b) = call(
+            st,
+            Request::get(format!("/rest/scrobble?u=alice&p=password1&f=json&{q}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await;
+        assert_eq!(s, StatusCode::OK);
+        let v: Value = serde_json::from_slice(&b).unwrap();
+        assert_eq!(v["subsonic-response"]["status"], "ok", "{v}");
+    };
+    // No token linked yet: the play is recorded, nothing queued.
+    rest("id=tr-2".into()).await;
+    let queued: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM scrobble_queue")
+        .fetch_one(&st.db)
+        .await
+        .unwrap();
+    assert_eq!(queued, 0);
+
+    json_ok(
+        st,
+        "PUT",
+        "/api/v1/me/scrobble",
+        &a,
+        Some(json!({"listenbrainz_token": "lb-tok"})),
+    )
+    .await;
+    // "Now playing" notifications are not scrobbles.
+    rest("id=tr-3&submission=false".into()).await;
+    rest("id=tr-3&time=1700000000000".into()).await;
+    let seen = wait_for(&mock, 1).await;
+    assert_eq!(seen.len(), 1, "{seen:?}");
+    let (path, auth, body) = &seen[0];
+    assert_eq!(path, "/1/submit-listens");
+    assert_eq!(auth, "Token lb-tok");
+    let v: Value = serde_json::from_str(body).unwrap();
+    assert_eq!(v["payload"][0]["listened_at"], 1_700_000_000);
+    assert_eq!(v["payload"][0]["track_metadata"]["track_name"], "Song 3");
+    let plays: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM plays WHERE user_id = ?")
+        .bind(alice)
+        .fetch_one(&st.db)
+        .await
+        .unwrap();
+    assert_eq!(plays, 2);
+}

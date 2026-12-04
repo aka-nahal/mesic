@@ -129,10 +129,27 @@ async fn track_duration(db: &SqlitePool, track_id: Id) -> sqlx::Result<Option<i6
         .await
 }
 
-/// Track ids to play when a session's queue runs dry: random picks from the members' most
-/// played and liked tracks, else from the whole library, never from `exclude`.
-/// (Placeholder for real radio: keep the signature and swap the body.)
+/// Track ids to play when a session's queue runs dry, never from `exclude`: a radio seeded by
+/// the members' top tracks (`recommend::group_radio_ids`); if that gives nothing, random picks
+/// from the members' most played and liked tracks, else from the whole library.
 pub async fn autoplay_candidates(
+    db: &SqlitePool,
+    member_user_ids: &[Id],
+    exclude: &[Id],
+    limit: usize,
+) -> Vec<Id> {
+    if let Some(st) = crate::state::AppState::for_pool(db) {
+        match crate::recommend::group_radio_ids(&st, member_user_ids, exclude, limit).await {
+            Ok(ids) if !ids.is_empty() => return ids,
+            Ok(_) => {}
+            Err(e) => tracing::warn!("group autoplay radio: {e:?}"),
+        }
+    }
+    random_candidates(db, member_user_ids, exclude, limit).await
+}
+
+/// Fallback for [`autoplay_candidates`].
+async fn random_candidates(
     db: &SqlitePool,
     member_user_ids: &[Id],
     exclude: &[Id],

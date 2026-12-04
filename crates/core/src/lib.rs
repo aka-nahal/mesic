@@ -259,6 +259,7 @@ pub struct PlayReport {
 
 pub const WS_PROTOCOL_VERSION: u32 = 1;
 
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum PlayState {
@@ -279,6 +280,7 @@ pub struct PlaybackState {
     pub volume: f32,
 }
 
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct DeviceInfo {
     pub id: String,
@@ -287,6 +289,7 @@ pub struct DeviceInfo {
     pub active: bool,
 }
 
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum GroupMode {
@@ -294,6 +297,7 @@ pub enum GroupMode {
     ListenTogether,
 }
 
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum Permission {
@@ -302,6 +306,7 @@ pub enum Permission {
     Vote,
 }
 
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct GroupPermissions {
     pub add: Permission,
@@ -317,6 +322,7 @@ pub struct GroupPermissions {
 }
 
 /// Ready-made permission sets offered when creating a session.
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum PermissionPreset {
@@ -355,6 +361,7 @@ impl Default for GroupPermissions {
     }
 }
 
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct GroupMember {
     pub id: String,
@@ -368,6 +375,7 @@ pub struct GroupMember {
     pub connected: bool,
 }
 
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct QueueItem {
     pub item_id: String,
@@ -383,6 +391,7 @@ pub struct QueueItem {
 /// Server-authoritative session state. While `state == Playing` the position at server
 /// time `t` is `position_ms + max(0, t - server_time_ms)` (see [`GroupState::position_at`]);
 /// `server_time_ms` may lie up to ~500 ms in the future for a scheduled start.
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct GroupState {
     pub code: String,
@@ -424,6 +433,7 @@ impl PlaybackState {
     }
 }
 
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct GroupContributor {
     pub member_id: String,
@@ -432,6 +442,7 @@ pub struct GroupContributor {
 }
 
 /// Summary sent when a session ends (also `GET /api/v1/group/{code}/recap`).
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct GroupRecap {
     pub code: String,

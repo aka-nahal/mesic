@@ -19,6 +19,7 @@ use serde::Deserialize;
 use sha2::Sha256;
 
 mod library;
+mod live;
 pub mod logs;
 mod system;
 #[cfg(test)]
@@ -71,8 +72,10 @@ pub fn router() -> Router<AppState> {
         .route("/admin/transcodes/{action}", post(system::transcode_action))
         .route("/admin/logs", get(system::logs_page))
         .route("/admin/logs/lines", get(system::log_lines))
-        .route("/admin/groups", get(system::soon))
-        .route("/admin/analysis", get(system::soon))
+        .route("/admin/groups", get(live::groups))
+        .route("/admin/groups/{code}/end", post(live::end_group))
+        .route("/admin/analysis", get(live::analysis))
+        .route("/admin/analysis/{action}", post(live::analysis_action))
         .layer(middleware::from_fn(security_headers))
 }
 

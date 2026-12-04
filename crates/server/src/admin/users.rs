@@ -13,15 +13,6 @@ use serde::Deserialize;
 type UserTuple = (Id, String, String, bool, i64, i64, bool);
 type DeviceTuple = (String, String, String, i64, Option<i64>, Option<i64>, bool);
 type PlaylistTuple = (Id, String, String, i64, bool, bool, bool, i64);
-type ShareTuple = (
-    String,
-    String,
-    String,
-    Option<String>,
-    i64,
-    Option<i64>,
-    i64,
-);
 
 pub(crate) struct UserRow {
     pub id: Id,
@@ -636,36 +627,30 @@ pub(crate) async fn shares(
     a: Admin,
     Query(f): Query<FlashQ>,
 ) -> PageResult {
-    let rows: Vec<ShareTuple> = sqlx::query_as(
-        "SELECT s.token, u.username, s.kind, CASE s.kind \
-           WHEN 'track' THEN (SELECT title FROM tracks WHERE id = s.target_id) \
-           WHEN 'album' THEN (SELECT title FROM albums WHERE id = s.target_id) \
-           WHEN 'playlist' THEN (SELECT name FROM playlists WHERE id = s.target_id) \
-           WHEN 'artist' THEN (SELECT name FROM artists WHERE id = s.target_id) END, \
-         s.created_at, s.expires_at, s.views FROM share_links s JOIN users u ON u.id = s.user_id \
-         ORDER BY s.created_at DESC",
-    )
-    .fetch_all(&st.db)
-    .await
-    .or_fail()?;
+    let links = crate::social::list_all_shares(&st)
+        .await
+        .map_err(|e| super::fail(format!("{e:?}")))?;
     let now = crate::db::now();
-    let rows = rows
+    let rows = links
         .into_iter()
-        .map(
-            |(token, owner, kind, target, created, expires, views)| ShareRow {
-                short: token.chars().take(8).collect::<String>() + "…",
-                token,
-                owner,
-                kind,
-                target: target.unwrap_or_else(|| "(deleted)".into()),
-                created: fmt_time(Some(created)),
-                expires: expires
-                    .map(|e| fmt_time(Some(e)))
-                    .unwrap_or_else(|| "never".into()),
-                expired: expires.is_some_and(|e| e < now),
-                views,
+        .map(|l| ShareRow {
+            short: l.token.chars().take(8).collect::<String>() + "…",
+            token: l.token,
+            owner: l.owner,
+            kind: l.kind.as_str().to_string(),
+            target: if l.title.is_empty() {
+                "(deleted)".into()
+            } else {
+                l.title
             },
-        )
+            created: fmt_time(Some(l.created_at)),
+            expires: l
+                .expires_at
+                .map(|e| fmt_time(Some(e)))
+                .unwrap_or_else(|| "never".into()),
+            expired: l.expires_at.is_some_and(|e| e < now),
+            views: l.views,
+        })
         .collect();
     Ok(render(&SharesPage {
         c: Ctx::new(&st, &a, "shares", &f),
@@ -678,12 +663,10 @@ pub(crate) async fn revoke_share(
     a: Admin,
     Path(token): Path<String>,
 ) -> PageResult {
-    let r = sqlx::query("DELETE FROM share_links WHERE token = ?")
-        .bind(&token)
-        .execute(&st.db)
+    let found = crate::social::revoke_share(&st, &token)
         .await
-        .or_fail()?;
-    if r.rows_affected() == 0 {
+        .map_err(|e| super::fail(format!("{e:?}")))?;
+    if !found {
         return Err(StatusCode::NOT_FOUND.into_response());
     }
     tracing::info!("share link revoked by {}", a.0.username);

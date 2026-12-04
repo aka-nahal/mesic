@@ -5,24 +5,28 @@ use super::{group::recap, normalize_code, GroupError, MemberIdent};
 use crate::auth::{self, AuthUser, ClientIp};
 use crate::db::{now, setting_bool};
 use crate::state::AppState;
-use axum::extract::{FromRequestParts, Path, State};
+use axum::extract::{FromRequestParts, Path, Query, State};
 use axum::http::request::Parts;
-use axum::routing::{get, post};
-use axum::{Json, Router};
+use axum::Json;
 use mesic_core::*;
 use serde::{Deserialize, Serialize};
+use utoipa::{IntoParams, ToSchema};
+use utoipa_axum::{router::OpenApiRouter, routes};
 
-pub(super) fn routes() -> Router<AppState> {
-    Router::new()
-        .route("/api/v1/devices", get(list_devices))
-        .route("/api/v1/group", post(create))
-        .route("/api/v1/group/{code}", get(lookup))
-        .route("/api/v1/group/{code}/join", post(join))
-        .route("/api/v1/group/{code}/guest", post(guest_join))
-        .route("/api/v1/group/{code}/leave", post(leave))
-        .route("/api/v1/group/{code}/end", post(end))
-        .route("/api/v1/group/{code}/recap", get(get_recap))
-        .route("/api/v1/group/{code}/save-playlist", post(save_playlist))
+/// Documented routes (merged into the `/api/v1` OpenAPI router by `api::router`).
+pub(super) fn routes() -> OpenApiRouter<AppState> {
+    OpenApiRouter::new()
+        .routes(routes!(list_devices))
+        .routes(routes!(create))
+        .routes(routes!(lookup))
+        .routes(routes!(join))
+        .routes(routes!(guest_join))
+        .routes(routes!(leave))
+        .routes(routes!(end))
+        .routes(routes!(get_recap))
+        .routes(routes!(save_playlist))
+        .routes(routes!(session_track))
+        .routes(routes!(session_stream_url))
 }
 
 impl FromRequestParts<AppState> for Caller {
@@ -35,11 +39,12 @@ impl FromRequestParts<AppState> for Caller {
 }
 
 /// `GET /api/v1/devices`: the caller's connected devices (Connect device picker).
+#[utoipa::path(get, path = "/api/v1/devices", tag = "connect", responses((status = 200, body = Vec<DeviceInfo>)))]
 async fn list_devices(State(st): State<AppState>, user: AuthUser) -> Json<Vec<DeviceInfo>> {
     Json(st.hub.devices(user.id))
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, ToSchema)]
 struct CreateBody {
     mode: GroupMode,
     #[serde(default)]
@@ -51,7 +56,7 @@ struct CreateBody {
     permissions: Option<GroupPermissions>,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, ToSchema)]
 struct Joined {
     code: String,
     share_url: String,
@@ -64,6 +69,8 @@ fn share_url(st: &AppState, code: &str) -> String {
 }
 
 /// `POST /api/v1/group` → `{code, share_url, member_id, state}`; the caller hosts.
+#[utoipa::path(post, path = "/api/v1/group", tag = "group", request_body = CreateBody,
+    responses((status = 200, body = Joined), (status = 400)))]
 async fn create(
     State(st): State<AppState>,
     user: AuthUser,
@@ -92,7 +99,7 @@ async fn create(
     }))
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, ToSchema)]
 struct Lookup {
     code: String,
     mode: GroupMode,
@@ -105,6 +112,8 @@ struct Lookup {
 }
 
 /// `GET /api/v1/group/{code}`: invite code lookup (no login needed, rate-limited per IP).
+#[utoipa::path(get, path = "/api/v1/group/{code}", tag = "group", security(()), params(("code" = String, Path)),
+    responses((status = 200, body = Lookup), (status = 404), (status = 429)))]
 async fn lookup(
     State(st): State<AppState>,
     ClientIp(ip): ClientIp,
@@ -131,6 +140,8 @@ async fn lookup(
 }
 
 /// `POST /api/v1/group/{code}/join` (account) → `{code, share_url, member_id, state}`.
+#[utoipa::path(post, path = "/api/v1/group/{code}/join", tag = "group", params(("code" = String, Path)),
+    responses((status = 200, body = Joined), (status = 404), (status = 409, description = "session is full or locked")))]
 async fn join(
     State(st): State<AppState>,
     user: AuthUser,
@@ -149,12 +160,12 @@ async fn join(
     }))
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, ToSchema)]
 struct GuestBody {
     name: String,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, ToSchema)]
 struct GuestJoined {
     token: String,
     expires_at: i64,
@@ -164,6 +175,8 @@ struct GuestJoined {
 
 /// `POST /api/v1/group/{code}/guest {name}` → a guest token scoped to this session
 /// (only when the admin setting `guest_join_enabled` is on).
+#[utoipa::path(post, path = "/api/v1/group/{code}/guest", tag = "group", security(()), params(("code" = String, Path)),
+    request_body = GuestBody, responses((status = 200, body = GuestJoined), (status = 403), (status = 404)))]
 async fn guest_join(
     State(st): State<AppState>,
     ClientIp(ip): ClientIp,
@@ -213,6 +226,8 @@ fn check_scope(caller: &Caller, code: &str) -> Result<(), GroupError> {
 }
 
 /// `POST /api/v1/group/{code}/leave` (account or guest token).
+#[utoipa::path(post, path = "/api/v1/group/{code}/leave", tag = "group", params(("code" = String, Path)),
+    responses((status = 200, body = Object), (status = 404)))]
 async fn leave(
     State(st): State<AppState>,
     caller: Caller,
@@ -226,6 +241,8 @@ async fn leave(
 }
 
 /// `POST /api/v1/group/{code}/end` (host only) → recap.
+#[utoipa::path(post, path = "/api/v1/group/{code}/end", tag = "group", params(("code" = String, Path)),
+    responses((status = 200, body = GroupRecap), (status = 403), (status = 404)))]
 async fn end(
     State(st): State<AppState>,
     user: AuthUser,
@@ -261,6 +278,8 @@ async fn member_recap(
 }
 
 /// `GET /api/v1/group/{code}/recap`.
+#[utoipa::path(get, path = "/api/v1/group/{code}/recap", tag = "group", params(("code" = String, Path)),
+    responses((status = 200, body = GroupRecap), (status = 403), (status = 404)))]
 async fn get_recap(
     State(st): State<AppState>,
     caller: Caller,
@@ -271,7 +290,7 @@ async fn get_recap(
     ))
 }
 
-#[derive(Deserialize, Default)]
+#[derive(Deserialize, Default, ToSchema)]
 struct SaveBody {
     #[serde(default)]
     name: Option<String>,
@@ -279,6 +298,8 @@ struct SaveBody {
 
 /// `POST /api/v1/group/{code}/save-playlist {name?}` → `{playlist_id, track_count}`:
 /// the tracks played in the session, as a playlist of the caller.
+#[utoipa::path(post, path = "/api/v1/group/{code}/save-playlist", tag = "group", params(("code" = String, Path)),
+    request_body(content = Option<SaveBody>), responses((status = 200, body = Object), (status = 400), (status = 403)))]
 async fn save_playlist(
     State(st): State<AppState>,
     user: AuthUser,
@@ -327,4 +348,90 @@ async fn save_playlist(
     Ok(Json(
         serde_json::json!({ "playlist_id": id, "track_count": n }),
     ))
+}
+
+// ---------- session media (guests have no account token) ----------
+
+/// The caller must be a current member of the live session `code`, and `track_id` must be
+/// playing now or waiting in its queue.
+async fn session_track_access(
+    st: &AppState,
+    caller: &Caller,
+    code: &str,
+    track_id: Id,
+) -> Result<(), GroupError> {
+    check_scope(caller, code)?;
+    st.hub.ensure_loaded().await;
+    let h = st.hub.session(code).ok_or_else(GroupError::not_found)?;
+    let s = h.state.borrow().clone();
+    let mid = caller.ident().member_id;
+    if !s.members.iter().any(|m| m.id == mid) {
+        return Err(GroupError::forbidden("You aren't in this session"));
+    }
+    if !s
+        .now_playing
+        .iter()
+        .chain(&s.queue)
+        .any(|i| i.track_id == track_id)
+    {
+        return Err(GroupError::forbidden(
+            "This track isn't playing or queued in this session",
+        ));
+    }
+    Ok(())
+}
+
+/// `GET /api/v1/group/{code}/tracks/{track_id}` (account or guest token): metadata of a
+/// track that is playing or queued in the session.
+#[utoipa::path(get, path = "/api/v1/group/{code}/tracks/{track_id}", tag = "group",
+    params(("code" = String, Path), ("track_id" = i64, Path)),
+    responses((status = 200, body = Track), (status = 403), (status = 404)))]
+async fn session_track(
+    State(st): State<AppState>,
+    caller: Caller,
+    Path((code, track_id)): Path<(String, Id)>,
+) -> Result<Json<Track>, GroupError> {
+    let code = normalize_code(&code);
+    session_track_access(&st, &caller, &code, track_id).await?;
+    let uid = caller.ident().user_id.unwrap_or(0);
+    let r = sqlx::query(&format!("{} WHERE t.id = ?2", crate::api::TRACK_SELECT))
+        .bind(uid)
+        .bind(track_id)
+        .fetch_optional(&st.db)
+        .await?
+        .ok_or_else(GroupError::not_found)?;
+    Ok(Json(crate::api::track_row(&r)))
+}
+
+#[derive(Deserialize, IntoParams)]
+struct TierQuery {
+    /// low | normal | high | original (default normal)
+    tier: Option<Tier>,
+}
+
+/// `GET /api/v1/group/{code}/stream-url/{track_id}?tier=` (account or guest token): a signed
+/// stream URL for a track that is playing or queued in the session.
+#[utoipa::path(get, path = "/api/v1/group/{code}/stream-url/{track_id}", tag = "group",
+    params(("code" = String, Path), ("track_id" = i64, Path), TierQuery),
+    responses((status = 200, body = StreamUrl), (status = 403), (status = 404)))]
+async fn session_stream_url(
+    State(st): State<AppState>,
+    caller: Caller,
+    Path((code, track_id)): Path<(String, Id)>,
+    Query(q): Query<TierQuery>,
+) -> Result<Json<StreamUrl>, GroupError> {
+    let code = normalize_code(&code);
+    session_track_access(&st, &caller, &code, track_id).await?;
+    let exists: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM tracks WHERE id = ?)")
+        .bind(track_id)
+        .fetch_one(&st.db)
+        .await?;
+    if !exists {
+        return Err(GroupError::not_found());
+    }
+    let tier = q.tier.unwrap_or(Tier::Normal);
+    if tier == Tier::Original && !setting_bool(&st.db, "allow_original", false).await {
+        return Err(GroupError::forbidden("Original quality is disabled"));
+    }
+    Ok(Json(crate::stream::signed_url(&st, track_id, tier)))
 }

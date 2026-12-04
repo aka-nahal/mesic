@@ -1,11 +1,10 @@
-//! Dashboard, scan (SSE progress), settings, transcode cache, logs and placeholder pages.
+//! Dashboard, scan (SSE progress), settings, transcode cache and logs pages.
 use super::{fmt_bytes, fmt_time, render, Admin, Ctx, FlashQ, OrFail, PageResult};
 use crate::db::{set_setting, setting, setting_bool};
 use crate::state::AppState;
 use crate::{scanner, transcode};
 use askama::Template;
 use axum::extract::{Path, Query, State};
-use axum::http::Uri;
 use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
 use axum::Form;
@@ -239,12 +238,13 @@ struct SettingsPage {
     download_checkin_days: i64,
     lyrics_online: bool,
     guest_join_enabled: bool,
+    group_max_members: usize,
     group_max_session_minutes: i64,
 }
 
 const TIERS: [Tier; 3] = [Tier::Low, Tier::Normal, Tier::High];
 
-async fn int_setting(st: &AppState, key: &str, default: i64) -> i64 {
+pub(crate) async fn int_setting(st: &AppState, key: &str, default: i64) -> i64 {
     setting(&st.db, key)
         .await
         .and_then(|v| v.parse().ok())
@@ -274,6 +274,7 @@ pub(crate) async fn settings(
         download_checkin_days: int_setting(&st, "download_checkin_days", 30).await,
         lyrics_online: setting_bool(&st.db, "lyrics_online", true).await,
         guest_join_enabled: setting_bool(&st.db, "guest_join_enabled", false).await,
+        group_max_members: crate::ws::max_members(&st.db).await,
         group_max_session_minutes: int_setting(&st, "group_max_session_minutes", 240).await,
     })
 }
@@ -293,6 +294,9 @@ pub(crate) struct SettingsForm {
     #[serde(default)]
     guest_join_enabled: Option<String>,
     download_checkin_days: String,
+    /// Absent (older form) = keep the current value.
+    #[serde(default)]
+    group_max_members: Option<String>,
     group_max_session_minutes: String,
 }
 
@@ -320,6 +324,16 @@ pub(crate) async fn save_settings(
     else {
         return Ok(back("!Max group session length must be 5 to 1440 minutes."));
     };
+    let members = match &f.group_max_members {
+        Some(v) => v.trim().parse::<usize>().ok(),
+        None => Some(crate::ws::max_members(&st.db).await),
+    };
+    let Some(members) = members.filter(|n| (1..=mesic_core::GROUP_MAX_MEMBERS).contains(n)) else {
+        return Ok(back(&format!(
+            "!Max group members must be 1 to {}.",
+            mesic_core::GROUP_MAX_MEMBERS
+        )));
+    };
     // Checkboxes: present with a non-empty value = checked.
     let on = |v: &Option<String>| v.as_deref().is_some_and(|s| !s.is_empty());
     let tiers: Vec<&str> = [
@@ -339,6 +353,7 @@ pub(crate) async fn save_settings(
         ("lyrics_online", b(&f.lyrics_online).into()),
         ("guest_join_enabled", b(&f.guest_join_enabled).into()),
         ("download_checkin_days", days.to_string()),
+        ("group_max_members", members.to_string()),
         ("group_max_session_minutes", mins.to_string()),
     ] {
         set_setting(db, k, &v).await.or_fail()?;
@@ -522,26 +537,5 @@ pub(crate) async fn logs_page(
 pub(crate) async fn log_lines(_a: Admin, Query(q): Query<LogQ>) -> Response {
     render(&LogLines {
         lines: log_views(&q),
-    })
-}
-
-// ---------- placeholders ----------
-
-#[derive(Template)]
-#[template(path = "admin/soon.html")]
-struct Soon {
-    c: Ctx,
-    title: &'static str,
-}
-
-pub(crate) async fn soon(State(st): State<AppState>, a: Admin, uri: Uri) -> Response {
-    let (active, title) = if uri.path().ends_with("groups") {
-        ("groups", "Group sessions")
-    } else {
-        ("analysis", "Analysis")
-    };
-    render(&Soon {
-        c: Ctx::new(&st, &a, active, &FlashQ::default()),
-        title,
     })
 }

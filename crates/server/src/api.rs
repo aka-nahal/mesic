@@ -17,7 +17,17 @@ use utoipa::{IntoParams, OpenApi};
 use utoipa_axum::{router::OpenApiRouter, routes};
 
 #[derive(OpenApi)]
-#[openapi(info(title = "Mesic API", description = "Mesic music server JSON API"), security(("bearer" = [])), modifiers(&BearerAuth))]
+#[openapi(
+    info(title = "Mesic API", description = "Mesic music server JSON API"),
+    security(("bearer" = [])),
+    modifiers(&BearerAuth),
+    // Routed outside the OpenAPI router (per-route body limit), documented here.
+    paths(
+        crate::social::cover::get_cover,
+        crate::social::cover::upload_cover,
+        crate::social::cover::delete_cover
+    )
+)]
 struct ApiDoc;
 
 struct BearerAuth;
@@ -71,6 +81,9 @@ pub fn router() -> Router<AppState> {
         .routes(routes!(admin_ping))
         .routes(routes!(scan_status, start_scan))
         .merge(crate::social::api_routes())
+        .merge(crate::recommend::api_routes())
+        .merge(crate::ws::api_routes())
+        .merge(crate::subsonic::api_routes())
         .split_for_parts();
     let spec = api.to_json().expect("openapi json");
     router

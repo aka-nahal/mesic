@@ -231,6 +231,13 @@ async fn non_admin_gets_403_everywhere() {
         "/admin/transcodes/rebuild",
         "/admin/library/track/1",
         "/admin/upload?name=a.mp3",
+        "/admin/groups/ABCDEF/end",
+        "/admin/analysis/pause",
+        "/admin/analysis/resume",
+        "/admin/analysis/wake",
+        "/admin/analysis/workers",
+        "/admin/analysis/recommend",
+        "/admin/analysis/reset-weights",
     ];
     for uri in posts {
         let (s, _, _) = call(&st, post_form(uri, Some(&bob), "")).await;
@@ -622,4 +629,259 @@ fn log_ring_buffer() {
     assert!(lines
         .iter()
         .any(|l| l.message.contains("ring buffer test line") && l.message.contains("user=x")));
+}
+
+async fn add_track(st: &AppState, id: Id, title: &str) {
+    sqlx::query("INSERT OR IGNORE INTO artists(id, name, created_at) VALUES (1, 'Artist', 0)")
+        .execute(&st.db)
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT OR IGNORE INTO albums(id, artist_id, title, added_at) VALUES (1, 1, 'Album', 0)",
+    )
+    .execute(&st.db)
+    .await
+    .unwrap();
+    sqlx::query("INSERT INTO tracks(id, path, mtime, size, title, artist_id, album_id, duration_ms, added_at, updated_at) \
+                 VALUES (?, ?, 0, 0, ?, 1, 1, 180000, 0, 0)")
+        .bind(id)
+        .bind(format!("/m/{id}.mp3"))
+        .bind(title)
+        .execute(&st.db)
+        .await
+        .unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn group_sessions_page_lists_and_ends() {
+    let (_d, st) = setup().await;
+    let (admin, bob, bob_id) = users(&st).await;
+    add_track(&st, 1, "Morning Tune").await;
+    let (_, _, body) = call(&st, get("/admin/groups", Some(&admin))).await;
+    assert!(body.contains("No group sessions running."), "{body}");
+    let gs = st
+        .hub
+        .create_session(
+            crate::ws::MemberIdent::user(bob_id, "bob"),
+            mesic_core::GroupMode::ListenTogether,
+            Default::default(),
+            &[1],
+        )
+        .await
+        .unwrap();
+    let code = gs.code.clone();
+    let (s, _, body) = call(&st, get("/admin/groups", Some(&admin))).await;
+    assert_eq!(s, StatusCode::OK);
+    for want in [
+        code.as_str(),
+        "Morning Tune — Artist",
+        "Listen together",
+        "1/5",
+        "0 min",
+        "End session",
+    ] {
+        assert!(body.contains(want), "missing {want}: {body}");
+    }
+    // Non-admins can neither see nor end it.
+    let uri = format!("/admin/groups/{code}/end");
+    assert_eq!(
+        call(&st, get("/admin/groups", Some(&bob))).await.0,
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        call(&st, post_form(&uri, Some(&bob), "")).await.0,
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(crate::ws::list_sessions(&st.hub).len(), 1);
+    // Cross-origin POST refused.
+    let mut r = post_form(&uri, Some(&admin), "");
+    r.headers_mut()
+        .insert(header::ORIGIN, "http://evil.test".parse().unwrap());
+    assert_eq!(call(&st, r).await.0, StatusCode::FORBIDDEN);
+    // The admin ends it.
+    let (s, h, _) = call(&st, post_form(&uri, Some(&admin), "")).await;
+    assert!(s.is_redirection());
+    let loc = h[header::LOCATION].to_str().unwrap().to_string();
+    assert!(loc.contains("ended"), "{loc}");
+    assert!(crate::ws::list_sessions(&st.hub).is_empty());
+    let (_, _, body) = call(&st, get(&loc, Some(&admin))).await;
+    assert!(body.contains(&format!("Session {code} ended.")), "{body}");
+    // Ending again: error flash, no crash.
+    let (_, h, _) = call(&st, post_form(&uri, Some(&admin), "")).await;
+    assert!(h[header::LOCATION]
+        .to_str()
+        .unwrap()
+        .contains("not%20running"));
+
+    // Group settings on the settings page, max members capped at 5.
+    let (_, _, body) = call(&st, get("/admin/settings", Some(&admin))).await;
+    for f in [
+        "guest_join_enabled",
+        "group_max_members",
+        "group_max_session_minutes",
+    ] {
+        assert!(body.contains(&format!("name=\"{f}\"")), "{f}");
+    }
+    let form = "download_checkin_days=30&group_max_session_minutes=60&guest_join_enabled=1&group_max_members=";
+    let (_, h, _) = call(
+        &st,
+        post_form("/admin/settings", Some(&admin), &format!("{form}6")),
+    )
+    .await;
+    assert!(h[header::LOCATION].to_str().unwrap().contains("msg=%21"));
+    let (_, h, _) = call(
+        &st,
+        post_form("/admin/settings", Some(&admin), &format!("{form}3")),
+    )
+    .await;
+    assert!(!h[header::LOCATION].to_str().unwrap().contains("msg=%21"));
+    assert_eq!(crate::ws::max_members(&st.db).await, 3);
+    assert!(crate::db::setting_bool(&st.db, "guest_join_enabled", false).await);
+    let (_, _, body) = call(&st, get("/admin/groups", Some(&admin))).await;
+    assert!(
+        body.contains("3 people per session") && body.contains("60 minutes"),
+        "{body}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn analysis_page_controls_job_and_weights() {
+    let (_d, st) = setup().await;
+    let (admin, bob, _) = users(&st).await;
+    let (s, _, body) = call(&st, get("/admin/analysis", Some(&admin))).await;
+    assert_eq!(s, StatusCode::OK);
+    assert!(
+        body.contains("Audio analysis") && body.contains("name=\"sound\""),
+        "{body}"
+    );
+    assert!(body.contains("name=\"autoplay_default\" value=\"1\" checked"));
+    assert_eq!(
+        call(&st, get("/admin/analysis", Some(&bob))).await.0,
+        StatusCode::FORBIDDEN
+    );
+
+    let post = |uri: &str, form: &str| post_form(uri, Some(&admin), form);
+    let (s, _, _) = call(&st, post("/admin/analysis/pause", "")).await;
+    assert!(s.is_redirection());
+    assert!(crate::recommend::status(&st).paused);
+    let (_, _, body) = call(&st, get("/admin/analysis", Some(&admin))).await;
+    assert!(body.contains("/admin/analysis/resume"));
+    call(&st, post("/admin/analysis/resume", "")).await;
+    assert!(!crate::recommend::status(&st).paused);
+    call(&st, post("/admin/analysis/wake", "")).await;
+
+    call(&st, post("/admin/analysis/workers", "workers=3")).await;
+    assert_eq!(crate::recommend::status(&st).workers, 3);
+    let (_, h, _) = call(&st, post("/admin/analysis/workers", "workers=99")).await;
+    assert!(h[header::LOCATION].to_str().unwrap().contains("msg=%21"));
+    assert_eq!(crate::recommend::status(&st).workers, 3);
+
+    let form = "sound=0.8&artist=0.5&genre=0.4&year=0.1&album=0&colisten=0.3&like=0.2&plays=0.05&skip=1&unanalyzed=0.2&jitter=0.1";
+    let (_, h, _) = call(&st, post("/admin/analysis/recommend", form)).await;
+    assert!(!h[header::LOCATION].to_str().unwrap().contains("msg=%21"));
+    let w = crate::recommend::weights(&st).await;
+    assert_eq!((w.sound, w.artist, w.album, w.skip), (0.8, 0.5, 0.0, 1.0));
+    assert!(
+        !crate::recommend::autoplay_default(&st).await,
+        "unchecked box = off"
+    );
+    let (_, _, body) = call(&st, get("/admin/analysis", Some(&admin))).await;
+    assert!(body.contains("value=\"0.8\""), "{body}");
+    // Out of range or missing: refused, nothing changes.
+    for bad in [
+        form.replace("sound=0.8", "sound=9"),
+        form.replace("&jitter=0.1", ""),
+    ] {
+        let (_, h, _) = call(
+            &st,
+            post(
+                "/admin/analysis/recommend",
+                &format!("{bad}&autoplay_default=1"),
+            ),
+        )
+        .await;
+        assert!(
+            h[header::LOCATION].to_str().unwrap().contains("msg=%21"),
+            "{bad}"
+        );
+    }
+    assert_eq!(crate::recommend::weights(&st).await.sound, 0.8);
+    assert!(!crate::recommend::autoplay_default(&st).await);
+    call(
+        &st,
+        post(
+            "/admin/analysis/recommend",
+            &format!("{form}&autoplay_default=1"),
+        ),
+    )
+    .await;
+    assert!(crate::recommend::autoplay_default(&st).await);
+    call(&st, post("/admin/analysis/reset-weights", "")).await;
+    assert_eq!(
+        crate::recommend::weights(&st).await,
+        crate::recommend::Weights::default()
+    );
+    assert_eq!(
+        call(&st, post("/admin/analysis/nope", "")).await.0,
+        StatusCode::NOT_FOUND
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn tag_override_survives_rescan_and_scan_time_persists() {
+    let (_d, st) = setup().await;
+    let path = st.config.music_dir.join("tone.wav");
+    std::fs::write(&path, wav(8000)).unwrap();
+    crate::scanner::run_scan(&st).await.unwrap();
+    let id: Id = sqlx::query_scalar("SELECT id FROM tracks")
+        .fetch_one(&st.db)
+        .await
+        .unwrap();
+    // An admin edit that could not be written to the file (read-only MUSIC_DIR).
+    sqlx::query("INSERT INTO tag_overrides(track_id, title, artist, album, track_no, year, genre, updated_at) \
+                 VALUES (?, 'Fixed Title', 'Fixed Artist', 'Fixed Album', 4, 1999, NULL, 0)")
+        .bind(id)
+        .execute(&st.db)
+        .await
+        .unwrap();
+    // The file changes on disk (different size), so the rescan re-reads its tags.
+    std::fs::write(&path, wav(6000)).unwrap();
+    crate::scanner::run_scan(&st).await.unwrap();
+    assert_eq!(st.scan_status().updated, 1, "file was re-read");
+    let row: (Id, String, String, String, Option<i64>, Option<i64>) = sqlx::query_as(
+        "SELECT t.id, t.title, ar.name, al.title, t.track_no, t.year FROM tracks t JOIN artists ar ON ar.id = t.artist_id \
+         JOIN albums al ON al.id = t.album_id",
+    )
+    .fetch_one(&st.db)
+    .await
+    .unwrap();
+    assert_eq!(
+        row,
+        (
+            id,
+            "Fixed Title".into(),
+            "Fixed Artist".into(),
+            "Fixed Album".into(),
+            Some(4),
+            Some(1999)
+        )
+    );
+    // Orphaned rows from the file's own tags are gone.
+    let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM albums")
+        .fetch_one(&st.db)
+        .await
+        .unwrap();
+    assert_eq!(n, 1);
+
+    // Last scan time: persisted and restored into a fresh state (restart).
+    let finished = st.scan_status().last_finished.unwrap();
+    let saved = crate::db::setting(&st.db, "last_scan_finished").await;
+    assert_eq!(saved, Some(finished.to_string()));
+    let st2 = AppState::new(st.db.clone(), st.config.clone());
+    assert_eq!(st2.scan_status().last_finished, None);
+    crate::scanner::restore_last_finished(&st2).await;
+    assert_eq!(st2.scan_status().last_finished, Some(finished));
+    let (admin, _, _) = users(&st2).await;
+    let (_, _, body) = call(&st2, get("/admin", Some(&admin))).await;
+    assert!(body.contains(&super::fmt_time(Some(finished))), "{body}");
 }

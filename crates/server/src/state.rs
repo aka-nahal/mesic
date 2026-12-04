@@ -5,11 +5,17 @@ use sqlx::SqlitePool;
 use std::collections::HashMap;
 use std::ops::Deref;
 use std::sync::atomic::{AtomicBool, AtomicUsize};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::Instant;
 
 #[derive(Clone)]
 pub struct AppState(pub Arc<Inner>);
+
+/// Every live `AppState` (weak), for [`AppState::for_pool`].
+fn registry() -> &'static Mutex<Vec<Weak<Inner>>> {
+    static R: OnceLock<Mutex<Vec<Weak<Inner>>>> = OnceLock::new();
+    R.get_or_init(Default::default)
+}
 
 pub struct Inner {
     pub db: SqlitePool,
@@ -45,7 +51,7 @@ impl Deref for AppState {
 impl AppState {
     pub fn new(db: SqlitePool, config: Config) -> Self {
         let hub = crate::ws::Hub::new(db.clone());
-        AppState(Arc::new(Inner {
+        let st = AppState(Arc::new(Inner {
             hub,
             social: crate::social::Runtime::default(),
             db,
@@ -70,7 +76,24 @@ impl AppState {
             active_streams: AtomicUsize::new(0),
             login_attempts: Mutex::new(HashMap::new()),
             analysis: crate::recommend::Control::default(),
-        }))
+        }));
+        let mut reg = registry().lock().unwrap();
+        reg.retain(|w| w.strong_count() > 0);
+        reg.push(Arc::downgrade(&st.0));
+        drop(reg);
+        st
+    }
+
+    /// The live state that owns `db` (for code that only holds the pool, like the group
+    /// session actors). Pools are compared by identity, so clones of one pool match.
+    pub fn for_pool(db: &SqlitePool) -> Option<AppState> {
+        registry()
+            .lock()
+            .unwrap()
+            .iter()
+            .filter_map(Weak::upgrade)
+            .find(|i| std::ptr::eq(i.db.options(), db.options()))
+            .map(AppState)
     }
 
     /// Snapshot of the current scan progress.

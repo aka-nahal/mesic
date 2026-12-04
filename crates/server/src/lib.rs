@@ -28,7 +28,6 @@ pub fn app(state: AppState) -> Router {
         .merge(subsonic::router())
         .merge(admin::router())
         .merge(ws::router())
-        .merge(recommend::router())
         .merge(social::router())
         .with_state(state)
 }

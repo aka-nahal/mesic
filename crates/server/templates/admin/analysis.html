@@ -1,0 +1,51 @@
+{% extends "admin/base.html" %}
+{% block title %}Analysis{% endblock %}
+{% block content %}
+<h1>Audio analysis</h1>
+<div class="box">
+  <div class="scan-head">
+    <div>{% if paused %}<span class="dot"></span>Paused{% else if running %}<span class="dot live"></span>Analysing…{% else %}<span class="dot"></span>Idle{% endif %}</div>
+    <div class="muted">{{ percent }}%</div>
+  </div>
+  <progress class="pbar{% if !running %} done{% endif %}" max="100" value="{{ percent }}">{{ percent }}%</progress>
+  <div class="scan-stats">
+    <div>Analysed <b>{{ analyzed }}</b> of <b>{{ total }}</b> tracks</div>
+    <div>Unreadable <b>{{ failed }}</b></div>
+    <div>Workers <b>{{ workers }}</b></div>
+  </div>
+</div>
+<div class="row">
+  {% if paused %}<form method="post" action="/admin/analysis/resume"><button class="primary" type="submit">Resume</button></form>
+  {% else %}<form method="post" action="/admin/analysis/pause"><button type="submit">Pause</button></form>{% endif %}
+  <form method="post" action="/admin/analysis/wake"><button type="submit">Check for new tracks</button></form>
+  <form method="post" action="/admin/analysis/workers" class="inline">
+    <label for="wk" class="grow0">Workers</label>
+    <input id="wk" type="number" name="workers" min="1" max="{{ max_workers }}" value="{{ workers }}" required>
+    <button type="submit">Set</button>
+  </form>
+</div>
+<p class="muted small gap-top">Analysis runs at the lowest CPU and I/O priority and continues after a restart. More workers finish sooner but use more CPU.</p>
+
+<h2>Recommendations</h2>
+<form method="post" action="/admin/analysis/recommend">
+<div class="box">
+  <label class="check"><input type="checkbox" name="autoplay_default" value="1"{% if autoplay_default %} checked{% endif %}> Autoplay on by default</label>
+  <div class="hint">When a queue ends, apps keep playing similar songs. Listeners can still turn it off in the app.</div>
+  <h2>Radio mix weights</h2>
+  <p class="muted small">How much each signal counts when picking radio, autoplay and mix songs (0 to 5).</p>
+  <table>
+  <thead><tr><th>Signal</th><th>Weight</th><th>Meaning</th></tr></thead>
+  <tbody>
+  {% for w in weights %}<tr>
+  <td><label for="w-{{ w.key }}">{{ w.label }}</label></td>
+  <td><input id="w-{{ w.key }}" type="number" name="{{ w.key }}" min="0" max="5" step="0.01" value="{{ w.value }}" required></td>
+  <td class="muted small">{{ w.help }}</td>
+  </tr>
+  {% endfor %}
+  </tbody>
+  </table>
+</div>
+<button class="primary" type="submit">Save recommendation settings</button>
+</form>
+<form method="post" action="/admin/analysis/reset-weights" class="mt" data-confirm="Reset all radio mix weights to the defaults?"><button type="submit">Reset weights to defaults</button></form>
+{% endblock %}

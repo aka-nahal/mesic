@@ -295,7 +295,7 @@ async fn shared_items(st: &AppState, s: &ShareRow) -> AppResult<Option<Shared>> 
     })
 }
 
-fn esc(s: &str) -> String {
+pub(crate) fn esc(s: &str) -> String {
     let mut o = String::with_capacity(s.len());
     for c in s.chars() {
         match c {
@@ -315,7 +315,8 @@ fn fmt_dur(ms: i64) -> String {
     format!("{}:{:02}", s / 60, s % 60)
 }
 
-fn page(status: StatusCode, title: &str, body: &str) -> Response {
+/// Public page shell (dark style, strict CSP, noindex); shared with the group invite page.
+pub(crate) fn page(status: StatusCode, title: &str, body: &str) -> Response {
     let html = format!(
         r#"<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex"><title>{t}</title><style>{CSS}</style></head><body>{body}</body></html>"#,
@@ -336,7 +337,7 @@ fn page(status: StatusCode, title: &str, body: &str) -> Response {
     res
 }
 
-fn message(status: StatusCode, title: &str, text: &str) -> Response {
+pub(crate) fn message(status: StatusCode, title: &str, text: &str) -> Response {
     page(
         status,
         title,
@@ -356,7 +357,8 @@ ol{list-style:none;padding:0;margin:24px 0 0}li{display:flex;gap:12px;align-item
 li:hover{background:#1c1c22}li.on{background:#23232b}li.on .tt{color:#1db954}.n{width:22px;text-align:right;color:#777}.m{flex:1;min-width:0}\
 .tt,.ar{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.ar,.d{color:#9a9aa8;font-size:13px}\
 footer{position:fixed;left:0;right:0;bottom:0;background:#16161bee;padding:10px 16px;border-top:1px solid #26262e}\
-audio{width:100%}.msg{text-align:center;padding-top:20vh}.brand{color:#666;font-size:12px;margin-top:30px;text-align:center}";
+audio{width:100%}.msg{text-align:center;padding-top:20vh}.brand{color:#666;font-size:12px;margin-top:30px;text-align:center}\
+a.btn{display:inline-block;text-decoration:none}.now{margin:24px 0 12px}";
 
 const JS: &str = r#"(function(){var a=document.getElementById('a'),rows=[].slice.call(document.querySelectorAll('li[data-src]')),cur=-1;
 function play(i){if(i<0||i>=rows.length)return;rows.forEach(function(r){r.classList.remove('on')});cur=i;rows[i].classList.add('on');a.src=rows[i].getAttribute('data-src');a.play();}

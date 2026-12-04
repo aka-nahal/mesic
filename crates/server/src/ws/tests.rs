@@ -920,3 +920,198 @@ async fn kick_lock_social_and_rate_limits() {
     assert!(r.is_err());
     ca.close().await;
 }
+
+// Guests (no account) get metadata and stream URLs only for tracks playing or queued in their session.
+#[tokio::test(flavor = "multi_thread")]
+async fn guest_session_media_access() {
+    let s = server().await;
+    let (_, host) = s.user("host").await;
+    let (_, outsider) = s.user("outsider").await;
+    crate::db::set_setting(&s.st.db, "guest_join_enabled", "true")
+        .await
+        .unwrap();
+    let code = s
+        .create(
+            &host,
+            serde_json::json!({ "mode": "listen_together", "track_ids": [1, 2] }),
+        )
+        .await;
+    let (st, v) = s
+        .post(
+            &format!("/api/v1/group/{code}/guest"),
+            "",
+            serde_json::json!({ "name": "Gus" }),
+        )
+        .await;
+    assert_eq!(st, 200, "{v}");
+    let guest = v["token"].as_str().unwrap().to_string();
+    let get = |path: String, token: String| {
+        let http = s.http.clone();
+        let url = s.url(&path);
+        async move {
+            let r = http.get(url).bearer_auth(token).send().await.unwrap();
+            let st = r.status().as_u16();
+            (st, r.json::<serde_json::Value>().await.unwrap_or_default())
+        }
+    };
+    let lower = code.to_ascii_lowercase();
+    // Now playing (1) and queued (2): allowed for the guest and for account members.
+    for (track, tok) in [(1, &guest), (2, &guest), (1, &host)] {
+        let (st, v) = get(format!("/api/v1/group/{lower}/tracks/{track}"), tok.clone()).await;
+        assert_eq!(st, 200, "{v}");
+        assert_eq!(v["id"], track);
+        assert_eq!(v["title"], format!("Song {track}"));
+        let (st, v) = get(
+            format!("/api/v1/group/{code}/stream-url/{track}?tier=low"),
+            tok.clone(),
+        )
+        .await;
+        assert_eq!(st, 200, "{v}");
+        let url = v["url"].as_str().unwrap();
+        assert!(
+            url.contains(&format!("/api/v1/stream/{track}?tier=low&")),
+            "{url}"
+        );
+    }
+    // The URL carries a valid signature (the stream endpoint needs no token).
+    let (_, v) = get(format!("/api/v1/group/{code}/stream-url/1"), guest.clone()).await;
+    let url = v["url"].as_str().unwrap();
+    let q: std::collections::HashMap<String, String> =
+        form_urlencoded::parse(url.split_once('?').unwrap().1.as_bytes())
+            .into_owned()
+            .collect();
+    assert!(crate::stream::verify(
+        &s.st.config.stream_key,
+        1,
+        Tier::Normal,
+        q["exp"].parse().unwrap(),
+        &q["sig"],
+        crate::db::now()
+    ));
+    // A track that is neither playing nor queued: refused.
+    for p in [
+        format!("/api/v1/group/{code}/tracks/5"),
+        format!("/api/v1/group/{code}/stream-url/5"),
+    ] {
+        let (st, v) = get(p.clone(), guest.clone()).await;
+        assert_eq!((st, v["code"].as_str()), (403, Some("forbidden")), "{p}");
+    }
+    // Original tier is refused unless the admin allows it.
+    let (st, _) = get(
+        format!("/api/v1/group/{code}/stream-url/1?tier=original"),
+        guest.clone(),
+    )
+    .await;
+    assert_eq!(st, 403);
+    // Not a member, no token, or a guest token for another session: refused.
+    let (st, _) = get(format!("/api/v1/group/{code}/tracks/1"), outsider.clone()).await;
+    assert_eq!(st, 403);
+    let r = s
+        .http
+        .get(s.url(&format!("/api/v1/group/{code}/tracks/1")))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status().as_u16(), 401);
+    let other = s
+        .create(
+            &host,
+            serde_json::json!({ "mode": "jam", "track_ids": [5] }),
+        )
+        .await;
+    let (st, _) = get(format!("/api/v1/group/{other}/tracks/5"), guest.clone()).await;
+    assert_eq!(st, 403);
+    // Unknown session.
+    let (st, _) = get("/api/v1/group/ZZZZZZ/tracks/1".into(), host.clone()).await;
+    assert_eq!(st, 404);
+    // After leaving, the guest loses access.
+    let (st, _) = s
+        .post(
+            &format!("/api/v1/group/{code}/leave"),
+            &guest,
+            serde_json::json!({}),
+        )
+        .await;
+    assert_eq!(st, 200);
+    let (st, _) = get(format!("/api/v1/group/{code}/tracks/1"), guest.clone()).await;
+    assert_eq!(st, 403);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn join_page_shows_session_or_404() {
+    let s = server().await;
+    let (_, host) = s.user("hosty").await;
+    let code = s
+        .create(
+            &host,
+            serde_json::json!({ "mode": "jam", "track_ids": [3] }),
+        )
+        .await;
+    let r = s
+        .http
+        .get(s.url(&format!("/join/{}", code.to_ascii_lowercase())))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status().as_u16(), 200);
+    let csp = r.headers()["content-security-policy"]
+        .to_str()
+        .unwrap()
+        .to_string();
+    assert!(csp.contains("default-src 'none'"), "{csp}");
+    let html = r.text().await.unwrap();
+    assert!(html.contains("hosty&#39;s session"), "{html}");
+    assert!(html.contains("1 of 5 people"), "{html}");
+    assert!(html.contains("Song 3") && html.contains("Artist"), "{html}");
+    assert!(html.contains(&format!("mesic://join/{code}")), "{html}");
+    assert!(html.contains("Open in app"));
+    for path in ["/join/ZZZZZZ", "/join/<b>", "/join/abc"] {
+        let r = s.http.get(s.url(path)).send().await.unwrap();
+        assert_eq!(r.status().as_u16(), 404, "{path}");
+        assert!(r.text().await.unwrap().contains("Session not found"));
+    }
+    // Ended sessions are gone.
+    assert!(crate::ws::end_session(&s.st.hub, &code).await.is_some());
+    let r = s
+        .http
+        .get(s.url(&format!("/join/{code}")))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status().as_u16(), 404);
+}
+
+// Group autoplay uses the recommender (seeded by members' top tracks) and never repeats `exclude`.
+#[tokio::test(flavor = "multi_thread")]
+async fn autoplay_candidates_use_radio() {
+    let s = server().await;
+    let (alice, _) = s.user("alice").await;
+    assert!(crate::state::AppState::for_pool(&s.st.db).is_some());
+    for (t, n) in [(1, 5), (2, 3)] {
+        for _ in 0..n {
+            sqlx::query("INSERT INTO plays(user_id, track_id, played_at, listened_ms, skipped) VALUES (?, ?, 1, 180000, 0)")
+                .bind(alice)
+                .bind(t)
+                .execute(&s.st.db)
+                .await
+                .unwrap();
+        }
+    }
+    let radio = crate::recommend::group_radio_ids(&s.st, &[alice], &[1, 2], 5)
+        .await
+        .unwrap();
+    assert!(!radio.is_empty());
+    assert!(radio.iter().all(|id| *id != 1 && *id != 2), "{radio:?}");
+    let picks = autoplay_candidates(&s.st.db, &[alice], &[1, 2], 3).await;
+    assert_eq!(picks.len(), 3);
+    assert!(picks.iter().all(|id| *id != 1 && *id != 2), "{picks:?}");
+    // No history: the radio has no seeds, the old fallback still picks from the library.
+    let (bob, _) = s.user("bob").await;
+    assert!(crate::recommend::group_radio_ids(&s.st, &[bob], &[], 3)
+        .await
+        .unwrap()
+        .is_empty());
+    let picks = autoplay_candidates(&s.st.db, &[bob], &[1], 2).await;
+    assert_eq!(picks.len(), 2);
+    assert!(!picks.contains(&1));
+}

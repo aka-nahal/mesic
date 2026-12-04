@@ -1,0 +1,23 @@
+{% extends "admin/base.html" %}
+{% block title %}Group sessions{% endblock %}
+{% block content %}
+<h1>Group sessions</h1>
+<table>
+<thead><tr><th>Code</th><th>Host</th><th>Members</th><th>Now playing</th><th>Mode</th><th>Age</th><th>Ends</th><th></th></tr></thead>
+<tbody>
+{% for g in rows %}<tr>
+<td class="mono">{{ g.code }}{% if g.locked %} <span class="badge warn">locked</span>{% endif %}</td>
+<td>{{ g.host }}</td>
+<td><span class="num">{{ g.count }}/{{ max_members }}</span> <span class="muted small">{{ g.members }}</span></td>
+<td>{{ g.now_playing }} <span class="badge{% if g.state == "playing" %} ok{% endif %}">{{ g.state }}</span></td>
+<td>{{ g.mode }}</td>
+<td class="small">{{ g.age }}</td>
+<td class="muted small">{{ g.ends }}</td>
+<td class="actions"><form method="post" action="/admin/groups/{{ g.code }}/end" data-confirm="End session {{ g.code }} for everyone?"><button class="sm danger" type="submit">End session</button></form></td>
+</tr>
+{% else %}<tr><td colspan="8" class="empty">No group sessions running.</td></tr>
+{% endfor %}
+</tbody>
+</table>
+<p class="muted small mt">Limits: {{ max_members }} people per session including the host, sessions end after {{ max_minutes }} minutes, guest join {% if guest_join %}<b>on</b>{% else %}<b>off</b>{% endif %}. Change these in <a href="/admin/settings">settings</a>.</p>
+{% endblock %}

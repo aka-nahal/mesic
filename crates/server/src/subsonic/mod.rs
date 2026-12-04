@@ -17,7 +17,7 @@ use axum::body::Body;
 use axum::extract::{Path, Request, State};
 use axum::http::{header, Method};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{any, post};
+use axum::routing::any;
 use axum::Router;
 use mesic_core::Id;
 use serde_json::{json, Map, Value};
@@ -26,10 +26,15 @@ pub const API_VERSION: &str = "1.16.1";
 const MAX_FORM_BYTES: usize = 1 << 20;
 
 pub fn router() -> Router<AppState> {
-    Router::new().route("/rest/{method}", any(handle)).route(
-        "/api/v1/me/subsonic-password",
-        post(auth::set_password_route).delete(auth::clear_password_route),
-    )
+    Router::new().route("/rest/{method}", any(handle))
+}
+
+/// App password routes (merged into the OpenAPI router by `api::router`).
+pub fn api_routes() -> utoipa_axum::router::OpenApiRouter<AppState> {
+    utoipa_axum::router::OpenApiRouter::new().routes(utoipa_axum::routes!(
+        auth::set_password_route,
+        auth::clear_password_route
+    ))
 }
 
 // ---------- errors ----------

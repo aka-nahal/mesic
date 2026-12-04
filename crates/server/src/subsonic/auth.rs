@@ -23,7 +23,7 @@ use base64::Engine;
 use hmac::{Hmac, Mac};
 use md5::{Digest, Md5};
 use mesic_core::Id;
-use serde_json::{json, Value};
+use serde_json::Value;
 use sha2::Sha256;
 use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
@@ -95,13 +95,30 @@ pub async fn set_subsonic_password(st: &AppState, user_id: Id, pw: Option<&str>)
     Ok(())
 }
 
+/// Body of `POST /api/v1/me/subsonic-password` (optional; empty body = random password).
+#[derive(serde::Deserialize, utoipa::ToSchema)]
+pub struct SetAppPassword {
+    /// 8-128 characters.
+    pub password: Option<String>,
+}
+
+/// The Subsonic credentials to enter in a client.
+#[derive(serde::Serialize, utoipa::ToSchema)]
+pub struct AppPassword {
+    pub username: String,
+    pub password: String,
+}
+
 /// `POST /api/v1/me/subsonic-password` (Bearer JWT). Body `{"password": "..."}` sets it; an empty
 /// body generates a random one. Returns `{"username", "password"}`.
+#[utoipa::path(post, path = "/api/v1/me/subsonic-password", tag = "subsonic",
+    request_body(content = Option<SetAppPassword>, description = "empty body: generate a random app password"),
+    responses((status = 200, body = AppPassword), (status = 400)))]
 pub async fn set_password_route(
     State(st): State<AppState>,
     u: AuthUser,
     body: Bytes,
-) -> AppResult<Json<Value>> {
+) -> AppResult<Json<AppPassword>> {
     let given = if body.iter().all(u8::is_ascii_whitespace) {
         None
     } else {
@@ -122,10 +139,14 @@ pub async fn set_password_route(
         None => random_token(18),
     };
     set_subsonic_password(&st, u.id, Some(&pw)).await?;
-    Ok(Json(json!({ "username": u.username, "password": pw })))
+    Ok(Json(AppPassword {
+        username: u.username,
+        password: pw,
+    }))
 }
 
 /// `DELETE /api/v1/me/subsonic-password`: disables token / apiKey auth for the user.
+#[utoipa::path(delete, path = "/api/v1/me/subsonic-password", tag = "subsonic", responses((status = 204)))]
 pub async fn clear_password_route(
     State(st): State<AppState>,
     u: AuthUser,

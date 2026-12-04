@@ -1,6 +1,6 @@
 //! Library scanner: incremental walk (mtime+size), tags via lofty, covers, file watcher,
 //! and a low-priority EBU R128 loudness pass for tracks without ReplayGain.
-use crate::db::now;
+use crate::db::{now, set_setting, setting};
 use crate::error::{AppError, AppResult};
 use crate::state::AppState;
 use lofty::picture::PictureType;
@@ -15,6 +15,8 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 const AUDIO_EXT: &[&str] = &["mp3", "flac", "m4a", "mp4", "aac", "ogg", "opus", "wav"];
+/// Setting holding the unix time the last scan finished (shown after a restart).
+const KEY_LAST_SCAN: &str = "last_scan_finished";
 /// Allowed thumbnail sizes (requests are rounded up to one of these).
 pub const COVER_SIZES: &[u32] = &[64, 128, 256, 512];
 
@@ -37,10 +39,14 @@ pub async fn run_scan(state: &AppState) -> anyhow::Result<()> {
     loop {
         state.scan_again.store(false, Ordering::Relaxed);
         let res = scan_once(state).await;
+        let finished = now();
         {
             let mut s = state.scan.lock().unwrap();
             s.running = false;
-            s.last_finished = Some(now());
+            s.last_finished = Some(finished);
+        }
+        if let Err(e) = set_setting(&state.db, KEY_LAST_SCAN, &finished.to_string()).await {
+            tracing::warn!("saving last scan time: {e}");
         }
         res?;
         if !state.scan_again.load(Ordering::Relaxed) {
@@ -50,6 +56,19 @@ pub async fn run_scan(state: &AppState) -> anyhow::Result<()> {
     crate::transcode::wake(state);
     spawn_loudness(state);
     Ok(())
+}
+
+/// Loads the persisted last scan finish time into the live status (call once at startup).
+pub async fn restore_last_finished(state: &AppState) {
+    let t = setting(&state.db, KEY_LAST_SCAN)
+        .await
+        .and_then(|v| v.parse::<i64>().ok());
+    if let Some(t) = t {
+        let mut s = state.scan.lock().unwrap();
+        if s.last_finished.is_none() {
+            s.last_finished = Some(t);
+        }
+    }
 }
 
 fn mtime_of(m: &std::fs::Metadata) -> i64 {
@@ -366,10 +385,13 @@ async fn upsert_track(
     path: &str,
     mtime: i64,
     size: i64,
-    m: Meta,
+    mut m: Meta,
 ) -> anyhow::Result<()> {
     let db = &state.db;
     let t = now();
+    if let Some(id) = id {
+        apply_override(state, id, &mut m).await?;
+    }
     let artist_id = artist_id_for(state, &m.artist).await?;
     let album_artist_id = match &m.album_artist {
         Some(a) => artist_id_for(state, a).await?,
@@ -430,6 +452,34 @@ async fn upsert_track(
             .bind(id)
             .execute(db)
             .await?;
+    }
+    Ok(())
+}
+
+/// Admin tag edits that could not be written to the file (`tag_overrides`) win over the
+/// file's tags, so they survive rescans.
+async fn apply_override(state: &AppState, id: Id, m: &mut Meta) -> anyhow::Result<()> {
+    type Row = (
+        String,
+        String,
+        String,
+        Option<u32>,
+        Option<u32>,
+        Option<String>,
+    );
+    let o: Option<Row> = sqlx::query_as(
+        "SELECT title, artist, album, track_no, year, genre FROM tag_overrides WHERE track_id = ?",
+    )
+    .bind(id)
+    .fetch_optional(&state.db)
+    .await?;
+    if let Some((title, artist, album, track_no, year, genre)) = o {
+        m.title = title;
+        m.artist = artist;
+        m.album = album;
+        m.track_no = track_no;
+        m.year = year;
+        m.genre = genre;
     }
     Ok(())
 }

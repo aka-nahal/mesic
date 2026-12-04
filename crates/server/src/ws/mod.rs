@@ -20,6 +20,7 @@
 mod conn;
 mod connect;
 mod group;
+mod join_page;
 mod ratelimit;
 mod rest;
 #[cfg(test)]
@@ -43,8 +44,16 @@ use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, Instant};
 use tokio::sync::{broadcast, mpsc, oneshot, watch};
 
+/// The WebSocket endpoint and the public `/join/{code}` invite page (not JSON routes).
 pub fn router() -> Router<AppState> {
-    rest::routes().route("/api/v1/ws", get(conn::ws_handler))
+    Router::new()
+        .route("/api/v1/ws", get(conn::ws_handler))
+        .route("/join/{code}", get(join_page::join_page))
+}
+
+/// Group play REST API and the Connect device list (merged into the OpenAPI router).
+pub fn api_routes() -> utoipa_axum::router::OpenApiRouter<AppState> {
+    rest::routes()
 }
 
 /// Server clock in unix ms. Monotonic from hub start; `speed` > 1 only in simulations.

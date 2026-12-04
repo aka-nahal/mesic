@@ -900,9 +900,11 @@ pub async fn scrobble(c: &Ctx, p: &Params) -> SubResult<Value> {
             .map(|ms| ms / 1000)
             .filter(|s| *s > 0 && *s <= t_now + 60)
             .unwrap_or(t_now);
-        sqlx::query("INSERT INTO plays(user_id, track_id, played_at, listened_ms, skipped) VALUES (?, ?, ?, ?, 0)")
+        let play_id = sqlx::query("INSERT INTO plays(user_id, track_id, played_at, listened_ms, skipped) VALUES (?, ?, ?, ?, 0)")
             .bind(c.user.id).bind(id).bind(at).bind(dur.max(0))
-            .execute(&c.st.db).await?;
+            .execute(&c.st.db).await?
+            .last_insert_rowid();
+        crate::social::on_play(&c.st, play_id).await;
     }
     Ok(json!({}))
 }

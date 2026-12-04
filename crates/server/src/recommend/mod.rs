@@ -8,7 +8,8 @@
 //! metadata + co-listen part, so everything works before analysis finishes.
 //!
 //! Admin panel API (job control): [`status`], [`pause`], [`resume`], [`set_workers`], [`wake`];
-//! radio mix weights: [`weights`], [`set_weights`].
+//! radio mix weights: [`weights`], [`set_weights`]; autoplay default: [`autoplay_default`],
+//! [`set_autoplay_default`].
 mod analysis;
 pub mod engine;
 #[cfg(test)]
@@ -24,8 +25,7 @@ use crate::db::{now, set_setting, setting};
 use crate::error::{AppError, AppResult};
 use crate::state::AppState;
 use axum::extract::{Path, Query, State};
-use axum::routing::{get, post};
-use axum::{Json, Router};
+use axum::Json;
 use engine::{Caps, Index, Mode, PlayStat, Profile, Rng, Signals};
 use futures_util::TryStreamExt;
 use mesic_core::{HomeItem, Id, Mix, ShuffleItem, Track};
@@ -35,6 +35,8 @@ use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
+use utoipa::{IntoParams, ToSchema};
+use utoipa_axum::{router::OpenApiRouter, routes};
 
 /// Job control and the shared similarity index (a field of `AppState`).
 pub struct Control {
@@ -149,6 +151,17 @@ pub async fn weights(st: &AppState) -> Weights {
 pub async fn set_weights(st: &AppState, w: &Weights) -> anyhow::Result<()> {
     set_setting(&st.db, KEY_WEIGHTS, &serde_json::to_string(w)?).await?;
     Ok(())
+}
+
+const KEY_AUTOPLAY: &str = "autoplay_default";
+
+/// Whether apps start with autoplay (continue with similar songs when the queue ends) on.
+pub async fn autoplay_default(st: &AppState) -> bool {
+    crate::db::setting_bool(&st.db, KEY_AUTOPLAY, true).await
+}
+
+pub async fn set_autoplay_default(st: &AppState, on: bool) -> sqlx::Result<()> {
+    set_setting(&st.db, KEY_AUTOPLAY, if on { "true" } else { "false" }).await
 }
 
 // ---------- data loading ----------
@@ -388,6 +401,76 @@ pub async fn autoplay_ids(
     .await
 }
 
+/// Group autoplay: a radio seeded by the members' most played (and liked) tracks, scored
+/// with their combined plays/likes/skips. Never returns `exclude`; empty when the members have
+/// no listening history (callers fall back to other picks).
+pub async fn group_radio_ids(
+    st: &AppState,
+    members: &[Id],
+    exclude: &[Id],
+    limit: usize,
+) -> AppResult<Vec<Id>> {
+    if members.is_empty() || limit == 0 {
+        return Ok(vec![]);
+    }
+    let members_json = serde_json::to_string(members)?;
+    let top: Vec<(Id, i64)> = sqlx::query_as(
+        "SELECT track_id, SUM(n) FROM ( \
+           SELECT track_id, COUNT(*) AS n FROM plays WHERE skipped = 0 \
+             AND user_id IN (SELECT value FROM json_each(?1)) GROUP BY track_id \
+           UNION ALL SELECT track_id, 1 FROM likes WHERE user_id IN (SELECT value FROM json_each(?1))) \
+         GROUP BY track_id ORDER BY 2 DESC LIMIT 50",
+    )
+    .bind(&members_json)
+    .fetch_all(&st.db)
+    .await?;
+    if top.is_empty() {
+        return Ok(vec![]);
+    }
+    let ix = index(st).await?;
+    let w = weights(st).await;
+    let seeds: Vec<(usize, f32)> = top
+        .iter()
+        .filter_map(|(id, n)| ix.idx(*id).map(|i| (i, 1.0 + (1.0 + *n as f32).ln())))
+        .collect();
+    if seeds.is_empty() {
+        return Ok(vec![]);
+    }
+    let seed_ids: Vec<Id> = seeds.iter().map(|s| ix.ids[s.0]).collect();
+    // Combined taste: everyone's plays and likes; co-listens of the seeds (user-independent).
+    let mut sig = signals(st, members[0], &seed_ids).await?;
+    for &m in &members[1..] {
+        let other = signals(st, m, &[]).await?;
+        for (id, p) in other.plays {
+            let e = sig.plays.entry(id).or_default();
+            e.full += p.full;
+            e.early_skips += p.early_skips;
+            e.late_skips += p.late_skips;
+        }
+        sig.likes.extend(other.likes);
+    }
+    let excl: HashSet<Id> = exclude.iter().copied().collect();
+    // Pick from a slightly larger pool so consecutive single picks vary.
+    let pool = limit.max(8);
+    blocking(move || {
+        let scored = engine::score(&ix, &Profile { seeds }, &sig, &w, Mode::Radio, &excl);
+        let caps = Caps {
+            per_artist: (pool / 4).max(2),
+            per_album: (pool / 6).max(2),
+            artist_override: None,
+        };
+        let mut rng = Rng::from_time();
+        let mut ids: Vec<Id> = engine::pick(&ix, scored, pool, &caps, w.jitter, &mut rng)
+            .into_iter()
+            .map(|i| ix.ids[i])
+            .collect();
+        rng.shuffle(&mut ids);
+        ids.truncate(limit);
+        ids
+    })
+    .await
+}
+
 fn id_list(s: &Option<String>) -> Vec<Id> {
     s.as_deref()
         .unwrap_or("")
@@ -396,7 +479,7 @@ fn id_list(s: &Option<String>) -> Vec<Id> {
         .collect()
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, IntoParams)]
 struct RadioQuery {
     seed_track: Option<Id>,
     seed_artist: Option<Id>,
@@ -408,6 +491,8 @@ struct RadioQuery {
 }
 
 /// GET /api/v1/radio?seed_track=|seed_artist=|seed_album=&limit=50&exclude=1,2,3
+#[utoipa::path(get, path = "/api/v1/radio", tag = "recommend", params(RadioQuery),
+    responses((status = 200, body = Vec<Track>), (status = 400), (status = 404)))]
 async fn radio(
     State(st): State<AppState>,
     u: AuthUser,
@@ -428,7 +513,7 @@ async fn radio(
     Ok(Json(load_tracks(&st, u.id, &ids).await?))
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, IntoParams)]
 struct AutoplayQuery {
     /// Comma-separated ids of the last played/queued tracks, most recent last.
     after: Option<String>,
@@ -438,6 +523,8 @@ struct AutoplayQuery {
 }
 
 /// GET /api/v1/autoplay?after=1,2,3&limit=20
+#[utoipa::path(get, path = "/api/v1/autoplay", tag = "recommend", params(AutoplayQuery),
+    responses((status = 200, body = Vec<Track>)))]
 async fn autoplay(
     State(st): State<AppState>,
     u: AuthUser,
@@ -521,6 +608,8 @@ pub async fn smart_shuffle_ids(
 }
 
 /// POST /api/v1/playlists/{id}/smart-shuffle
+#[utoipa::path(post, path = "/api/v1/playlists/{id}/smart-shuffle", tag = "recommend", params(("id" = i64, Path)),
+    responses((status = 200, body = Vec<ShuffleItem>), (status = 404)))]
 async fn smart_shuffle(
     State(st): State<AppState>,
     u: AuthUser,
@@ -927,10 +1016,13 @@ async fn mix_scheduler(st: AppState) {
     }
 }
 
+#[utoipa::path(get, path = "/api/v1/mixes", tag = "recommend", responses((status = 200, body = Vec<Mix>)))]
 async fn get_mixes(State(st): State<AppState>, u: AuthUser) -> AppResult<Json<Vec<Mix>>> {
     Ok(Json(daily_mixes(&st, u.id).await?))
 }
 
+#[utoipa::path(get, path = "/api/v1/mixes/discover-weekly", tag = "recommend",
+    responses((status = 200, body = Mix), (status = 404)))]
 async fn get_discover_weekly(State(st): State<AppState>, u: AuthUser) -> AppResult<Json<Mix>> {
     discover_weekly(&st, u.id)
         .await?
@@ -939,6 +1031,8 @@ async fn get_discover_weekly(State(st): State<AppState>, u: AuthUser) -> AppResu
 }
 
 /// GET /api/v1/mixes/{id} ("daily-1".."daily-6" or "discover-weekly").
+#[utoipa::path(get, path = "/api/v1/mixes/{id}", tag = "recommend", params(("id" = String, Path)),
+    responses((status = 200, body = Mix), (status = 404)))]
 async fn get_mix(
     State(st): State<AppState>,
     u: AuthUser,
@@ -956,19 +1050,37 @@ async fn get_mix(
         .ok_or(AppError::NotFound)
 }
 
-/// Routes (all require a user token):
+/// Server-wide recommendation defaults for apps.
+#[derive(Serialize, ToSchema)]
+struct RecommendSettings {
+    /// Autoplay on by default (the app may let the user override it).
+    autoplay_default: bool,
+}
+
+/// GET /api/v1/recommend/settings
+#[utoipa::path(get, path = "/api/v1/recommend/settings", tag = "recommend",
+    responses((status = 200, body = RecommendSettings)))]
+async fn get_settings(State(st): State<AppState>, _u: AuthUser) -> Json<RecommendSettings> {
+    Json(RecommendSettings {
+        autoplay_default: autoplay_default(&st).await,
+    })
+}
+
+/// Routes (all require a user token; merged into the OpenAPI router by `api::router`):
 /// - `GET  /api/v1/radio?seed_track=|seed_artist=|seed_album=&limit=50&exclude=1,2` → `Track[]`
 /// - `GET  /api/v1/autoplay?after=1,2,3&limit=20&exclude=` → `Track[]`
 /// - `GET  /api/v1/mixes` → `Mix[]` (Daily Mix 1-6)
 /// - `GET  /api/v1/mixes/discover-weekly` → `Mix` (404 until the user has listened to something)
 /// - `GET  /api/v1/mixes/{id}` → `Mix`
 /// - `POST /api/v1/playlists/{id}/smart-shuffle` → `ShuffleItem[]` (`recommended: true` = mixed in)
-pub fn router() -> Router<AppState> {
-    Router::new()
-        .route("/api/v1/radio", get(radio))
-        .route("/api/v1/autoplay", get(autoplay))
-        .route("/api/v1/mixes", get(get_mixes))
-        .route("/api/v1/mixes/discover-weekly", get(get_discover_weekly))
-        .route("/api/v1/mixes/{id}", get(get_mix))
-        .route("/api/v1/playlists/{id}/smart-shuffle", post(smart_shuffle))
+/// - `GET  /api/v1/recommend/settings` → `{autoplay_default}`
+pub fn api_routes() -> OpenApiRouter<AppState> {
+    OpenApiRouter::new()
+        .routes(routes!(radio))
+        .routes(routes!(autoplay))
+        .routes(routes!(get_mixes))
+        .routes(routes!(get_discover_weekly))
+        .routes(routes!(get_mix))
+        .routes(routes!(smart_shuffle))
+        .routes(routes!(get_settings))
 }

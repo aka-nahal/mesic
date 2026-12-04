@@ -68,6 +68,7 @@ async fn run() -> anyhow::Result<()> {
     let port = config.port;
     let state = AppState::new(db, config);
     auth::bootstrap_admin(&state).await?;
+    scanner::restore_last_finished(&state).await;
     scanner::trigger_scan(&state).await;
     let _watcher = scanner::start_watcher(&state);
     transcode::spawn_workers(&state);

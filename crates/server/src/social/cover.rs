@@ -17,7 +17,8 @@ pub const MAX_UPLOAD: usize = 5 * 1024 * 1024;
 const MAX_EDGE: u32 = 1024;
 const MOSAIC_SIZES: &[u32] = &[128, 256, 512, 1024];
 
-#[derive(Deserialize)]
+#[derive(Deserialize, utoipa::IntoParams)]
+#[into_params(parameter_in = Query)]
 pub struct SizeQuery {
     size: Option<u32>,
 }
@@ -121,6 +122,8 @@ pub async fn image_response(path: PathBuf, cache: &'static str) -> AppResult<Res
 }
 
 /// `GET /api/v1/playlists/{id}/cover?size=` (anyone who can read the playlist).
+#[utoipa::path(get, path = "/api/v1/playlists/{id}/cover", tag = "playlists", params(("id" = i64, Path), SizeQuery),
+    responses((status = 200, content_type = "image/jpeg", body = Vec<u8>), (status = 404)))]
 pub async fn get_cover(
     State(st): State<AppState>,
     u: AuthUser,
@@ -167,6 +170,9 @@ pub fn normalize_upload(data: &[u8]) -> Result<Vec<u8>, String> {
 }
 
 /// `POST /api/v1/playlists/{id}/cover` (multipart, field `file` or the first file field; owner only).
+#[utoipa::path(post, path = "/api/v1/playlists/{id}/cover", tag = "playlists", params(("id" = i64, Path)),
+    request_body(content_type = "multipart/form-data", description = "JPEG or PNG image in field `file`, max 5 MB"),
+    responses((status = 204), (status = 400), (status = 403)))]
 pub async fn upload_cover(
     State(st): State<AppState>,
     u: AuthUser,
@@ -211,6 +217,8 @@ pub async fn upload_cover(
 }
 
 /// `DELETE /api/v1/playlists/{id}/cover`: back to the mosaic (owner only).
+#[utoipa::path(delete, path = "/api/v1/playlists/{id}/cover", tag = "playlists", params(("id" = i64, Path)),
+    responses((status = 204), (status = 403)))]
 pub async fn delete_cover(
     State(st): State<AppState>,
     u: AuthUser,

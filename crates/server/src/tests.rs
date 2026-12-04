@@ -144,6 +144,58 @@ async fn auth_and_admin_guard() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn openapi_lists_all_api_routes() {
+    let (_d, st) = setup().await;
+    let (s, _, spec) = call(&st, get("/api/docs/openapi.json", None)).await;
+    assert_eq!(s, StatusCode::OK);
+    let v: serde_json::Value = serde_json::from_slice(&spec).unwrap();
+    let paths = v["paths"].as_object().unwrap();
+    for (path, method) in [
+        ("/api/v1/radio", "get"),
+        ("/api/v1/autoplay", "get"),
+        ("/api/v1/mixes", "get"),
+        ("/api/v1/mixes/discover-weekly", "get"),
+        ("/api/v1/mixes/{id}", "get"),
+        ("/api/v1/playlists/{id}/smart-shuffle", "post"),
+        ("/api/v1/recommend/settings", "get"),
+        ("/api/v1/devices", "get"),
+        ("/api/v1/group", "post"),
+        ("/api/v1/group/{code}", "get"),
+        ("/api/v1/group/{code}/join", "post"),
+        ("/api/v1/group/{code}/guest", "post"),
+        ("/api/v1/group/{code}/leave", "post"),
+        ("/api/v1/group/{code}/end", "post"),
+        ("/api/v1/group/{code}/recap", "get"),
+        ("/api/v1/group/{code}/save-playlist", "post"),
+        ("/api/v1/group/{code}/tracks/{track_id}", "get"),
+        ("/api/v1/group/{code}/stream-url/{track_id}", "get"),
+        ("/api/v1/shares", "get"),
+        ("/api/v1/shares", "post"),
+        ("/api/v1/me/wrapped", "get"),
+        ("/api/v1/me/subsonic-password", "post"),
+        ("/api/v1/me/subsonic-password", "delete"),
+        ("/api/v1/playlists/{id}/cover", "get"),
+        ("/api/v1/playlists/{id}/cover", "post"),
+        ("/api/v1/playlists/{id}/cover", "delete"),
+    ] {
+        assert!(
+            paths.get(path).and_then(|p| p.get(method)).is_some(),
+            "{method} {path} missing from OpenAPI"
+        );
+    }
+    let schemas = v["components"]["schemas"].as_object().unwrap();
+    for s in [
+        "GroupState",
+        "GroupRecap",
+        "Mix",
+        "ShuffleItem",
+        "AppPassword",
+    ] {
+        assert!(schemas.contains_key(s), "schema {s} missing");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn stream_range_and_signature() {
     let (_d, st) = setup().await;
     sqlx::query("INSERT INTO artists(id, name, created_at) VALUES (1, 'A', 0)")
