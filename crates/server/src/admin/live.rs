@@ -242,7 +242,7 @@ pub(crate) async fn analysis(
     })
 }
 
-/// POST /admin/analysis/{pause|resume|wake|workers|recommend|reset-weights}
+/// POST /admin/analysis/{pause|resume|wake|retry|workers|recommend|reset-weights}
 pub(crate) async fn analysis_action(
     State(st): State<AppState>,
     a: Admin,
@@ -263,6 +263,10 @@ pub(crate) async fn analysis_action(
         "wake" => {
             recommend::wake(&st);
             back("Looking for new tracks to analyse.")
+        }
+        "retry" => {
+            let n = recommend::retry_failed(&st).await.or_fail()?;
+            back(&format!("Retrying {n} failed tracks."))
         }
         "workers" => {
             let n = f

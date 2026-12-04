@@ -4,7 +4,7 @@ use mesic_core::ScanStatus;
 use sqlx::SqlitePool;
 use std::collections::HashMap;
 use std::ops::Deref;
-use std::sync::atomic::{AtomicBool, AtomicUsize};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::Instant;
 
@@ -39,6 +39,9 @@ pub struct Inner {
     pub social: crate::social::Runtime,
     /// Audio analysis job control and the similarity index cache.
     pub analysis: crate::recommend::Control,
+    /// Bumped whenever a login may have been revoked (device revoke, password reset, logout,
+    /// role change); long-lived WebSocket connections re-check their caller when it moves.
+    pub auth_epoch: AtomicU64,
 }
 
 impl Deref for AppState {
@@ -76,6 +79,7 @@ impl AppState {
             active_streams: AtomicUsize::new(0),
             login_attempts: Mutex::new(HashMap::new()),
             analysis: crate::recommend::Control::default(),
+            auth_epoch: AtomicU64::new(0),
         }));
         let mut reg = registry().lock().unwrap();
         reg.retain(|w| w.strong_count() > 0);
@@ -94,6 +98,11 @@ impl AppState {
             .filter_map(Weak::upgrade)
             .find(|i| std::ptr::eq(i.db.options(), db.options()))
             .map(AppState)
+    }
+
+    /// Signals that some login may have been revoked (see `auth_epoch`).
+    pub fn auth_changed(&self) {
+        self.auth_epoch.fetch_add(1, Ordering::Relaxed);
     }
 
     /// Snapshot of the current scan progress.

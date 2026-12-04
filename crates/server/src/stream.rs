@@ -1,4 +1,10 @@
-//! Signed stream URLs and the `/api/v1/stream/{id}` endpoint (Range, ETag, long cache).
+//! Signed stream URLs and the `/api/v1/stream/{id}` endpoint (Range, If-Range, ETag, long cache).
+//!
+//! First play of a tier that isn't built yet streams while encoding: one ffmpeg run writes a
+//! fragmented MP4 that the response tails (200, no Range support on that response) and the
+//! faststart file kept for later plays (which get Range/ETag/caching as usual). Requests for a
+//! (track, tier) whose build is already running wait for it instead of starting another
+//! ffmpeg, and failed builds are remembered until the next scan.
 use crate::db::{now, setting_bool};
 use crate::error::{AppError, AppResult};
 use crate::state::AppState;
@@ -12,9 +18,12 @@ use hmac::{Hmac, Mac};
 use mesic_core::{Id, StreamUrl, Tier};
 use serde::Deserialize;
 use sha2::Sha256;
+use std::path::PathBuf;
 use std::pin::Pin;
 use std::sync::atomic::Ordering;
+use std::sync::Arc;
 use std::task::{Context, Poll};
+use std::time::Duration;
 use tower::ServiceExt;
 use tower_http::services::ServeFile;
 
@@ -74,7 +83,7 @@ async fn stream(
     if !verify(&state.config.stream_key, id, q.tier, q.exp, &q.sig, now()) {
         return Err(AppError::Forbidden);
     }
-    let (path, mime) = if q.tier == Tier::Original {
+    if q.tier == Tier::Original {
         if !setting_bool(&state.db, "allow_original", false).await {
             return Err(AppError::Forbidden);
         }
@@ -83,42 +92,209 @@ async fn stream(
             .fetch_optional(&state.db)
             .await?
             .ok_or(AppError::NotFound)?;
-        (std::path::PathBuf::from(p), None)
-    } else {
-        (tier_file(&state, id, q.tier).await?, Some("audio/mp4"))
-    };
-    serve_file(&state, &path, mime, req).await
+        return serve_file(&state, std::path::Path::new(&p), None, req).await;
+    }
+    let p = crate::transcode::tier_path(&state, id, q.tier);
+    if !p.exists() {
+        check_not_failed(&state, id, q.tier)?;
+        // A request for the whole file streams while encoding; ranges wait for the file.
+        let whole = req
+            .headers()
+            .get(header::RANGE)
+            .is_none_or(|r| r.as_bytes().trim_ascii() == b"bytes=0-");
+        if whole {
+            if let Some(b) = crate::transcode::begin_build(&state, id, q.tier) {
+                return live_stream(&state, id, q.tier, b).await;
+            }
+        }
+        tier_file(&state, id, q.tier).await?;
+    }
+    serve_file(&state, &p, Some("audio/mp4"), req).await
 }
 
-/// Path of a built transcode tier, building it on the fly (normal priority) when missing. 503 when too many live builds run.
-pub async fn tier_file(state: &AppState, id: Id, tier: Tier) -> AppResult<std::path::PathBuf> {
+fn check_not_failed(state: &AppState, id: Id, tier: Tier) -> AppResult<()> {
+    if crate::transcode::has_failed(state, id, tier) {
+        return Err(anyhow::anyhow!(
+            "transcoding track {id} ({}) failed before; it is retried after the next scan",
+            tier.as_str()
+        )
+        .into());
+    }
+    Ok(())
+}
+
+/// Path of a built transcode tier, building it on the fly (normal priority) when missing, or
+/// waiting for a build that is already running. 503 when too many live builds run.
+pub async fn tier_file(state: &AppState, id: Id, tier: Tier) -> AppResult<PathBuf> {
     let p = crate::transcode::tier_path(state, id, tier);
-    if !p.exists() {
-        // The spawned task finishes (and keeps the file) even if the client leaves.
+    loop {
+        if p.exists() {
+            return Ok(p);
+        }
+        check_not_failed(state, id, tier)?;
+        let Some(building) = crate::transcode::begin_build(state, id, tier) else {
+            crate::transcode::wait_build(state, id, tier).await;
+            continue;
+        };
         let permit = state
             .transcode
             .live
             .clone()
             .try_acquire_owned()
             .map_err(|_| AppError::Busy(5))?;
+        // The spawned task finishes (and keeps the file) even if the client leaves.
         let st = state.clone();
-        tokio::spawn(async move {
+        return tokio::spawn(async move {
             let r = crate::transcode::build_tier(&st, id, tier, false).await;
+            if r.is_err() {
+                crate::transcode::mark_failed(&st, id, tier);
+            }
             drop(permit);
+            drop(building);
             r
         })
         .await
-        .map_err(anyhow::Error::from)??;
+        .map_err(anyhow::Error::from)?;
     }
-    Ok(p)
 }
 
-/// Serves a file with Range/If-Modified-Since (tower-http) plus ETag and immutable caching; counts active streams.
+/// A temp file removed when the last holder drops it.
+struct TempFile(PathBuf);
+
+impl Drop for TempFile {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
+/// Fragments of the live output (microseconds), so bytes flow while ffmpeg encodes.
+const LIVE_FRAGMENT_US: &str = "1000000";
+
+/// First play of an unbuilt tier: one ffmpeg run writes a fragmented MP4 (tailed into this
+/// 200 response, no Range) and the faststart tier file. ffmpeg runs to the end even if the
+/// client leaves, so the file is cached for later plays.
+async fn live_stream(
+    state: &AppState,
+    id: Id,
+    tier: Tier,
+    building: crate::transcode::Building,
+) -> AppResult<Response> {
+    let permit = state
+        .transcode
+        .live
+        .clone()
+        .try_acquire_owned()
+        .map_err(|_| AppError::Busy(5))?;
+    let j = crate::transcode::job(state, id, tier).await?;
+    let live = Arc::new(TempFile(
+        j.out
+            .with_extension(format!("live-{}.m4a", crate::auth::random_token(6))),
+    ));
+    let mut cmd = crate::transcode::command(state, &j, false);
+    cmd.args(&j.enc)
+        .args([
+            "-movflags",
+            "frag_keyframe+empty_moov+default_base_moof",
+            "-frag_duration",
+            LIVE_FRAGMENT_US,
+            "-f",
+            "mp4",
+        ])
+        .arg(&live.0);
+    crate::transcode::faststart_output(&mut cmd, &j);
+    cmd.stdout(std::process::Stdio::null());
+    // Some(true) = built, Some(false) = failed.
+    let (done_tx, mut done) = tokio::sync::watch::channel(None::<bool>);
+    let st = state.clone();
+    let live_file = live.clone();
+    tokio::spawn(async move {
+        let res = cmd.output().await;
+        let ok = if matches!(&res, Ok(o) if o.status.success()) {
+            match crate::transcode::finish(&st, &j, id, tier).await {
+                Ok(_) => true,
+                Err(e) => {
+                    tracing::warn!("transcode {id}/{}: {e:?}", tier.as_str());
+                    false
+                }
+            }
+        } else {
+            let e = crate::transcode::failure(&j, id, res).await;
+            tracing::warn!("transcode {id}/{}: {e:?}", tier.as_str());
+            false
+        };
+        if !ok {
+            crate::transcode::mark_failed(&st, id, tier);
+        }
+        drop(permit);
+        drop(building);
+        let _ = done_tx.send(Some(ok));
+        drop(live_file);
+    });
+    // Answer once the first bytes exist (or with an error when ffmpeg fails before that).
+    let file = loop {
+        if let Ok(f) = tokio::fs::File::open(&live.0).await {
+            if f.metadata().await.is_ok_and(|m| m.len() > 0) {
+                break f;
+            }
+        }
+        // `live` is still held here, so a finished run left its output: only failures end here.
+        if done.borrow().is_some() {
+            return Err(anyhow::anyhow!("transcoding track {id} failed").into());
+        }
+        let _ = tokio::time::timeout(Duration::from_millis(20), done.changed()).await;
+    };
+    let body = futures_util::stream::unfold(
+        (file, done, live, vec![0u8; 64 * 1024]),
+        |(mut file, mut done, live, mut buf)| async move {
+            use tokio::io::AsyncReadExt;
+            loop {
+                let finished = *done.borrow();
+                match file.read(&mut buf).await {
+                    Ok(0) => match finished {
+                        // Read once more after the end was signalled, then stop.
+                        Some(true) => return None,
+                        Some(false) => {
+                            let e = std::io::Error::other("transcode failed");
+                            return Some((Err(e), (file, done, live, buf)));
+                        }
+                        None => {
+                            let _ = tokio::time::timeout(Duration::from_millis(50), done.changed())
+                                .await;
+                        }
+                    },
+                    Ok(n) => {
+                        let chunk = axum::body::Bytes::copy_from_slice(&buf[..n]);
+                        return Some((Ok(chunk), (file, done, live, buf)));
+                    }
+                    Err(e) => return Some((Err(e), (file, done, live, buf))),
+                }
+            }
+        },
+    );
+    state.active_streams.fetch_add(1, Ordering::Relaxed);
+    let body = Body::new(Counted {
+        inner: Body::from_stream(body),
+        state: state.clone(),
+    });
+    Ok((
+        StatusCode::OK,
+        [
+            (header::CONTENT_TYPE, HeaderValue::from_static("audio/mp4")),
+            (header::CACHE_CONTROL, HeaderValue::from_static("no-store")),
+            (header::ACCEPT_RANGES, HeaderValue::from_static("none")),
+        ],
+        body,
+    )
+        .into_response())
+}
+
+/// Serves a file with Range/If-Modified-Since (tower-http) plus ETag, If-Range and immutable
+/// caching; counts active streams.
 pub async fn serve_file(
     state: &AppState,
     path: &std::path::Path,
     mime: Option<&'static str>,
-    req: Request,
+    mut req: Request,
 ) -> AppResult<Response> {
     let meta = tokio::fs::metadata(path)
         .await
@@ -143,6 +319,15 @@ pub async fn serve_file(
             [(header::CACHE_CONTROL, cache)],
         )
             .into_response());
+    }
+    // If-Range: a validator that isn't our current ETag (or any date) means the client's
+    // partial copy may be stale, so send the whole file (RFC 9110 13.1.5).
+    if req
+        .headers()
+        .get(header::IF_RANGE)
+        .is_some_and(|v| v.as_bytes() != etag.as_bytes())
+    {
+        req.headers_mut().remove(header::RANGE);
     }
     let res = ServeFile::new(path)
         .oneshot(req)

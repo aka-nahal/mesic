@@ -487,7 +487,7 @@ impl TagForm {
 }
 
 /// Writes the tags into the audio file's primary tag with lofty.
-fn write_file_tags(path: &FsPath, t: &Tags) -> anyhow::Result<()> {
+pub(crate) fn write_file_tags(path: &FsPath, t: &Tags) -> anyhow::Result<()> {
     use lofty::config::WriteOptions;
     use lofty::prelude::*;
     use lofty::tag::Tag;
@@ -514,8 +514,49 @@ fn write_file_tags(path: &FsPath, t: &Tags) -> anyhow::Result<()> {
         Some(g) => tag.set_genre(g.clone()),
         None => tag.remove_genre(),
     }
-    tag.save_to_path(path, WriteOptions::default())?;
-    Ok(())
+    // Write into a copy and swap it in atomically: lofty truncates and rewrites in place, so a
+    // failed write (disk full, I/O error, crash) would otherwise cut the audio off.
+    let name = path
+        .file_name()
+        .ok_or_else(|| anyhow::anyhow!("no file name"))?
+        .to_string_lossy();
+    let tmp = path.with_file_name(format!(
+        ".{name}.{}.mesic-tmp",
+        crate::auth::random_token(6)
+    ));
+    let res = (|| -> anyhow::Result<()> {
+        std::fs::copy(path, &tmp)?;
+        tag.save_to_path(&tmp, WriteOptions::default())?;
+        std::fs::File::open(&tmp)?.sync_all()?;
+        std::fs::rename(&tmp, path)?;
+        Ok(())
+    })();
+    if res.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    res
+}
+
+/// Unicode format characters (general category Cf: bidi controls, zero-width characters,
+/// invisible operators...), which can make a displayed file name lie about the real one.
+pub(crate) fn is_format_char(c: char) -> bool {
+    matches!(c as u32,
+        0x00AD | 0x0600..=0x0605 | 0x061C | 0x06DD | 0x070F | 0x0890..=0x0891 | 0x08E2
+        | 0x180E | 0x200B..=0x200F | 0x202A..=0x202E | 0x2060..=0x2064 | 0x2066..=0x206F
+        | 0xFEFF | 0xFFF9..=0xFFFB | 0x110BD | 0x110CD | 0x13430..=0x1343F
+        | 0x1BCA0..=0x1BCA3 | 0x1D173..=0x1D17A | 0xE0001 | 0xE0020..=0xE007F)
+}
+
+/// Removes leftovers of uploads interrupted by a crash or restart (call at startup).
+pub fn clean_upload_tmp(data_dir: &FsPath) {
+    let dir = data_dir.join("upload-tmp");
+    if let Ok(entries) = std::fs::read_dir(&dir) {
+        for e in entries.flatten() {
+            if e.file_type().is_ok_and(|t| t.is_file()) {
+                let _ = std::fs::remove_file(e.path());
+            }
+        }
+    }
 }
 
 /// Applies tags to the DB row (artist/album rows created as needed, orphans removed).
@@ -711,7 +752,10 @@ pub(crate) fn check_upload_name(name: &str) -> Result<(String, String), &'static
     if n.is_empty() || n.len() > 200 {
         return Err("bad file name length");
     }
-    if n.contains(['/', '\\']) || n.starts_with('.') || n.chars().any(char::is_control) {
+    if n.contains(['/', '\\'])
+        || n.starts_with('.')
+        || n.chars().any(|c| c.is_control() || is_format_char(c))
+    {
         return Err("invalid file name");
     }
     let ext = n
@@ -732,11 +776,14 @@ pub(crate) fn check_upload_name(name: &str) -> Result<(String, String), &'static
     Ok((clean, ext))
 }
 
-/// Folder name from a tag value: no separators/specials, no leading/trailing dots or spaces.
-fn dir_segment(s: Option<String>, fallback: &str) -> String {
-    let s: String = s
+/// Folder name from a tag value: no separators/specials/format characters, no leading/trailing
+/// dots or spaces, at most 200 bytes (file systems limit names to 255 bytes, not characters).
+pub(crate) fn dir_segment(s: Option<String>, fallback: &str) -> String {
+    const MAX_BYTES: usize = 200;
+    let mut s: String = s
         .unwrap_or_default()
         .chars()
+        .filter(|c| !is_format_char(*c))
         .map(|c| {
             if c.is_control() || matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|') {
                 '_'
@@ -744,8 +791,14 @@ fn dir_segment(s: Option<String>, fallback: &str) -> String {
                 c
             }
         })
-        .take(80)
         .collect();
+    if s.len() > MAX_BYTES {
+        let mut cut = MAX_BYTES;
+        while !s.is_char_boundary(cut) {
+            cut -= 1;
+        }
+        s.truncate(cut);
+    }
     let s = s.trim_matches(|c: char| c == '.' || c.is_whitespace());
     if s.is_empty() {
         fallback.into()

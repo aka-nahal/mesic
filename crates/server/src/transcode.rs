@@ -3,12 +3,12 @@ use crate::db::{now, setting};
 use crate::error::{AppError, AppResult};
 use crate::state::AppState;
 use mesic_core::{Id, Tier};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
-use tokio::sync::{Notify, Semaphore};
+use tokio::sync::{watch, Notify, Semaphore};
 
 /// Max concurrent on-the-fly transcodes for stream requests.
 pub const LIVE_TRANSCODES: usize = 2;
@@ -18,8 +18,79 @@ pub struct Control {
     pub paused: AtomicBool,
     wake: Notify,
     claimed: Mutex<HashSet<(Id, Tier)>>,
+    /// Builds that failed (background or on demand); cleared by [`wake`] (after a scan or a
+    /// settings change), so a broken file isn't re-transcoded on every request.
     failed: Mutex<HashSet<(Id, Tier)>>,
+    /// Builds running now; the receiver's `changed()` returns once the build is over.
+    inflight: Mutex<HashMap<(Id, Tier), watch::Receiver<()>>>,
     pub live: Arc<Semaphore>,
+}
+
+/// A running build of one (track, tier): other requests wait for it instead of starting a
+/// second ffmpeg. Dropping it ends the build's registration and wakes the waiters.
+pub struct Building {
+    state: AppState,
+    key: (Id, Tier),
+    _done: watch::Sender<()>,
+}
+
+impl Drop for Building {
+    fn drop(&mut self) {
+        self.state
+            .transcode
+            .inflight
+            .lock()
+            .unwrap()
+            .remove(&self.key);
+    }
+}
+
+/// Registers a build of (track, tier); `None` when one is already running.
+pub fn begin_build(state: &AppState, track_id: Id, tier: Tier) -> Option<Building> {
+    let mut m = state.transcode.inflight.lock().unwrap();
+    if m.contains_key(&(track_id, tier)) {
+        return None;
+    }
+    let (tx, rx) = watch::channel(());
+    m.insert((track_id, tier), rx);
+    Some(Building {
+        state: state.clone(),
+        key: (track_id, tier),
+        _done: tx,
+    })
+}
+
+/// Waits until the running build of (track, tier), if any, is over.
+pub async fn wait_build(state: &AppState, track_id: Id, tier: Tier) {
+    let rx = state
+        .transcode
+        .inflight
+        .lock()
+        .unwrap()
+        .get(&(track_id, tier))
+        .cloned();
+    if let Some(mut rx) = rx {
+        let _ = rx.changed().await;
+    }
+}
+
+/// Whether building (track, tier) failed before (see `Control::failed`).
+pub fn has_failed(state: &AppState, track_id: Id, tier: Tier) -> bool {
+    state
+        .transcode
+        .failed
+        .lock()
+        .unwrap()
+        .contains(&(track_id, tier))
+}
+
+pub fn mark_failed(state: &AppState, track_id: Id, tier: Tier) {
+    state
+        .transcode
+        .failed
+        .lock()
+        .unwrap()
+        .insert((track_id, tier));
 }
 
 impl Default for Control {
@@ -29,6 +100,7 @@ impl Default for Control {
             wake: Notify::new(),
             claimed: Default::default(),
             failed: Default::default(),
+            inflight: Default::default(),
             live: Arc::new(Semaphore::new(LIVE_TRANSCODES)),
         }
     }
@@ -135,13 +207,18 @@ fn nice_available() -> bool {
     })
 }
 
-/// Transcodes `track_id` to `tier` (temp file + atomic rename) and records it. `low_priority` runs ffmpeg under `nice -n 19`.
-pub async fn build_tier(
-    state: &AppState,
-    track_id: Id,
-    tier: Tier,
-    low_priority: bool,
-) -> AppResult<PathBuf> {
+/// An ffmpeg run for one (track, tier): source and encoder output options.
+pub(crate) struct Job {
+    pub src: String,
+    pub out: PathBuf,
+    /// Temp path of the faststart file (renamed to `out` by [`finish`]).
+    pub tmp: PathBuf,
+    /// Output options (codec, bitrate, rate) shared by every output of the run.
+    pub enc: Vec<String>,
+}
+
+/// Looks up the source of `track_id` and prepares the paths and encoder options for `tier`.
+pub(crate) async fn job(state: &AppState, track_id: Id, tier: Tier) -> AppResult<Job> {
     let kbps = tier
         .kbps()
         .ok_or_else(|| AppError::BadRequest("tier has no transcode".into()))?;
@@ -159,6 +236,26 @@ pub async fn build_tier(
     } else {
         "44100"
     };
+    let enc = [
+        "-vn",
+        "-map",
+        "0:a:0",
+        "-map_metadata",
+        "-1",
+        "-c:a",
+        "aac",
+        "-b:a",
+        &format!("{kbps}k"),
+        "-ar",
+        ar,
+    ]
+    .map(String::from)
+    .to_vec();
+    Ok(Job { src, out, tmp, enc })
+}
+
+/// ffmpeg reading the job's source (`nice -n 19` when `low_priority`); outputs are appended by the caller.
+pub(crate) fn command(state: &AppState, j: &Job, low_priority: bool) -> tokio::process::Command {
     let mut cmd = if low_priority && nice_available() {
         let mut c = tokio::process::Command::new("nice");
         c.args(["-n", "19", &state.config.ffmpeg]);
@@ -167,41 +264,62 @@ pub async fn build_tier(
         tokio::process::Command::new(&state.config.ffmpeg)
     };
     cmd.args(["-nostdin", "-hide_banner", "-loglevel", "error", "-y", "-i"])
-        .arg(&src)
-        .args([
-            "-vn",
-            "-map",
-            "0:a:0",
-            "-map_metadata",
-            "-1",
-            "-c:a",
-            "aac",
-            "-b:a",
-            &format!("{kbps}k"),
-            "-ar",
-            ar,
-            "-movflags",
-            "+faststart",
-            "-f",
-            "mp4",
-        ])
-        .arg(&tmp)
+        .arg(&j.src)
         .stdin(std::process::Stdio::null())
         .kill_on_drop(true);
+    cmd
+}
+
+/// Appends the faststart file output (the cached tier file) to `cmd`.
+pub(crate) fn faststart_output(cmd: &mut tokio::process::Command, j: &Job) {
+    cmd.args(&j.enc)
+        .args(["-movflags", "+faststart", "-f", "mp4"])
+        .arg(&j.tmp);
+}
+
+/// Error for a failed ffmpeg run (temp file removed).
+pub(crate) async fn failure(
+    j: &Job,
+    track_id: Id,
+    res: std::io::Result<std::process::Output>,
+) -> AppError {
+    let _ = tokio::fs::remove_file(&j.tmp).await;
+    let msg: String = match res {
+        Ok(o) => String::from_utf8_lossy(&o.stderr)
+            .chars()
+            .take(500)
+            .collect(),
+        Err(e) => e.to_string(),
+    };
+    anyhow::anyhow!("ffmpeg failed for track {track_id}: {msg}").into()
+}
+
+/// Transcodes `track_id` to `tier` (temp file + atomic rename) and records it. `low_priority` runs ffmpeg under `nice -n 19`.
+pub async fn build_tier(
+    state: &AppState,
+    track_id: Id,
+    tier: Tier,
+    low_priority: bool,
+) -> AppResult<PathBuf> {
+    let j = job(state, track_id, tier).await?;
+    let mut cmd = command(state, &j, low_priority);
+    faststart_output(&mut cmd, &j);
     let res = cmd.output().await;
-    let ok = matches!(&res, Ok(o) if o.status.success());
-    if !ok {
-        let _ = tokio::fs::remove_file(&tmp).await;
-        let msg = match res {
-            Ok(o) => String::from_utf8_lossy(&o.stderr)
-                .chars()
-                .take(500)
-                .collect(),
-            Err(e) => e.to_string(),
-        };
-        return Err(anyhow::anyhow!("ffmpeg failed for track {track_id}: {msg}").into());
+    if !matches!(&res, Ok(o) if o.status.success()) {
+        return Err(failure(&j, track_id, res).await);
     }
-    tokio::fs::rename(&tmp, &out).await?;
+    finish(state, &j, track_id, tier).await
+}
+
+/// Moves a finished build into place and records it.
+pub(crate) async fn finish(
+    state: &AppState,
+    j: &Job,
+    track_id: Id,
+    tier: Tier,
+) -> AppResult<PathBuf> {
+    let (tmp, out) = (&j.tmp, j.out.clone());
+    tokio::fs::rename(tmp, &out).await?;
     let size = tokio::fs::metadata(&out).await?.len() as i64;
     sqlx::query(
         "INSERT OR REPLACE INTO transcodes(track_id, tier, size, built_at) VALUES (?, ?, ?, ?)",
@@ -229,11 +347,13 @@ async fn next_job(state: &AppState) -> anyhow::Result<Option<(Id, Tier)>> {
         )
         .bind(tier.as_str()).fetch_all(&state.db).await?;
         let failed = state.transcode.failed.lock().unwrap();
+        let inflight = state.transcode.inflight.lock().unwrap();
         let mut claimed = state.transcode.claimed.lock().unwrap();
-        if let Some(id) = ids
-            .into_iter()
-            .find(|id| !failed.contains(&(*id, tier)) && !claimed.contains(&(*id, tier)))
-        {
+        if let Some(id) = ids.into_iter().find(|id| {
+            !failed.contains(&(*id, tier))
+                && !claimed.contains(&(*id, tier))
+                && !inflight.contains_key(&(*id, tier))
+        }) {
             claimed.insert((id, tier));
             return Ok(Some((id, tier)));
         }
@@ -256,9 +376,14 @@ async fn worker(state: AppState) {
                 .await;
             continue;
         };
-        if let Err(e) = build_tier(&state, id, tier, true).await {
-            tracing::warn!("transcode {id}/{}: {e:?}", tier.as_str());
-            state.transcode.failed.lock().unwrap().insert((id, tier));
+        // An on-demand build of the same file may have started meanwhile.
+        if let Some(_building) = begin_build(&state, id, tier) {
+            if !tier_path(&state, id, tier).exists() {
+                if let Err(e) = build_tier(&state, id, tier, true).await {
+                    tracing::warn!("transcode {id}/{}: {e:?}", tier.as_str());
+                    mark_failed(&state, id, tier);
+                }
+            }
         }
         state.transcode.claimed.lock().unwrap().remove(&(id, tier));
     }

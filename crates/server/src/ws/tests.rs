@@ -87,7 +87,7 @@ impl TestServer {
             username: username.into(),
             role: Role::User,
         };
-        let token = crate::auth::issue_access_token(&self.st, &user, Some(&did)).unwrap();
+        let token = crate::auth::issue_access_token(&self.st, &user, Some(&did), 0).unwrap();
         (did, token)
     }
 
@@ -853,9 +853,9 @@ async fn kick_lock_social_and_rate_limits() {
     assert_eq!(cb.error().await.0, "rate_limited");
     while cb.next(Duration::from_millis(300)).await.is_some() {}
 
-    // Track with unknown duration: a client reports its end.
+    // Track with unknown duration: the host's client reports its end.
     let first = playing_item(&s.st.hub.session(&code).unwrap().state.borrow()).unwrap();
-    cb.send(&ClientMsg::GroupTrackEnded {
+    ca.send(&ClientMsg::GroupTrackEnded {
         item_id: first.clone(),
     })
     .await;
@@ -945,6 +945,9 @@ async fn guest_session_media_access() {
         .await;
     assert_eq!(st, 200, "{v}");
     let guest = v["token"].as_str().unwrap().to_string();
+    // The pass alone reserves nothing: the guest is a member once its socket joins.
+    let mut gc = s.client(&guest).await;
+    gc.join(&code).await;
     let get = |path: String, token: String| {
         let http = s.http.clone();
         let url = s.url(&path);
@@ -1114,4 +1117,274 @@ async fn autoplay_candidates_use_radio() {
     let picks = autoplay_candidates(&s.st.db, &[bob], &[1], 2).await;
     assert_eq!(picks.len(), 2);
     assert!(!picks.contains(&1));
+}
+
+fn perms(
+    add: Permission,
+    skip: Permission,
+    play_pause: Permission,
+    max_queued: u32,
+) -> GroupPermissions {
+    GroupPermissions {
+        add,
+        skip,
+        reorder: Permission::HostOnly,
+        play_pause,
+        max_queued_per_member: max_queued,
+        fair_queue: false,
+        guests_can_control: false,
+    }
+}
+
+// A socket opened before a device revoke stops working ("unauthorized", then closed).
+#[tokio::test(flavor = "multi_thread")]
+async fn socket_closes_after_device_revoke() {
+    let s = server().await;
+    let (_, a) = s.user("alice").await;
+    let code = s.create(&a, serde_json::json!({ "mode": "jam" })).await;
+    let mut c = s.client(&a).await;
+    sqlx::query("UPDATE devices SET revoked = 1 WHERE id = 'alice-phone'")
+        .execute(&s.st.db)
+        .await
+        .unwrap();
+    s.st.auth_changed();
+    c.send(&ClientMsg::GroupJoin { code }).await;
+    assert_eq!(c.error().await.0, "unauthorized");
+    assert!(
+        c.next(Duration::from_secs(2)).await.is_none(),
+        "connection closed"
+    );
+}
+
+// Seeking past the end (play/pause for everyone, skip host-only) can't skip the track.
+#[tokio::test(flavor = "multi_thread")]
+async fn seek_past_end_is_clamped() {
+    let s = server().await;
+    let (_, a) = s.user("alice").await;
+    let (_, b) = s.user("bob").await;
+    let p = perms(
+        Permission::Everyone,
+        Permission::HostOnly,
+        Permission::Everyone,
+        0,
+    );
+    let code = s
+        .create(
+            &a,
+            serde_json::json!({ "mode": "jam", "track_ids": [1, 2], "permissions": p }),
+        )
+        .await;
+    let mut ca = s.client(&a).await;
+    ca.join(&code).await;
+    let mut cb = s.client(&b).await;
+    let (_, st) = cb.join(&code).await;
+    let first = playing_item(&st).unwrap();
+    cb.send(&ClientMsg::GroupSeek {
+        position_ms: 10_000_000,
+    })
+    .await;
+    let st = cb.state(|s| s.position_ms > 100_000).await;
+    assert_eq!(st.position_ms, 179_000);
+    assert_eq!(playing_item(&st).unwrap(), first);
+    cb.send(&ClientMsg::GroupNext).await;
+    assert_eq!(cb.error().await.0, "forbidden");
+}
+
+// GroupTrackEnded only counts from the audio authority (the host); others are ignored.
+#[tokio::test(flavor = "multi_thread")]
+async fn track_ended_only_from_host() {
+    let s = server().await;
+    let (_, a) = s.user("alice").await;
+    let (_, b) = s.user("bob").await;
+    let code = s
+        .create(
+            &a,
+            serde_json::json!({ "mode": "listen_together", "track_ids": [10, 2], "preset": "party" }),
+        )
+        .await;
+    let mut ca = s.client(&a).await;
+    ca.join(&code).await;
+    let mut cb = s.client(&b).await;
+    let (_, st) = cb.join(&code).await;
+    let first = playing_item(&st).unwrap();
+    cb.send(&ClientMsg::GroupTrackEnded {
+        item_id: first.clone(),
+    })
+    .await;
+    let moved = cb
+        .wait_for(Duration::from_millis(700), |m| match m {
+            ServerMsg::Group { state } if playing_item(state) != Some(first.clone()) => Some(()),
+            _ => None,
+        })
+        .await;
+    assert!(moved.is_none(), "a non-host can't end the track");
+    ca.send(&ClientMsg::GroupTrackEnded {
+        item_id: first.clone(),
+    })
+    .await;
+    ca.state(|s| playing_item(s) != Some(first.clone())).await;
+}
+
+// Guest passes reserve no slot, and a kicked guest can't come back with a fresh pass.
+#[tokio::test(flavor = "multi_thread")]
+async fn guest_passes_reserve_nothing_and_kick_bans_origin() {
+    let s = server().await;
+    let (_, host) = s.user("host").await;
+    crate::db::set_setting(&s.st.db, "guest_join_enabled", "true")
+        .await
+        .unwrap();
+    let code = s
+        .create(
+            &host,
+            serde_json::json!({ "mode": "jam", "track_ids": [1] }),
+        )
+        .await;
+    let guest_path = format!("/api/v1/group/{code}/guest");
+    let pass = |name: &str| {
+        let r = s
+            .http
+            .post(s.url(&guest_path))
+            .json(&serde_json::json!({ "name": name }));
+        async move {
+            let r = r.send().await.unwrap();
+            let st = r.status().as_u16();
+            (st, r.json::<serde_json::Value>().await.unwrap())
+        }
+    };
+    let mut passes = vec![];
+    for i in 0..4 {
+        let (st, v) = pass(&format!("g{i}")).await;
+        assert_eq!(st, 200, "{v}");
+        passes.push(v["token"].as_str().unwrap().to_string());
+    }
+    // Four unused passes: accounts can still join.
+    for i in 0..4 {
+        let (_, t) = s.user(&format!("u{i}")).await;
+        let (st, v) = s
+            .post(
+                &format!("/api/v1/group/{code}/join"),
+                &t,
+                serde_json::json!({}),
+            )
+            .await;
+        assert_eq!(st, 200, "{v}");
+    }
+    // Now full: a pass's socket join is refused.
+    let mut g = s.client(&passes[0]).await;
+    g.send(&ClientMsg::GroupJoin { code: code.clone() }).await;
+    assert_eq!(g.error().await.0, "session_full");
+    let (st, v) = pass("late").await;
+    assert_eq!((st, v["code"].as_str()), (409, Some("session_full")));
+
+    // Free a slot; a guest joins and is kicked; a new pass from the same client is refused.
+    let mut hc = s.client(&host).await;
+    hc.join(&code).await;
+    hc.send(&ClientMsg::GroupKick {
+        member_id: "u3".into(),
+    })
+    .await;
+    hc.state(|s| s.members.len() == 4).await;
+    let (gid, _) = g.join(&code).await;
+    hc.send(&ClientMsg::GroupKick { member_id: gid }).await;
+    hc.state(|s| s.members.len() == 4).await;
+    let (st, v) = pass("again").await;
+    assert_eq!((st, v["code"].as_str()), (403, Some("banned")), "{v}");
+    let mut g2 = s.client(&passes[1]).await;
+    g2.send(&ClientMsg::GroupJoin { code: code.clone() }).await;
+    assert_eq!(g2.error().await.0, "banned");
+}
+
+// max_queued_per_member also holds when pending add votes execute; votes are bounded per slot.
+#[tokio::test(flavor = "multi_thread")]
+async fn queue_limit_applies_when_vote_executes() {
+    let s = server().await;
+    let (_, a) = s.user("alice").await;
+    let (_, b) = s.user("bob").await;
+    let (_, c) = s.user("carol").await;
+    let p = perms(Permission::Vote, Permission::Vote, Permission::Vote, 1);
+    let code = s
+        .create(
+            &a,
+            serde_json::json!({ "mode": "jam", "track_ids": [1], "permissions": p }),
+        )
+        .await;
+    let mut ca = s.client(&a).await;
+    ca.join(&code).await;
+    let mut cb = s.client(&b).await;
+    let (bid, _) = cb.join(&code).await;
+    let mut cc = s.client(&c).await;
+    cc.join(&code).await;
+    for t in [2, 3] {
+        cb.send(&ClientMsg::GroupAdd { track_id: t }).await;
+        cb.wait(|m| matches!(m, ServerMsg::GroupVote { .. }).then_some(()))
+            .await;
+    }
+    for t in [2, 3] {
+        cc.send(&ClientMsg::GroupAdd { track_id: t }).await;
+        cc.wait(|m| matches!(m, ServerMsg::GroupVote { .. }).then_some(()))
+            .await;
+    }
+    while cc.next(Duration::from_millis(300)).await.is_some() {}
+    let st = s.st.hub.session(&code).unwrap().state.borrow().clone();
+    let mine = st.queue.iter().filter(|i| i.added_by == bid).count();
+    assert_eq!(mine, 1, "{:?}", st.queue);
+}
+
+// Majorities count connected members only, and a departed member's upvotes stop counting.
+#[tokio::test(flavor = "multi_thread")]
+async fn votes_count_connected_members_and_upvotes_leave_with_member() {
+    let s = server().await;
+    let mut tokens = vec![];
+    for n in ["a", "b", "c", "d", "e"] {
+        tokens.push(s.user(n).await.1);
+    }
+    let code = s
+        .create(
+            &tokens[0],
+            serde_json::json!({ "mode": "jam", "track_ids": [1, 2, 3], "preset": "democratic" }),
+        )
+        .await;
+    let mut cs = vec![];
+    for t in &tokens {
+        let mut c = s.client(t).await;
+        c.join(&code).await;
+        cs.push(c);
+    }
+    // e upvotes item 3, then leaves: the upvote disappears.
+    let st = cs[4].state(|_| true).await;
+    let item3 = st
+        .queue
+        .iter()
+        .find(|i| i.track_id == 3)
+        .unwrap()
+        .item_id
+        .clone();
+    cs[4]
+        .send(&ClientMsg::GroupUpvote {
+            item_id: item3.clone(),
+        })
+        .await;
+    cs[0]
+        .state(|s| s.queue.iter().any(|i| i.item_id == item3 && i.votes == 1))
+        .await;
+    cs[4].send(&ClientMsg::GroupLeave).await;
+    cs[0]
+        .state(|s| {
+            s.members.len() == 4 && s.queue.iter().any(|i| i.item_id == item3 && i.votes == 0)
+        })
+        .await;
+    // d drops off (reconnect grace): 4 members, 3 connected, so 2 votes are a majority.
+    let d = cs.remove(3);
+    d.close().await;
+    cs[0]
+        .state(|s| s.members.iter().filter(|m| m.connected).count() == 3)
+        .await;
+    let first = playing_item(&s.st.hub.session(&code).unwrap().state.borrow()).unwrap();
+    cs[1].send(&ClientMsg::GroupVoteSkip).await;
+    let st = cs[0].state(|s| s.skip_votes == 1).await;
+    assert_eq!(playing_item(&st).unwrap(), first);
+    cs[2].send(&ClientMsg::GroupVoteSkip).await;
+    cs[0]
+        .state(|s| playing_item(s).is_some_and(|i| i != first))
+        .await;
 }

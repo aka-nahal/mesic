@@ -36,9 +36,11 @@ pub fn parse_tiers(s: &str) -> Vec<Tier> {
 impl Config {
     pub fn from_env() -> anyhow::Result<Self> {
         let data_dir = PathBuf::from(env("DATA_DIR").unwrap_or_else(|| "/data".into()));
+        let music_dir = PathBuf::from(env("MUSIC_DIR").unwrap_or_else(|| "/music".into()));
         std::fs::create_dir_all(&data_dir)?;
+        check_dirs(&music_dir, &data_dir)?;
         Ok(Config {
-            music_dir: PathBuf::from(env("MUSIC_DIR").unwrap_or_else(|| "/music".into())),
+            music_dir,
             port: env("PORT").map(|p| p.parse()).transpose()?.unwrap_or(8080),
             public_url: env("PUBLIC_URL")
                 .unwrap_or_default()
@@ -91,6 +93,23 @@ impl Config {
     }
 }
 
+/// Refuses a DATA_DIR inside MUSIC_DIR: the database and transcodes would trigger endless
+/// rescans and transcodes would be indexed as tracks.
+pub fn check_dirs(music_dir: &Path, data_dir: &Path) -> anyhow::Result<()> {
+    let abs = |p: &Path| {
+        std::fs::canonicalize(p)
+            .unwrap_or_else(|_| std::path::absolute(p).unwrap_or_else(|_| p.to_path_buf()))
+    };
+    let (m, d) = (abs(music_dir), abs(data_dir));
+    anyhow::ensure!(
+        !d.starts_with(&m),
+        "DATA_DIR ({}) must not be inside MUSIC_DIR ({}): choose a separate folder",
+        d.display(),
+        m.display()
+    );
+    Ok(())
+}
+
 /// Env value, else a random secret persisted (0600) in DATA_DIR.
 fn secret(data_dir: &Path, var: &str, file: &str) -> anyhow::Result<Vec<u8>> {
     if let Some(v) = env(var) {
@@ -110,4 +129,17 @@ fn secret(data_dir: &Path, var: &str, file: &str) -> anyhow::Result<Vec<u8>> {
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600))?;
     }
     Ok(v.into_bytes())
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn data_dir_inside_music_dir_is_refused() {
+        let t = tempfile::tempdir().unwrap();
+        let music = t.path().join("music");
+        std::fs::create_dir_all(music.join("_data")).unwrap();
+        assert!(super::check_dirs(&music, &music.join("_data")).is_err());
+        assert!(super::check_dirs(&music, &music).is_err());
+        assert!(super::check_dirs(&music, &t.path().join("data")).is_ok());
+    }
 }

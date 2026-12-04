@@ -59,7 +59,9 @@ fn post_form(uri: &str, cookie: Option<&str>, form: &str) -> Request<Body> {
 }
 
 async fn session(st: &AppState, user_id: Id) -> String {
-    let c = crate::auth::create_session(st, user_id).await.unwrap();
+    let c = crate::auth::create_session(st, user_id, &Default::default())
+        .await
+        .unwrap();
     c.to_str().unwrap().split(';').next().unwrap().to_string()
 }
 
@@ -884,4 +886,123 @@ async fn tag_override_survives_rescan_and_scan_time_persists() {
     let (admin, _, _) = users(&st2).await;
     let (_, _, body) = call(&st2, get("/admin", Some(&admin))).await;
     assert!(body.contains(&super::fmt_time(Some(finished))), "{body}");
+}
+
+/// Upload names with bidi/format characters are refused; folder names from tags are cut by
+/// bytes on a char boundary; leftovers in upload-tmp are cleaned at startup.
+#[test]
+fn upload_name_hardening() {
+    use super::library::{check_upload_name, dir_segment};
+    assert!(check_upload_name("song\u{202E}f3pm.flac").is_err());
+    assert!(check_upload_name("a\u{200B}b.mp3").is_err());
+    assert!(check_upload_name("Café – Ünïcode.mp3").is_ok());
+    let long = dir_segment(Some("\u{1F3B5}".repeat(80)), "x");
+    assert!(long.len() <= 200 && long.chars().all(|c| c == '\u{1F3B5}'));
+    assert_eq!(long.chars().count(), 50);
+    assert_eq!(dir_segment(Some("A\u{202E}B".into()), "x"), "AB");
+
+    let t = tempfile::tempdir().unwrap();
+    let tmp = t.path().join("upload-tmp");
+    std::fs::create_dir_all(&tmp).unwrap();
+    std::fs::write(tmp.join("abc.flac"), b"partial").unwrap();
+    super::clean_upload_tmp(t.path());
+    assert_eq!(std::fs::read_dir(&tmp).unwrap().count(), 0);
+}
+
+/// Tag edits are written to a copy that replaces the file atomically (the original is never
+/// truncated in place); the audio survives and no temp file is left behind.
+#[test]
+fn tag_write_replaces_file_atomically() {
+    use std::os::unix::fs::MetadataExt;
+    let ok = std::process::Command::new("ffmpeg")
+        .arg("-version")
+        .output()
+        .is_ok_and(|o| o.status.success());
+    if !ok {
+        return;
+    }
+    let t = tempfile::tempdir().unwrap();
+    let f = t.path().join("song.flac");
+    let st = std::process::Command::new("ffmpeg")
+        .args(["-loglevel", "error", "-f", "lavfi", "-i", "sine=d=1"])
+        .arg(&f)
+        .status()
+        .unwrap();
+    assert!(st.success());
+    let before = std::fs::metadata(&f).unwrap().ino();
+    let tags = super::library::Tags {
+        title: "New title".into(),
+        artist: "A".into(),
+        album: "B".into(),
+        track_no: Some(1),
+        year: None,
+        genre: None,
+    };
+    super::library::write_file_tags(&f, &tags).unwrap();
+    assert_ne!(
+        std::fs::metadata(&f).unwrap().ino(),
+        before,
+        "replaced, not rewritten in place"
+    );
+    assert_eq!(
+        std::fs::read_dir(t.path()).unwrap().count(),
+        1,
+        "no temp file left"
+    );
+    let probe = std::process::Command::new("ffprobe")
+        .args([
+            "-v",
+            "error",
+            "-show_entries",
+            "format=duration:format_tags=title",
+            "-of",
+            "csv=p=0",
+        ])
+        .arg(&f)
+        .output()
+        .unwrap();
+    let out = String::from_utf8_lossy(&probe.stdout);
+    assert!(out.contains("New title") && out.contains("1.0"), "{out}");
+    // A file lofty can't read is left untouched.
+    let bad = t.path().join("bad.flac");
+    std::fs::write(&bad, b"not flac").unwrap();
+    assert!(super::library::write_file_tags(&bad, &tags).is_err());
+    assert_eq!(std::fs::read(&bad).unwrap(), b"not flac");
+}
+
+/// Failed analyses: transient errors are classified for automatic retries, and the admin's
+/// "Retry failed" button clears every failure so the job tries again.
+#[tokio::test(flavor = "multi_thread")]
+async fn analysis_retry_failed_button() {
+    let (_d, st) = setup().await;
+    let (admin, _, _) = users(&st).await;
+    for (id, title) in [(1, "a"), (2, "b")] {
+        add_track(&st, id, title).await;
+    }
+    for (id, err) in [
+        (1, "spawn: Resource temporarily unavailable"),
+        (2, "unsupported codec"),
+    ] {
+        sqlx::query("INSERT INTO analysis(track_id, vector, error, analyzed_at, transient) VALUES (?, NULL, ?, 0, ?)")
+            .bind(id)
+            .bind(err)
+            .bind(crate::recommend::is_transient(err))
+            .execute(&st.db)
+            .await
+            .unwrap();
+    }
+    assert!(crate::recommend::is_transient("analysis timed out"));
+    assert!(crate::recommend::is_transient(
+        "x; ffmpeg: spawn: No such file or directory (os error 2)"
+    ));
+    assert!(!crate::recommend::is_transient("file not found"));
+    let (_, _, body) = call(&st, get("/admin/analysis", Some(&admin))).await;
+    assert!(body.contains("/admin/analysis/retry"), "{body}");
+    let (s, _, _) = call(&st, post_form("/admin/analysis/retry", Some(&admin), "")).await;
+    assert!(s.is_redirection());
+    let left: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM analysis")
+        .fetch_one(&st.db)
+        .await
+        .unwrap();
+    assert_eq!(left, 0);
 }

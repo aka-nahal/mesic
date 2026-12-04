@@ -173,14 +173,26 @@ struct GuestJoined {
     state: GroupState,
 }
 
+/// Hash identifying the client a guest pass goes to (IP + user agent), so a kick also bans
+/// the passes that client asks for later.
+fn guest_origin(ip: &str, headers: &axum::http::HeaderMap) -> String {
+    let ua = headers
+        .get(axum::http::header::USER_AGENT)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("");
+    auth::sha256_hex(&format!("{ip}\0{ua}"))[..32].to_string()
+}
+
 /// `POST /api/v1/group/{code}/guest {name}` → a guest token scoped to this session
-/// (only when the admin setting `guest_join_enabled` is on).
+/// (only when the admin setting `guest_join_enabled` is on). The pass reserves nothing: the
+/// guest becomes a member (and takes a slot) when its WebSocket sends `GroupJoin`.
 #[utoipa::path(post, path = "/api/v1/group/{code}/guest", tag = "group", security(()), params(("code" = String, Path)),
     request_body = GuestBody, responses((status = 200, body = GuestJoined), (status = 403), (status = 404)))]
 async fn guest_join(
     State(st): State<AppState>,
     ClientIp(ip): ClientIp,
     Path(code): Path<String>,
+    headers: axum::http::HeaderMap,
     Json(b): Json<GuestBody>,
 ) -> Result<Json<GuestJoined>, GroupError> {
     if !setting_bool(&st.db, "guest_join_enabled", false).await {
@@ -199,17 +211,28 @@ async fn guest_join(
     st.hub.ensure_loaded().await;
     let code = normalize_code(&code);
     let h = st.hub.session(&code).ok_or_else(GroupError::not_found)?;
+    let origin = guest_origin(&ip, &headers);
+    let (state, extra) = st
+        .hub
+        .call(&code, |reply| super::group::Cmd::Snapshot { reply })
+        .await?;
+    if extra.banned_origins.contains(&origin) {
+        return Err(GroupError::new(
+            "banned",
+            "You were removed from this session",
+        ));
+    }
+    if state.locked {
+        return Err(GroupError::new("session_locked", "Session is locked"));
+    }
+    if state.members.len() >= super::max_members(&st.db).await {
+        return Err(GroupError::full());
+    }
     let member_id = format!("g{}", auth::random_token(6));
-    let who = MemberIdent {
-        member_id: member_id.clone(),
-        name: format!("{name} (guest)"),
-        user_id: None,
-        guest: true,
-    };
-    let state = st.hub.join(&code, who.clone()).await?;
+    let display = format!("{name} (guest)");
     let expires_at = h.ends_at_ms / 1000;
     Ok(Json(GuestJoined {
-        token: issue_guest_token(&st, &code, &member_id, &who.name, expires_at),
+        token: issue_guest_token(&st, &code, &member_id, &display, &origin, expires_at),
         expires_at,
         member_id,
         state,

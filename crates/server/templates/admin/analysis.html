@@ -18,6 +18,7 @@
   {% if paused %}<form method="post" action="/admin/analysis/resume"><button class="primary" type="submit">Resume</button></form>
   {% else %}<form method="post" action="/admin/analysis/pause"><button type="submit">Pause</button></form>{% endif %}
   <form method="post" action="/admin/analysis/wake"><button type="submit">Check for new tracks</button></form>
+  <form method="post" action="/admin/analysis/retry"><button type="submit">Retry failed</button></form>
   <form method="post" action="/admin/analysis/workers" class="inline">
     <label for="wk" class="grow0">Workers</label>
     <input id="wk" type="number" name="workers" min="1" max="{{ max_workers }}" value="{{ workers }}" required>

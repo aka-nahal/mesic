@@ -3,8 +3,14 @@ use mesic_server::{app, auth, config, db, scanner, state::AppState, transcode};
 use std::net::SocketAddr;
 
 fn main() -> anyhow::Result<()> {
-    if std::env::args().nth(1).as_deref() == Some("analyze-audio") {
-        mesic_server::recommend::analyze_cli(&std::env::args().skip(2).collect::<Vec<_>>())
+    match std::env::args().nth(1).as_deref() {
+        Some("analyze-audio") => {
+            mesic_server::recommend::analyze_cli(&std::env::args().skip(2).collect::<Vec<_>>())
+        }
+        Some("loudness") => {
+            mesic_server::scanner::loudness_cli(&std::env::args().skip(2).collect::<Vec<_>>())
+        }
+        _ => {}
     }
     use tracing_subscriber::prelude::*;
     tracing_subscriber::registry()
@@ -66,6 +72,7 @@ async fn run() -> anyhow::Result<()> {
     let config = config::Config::from_env()?;
     let db = db::open(&config.data_dir.join("mesic.db")).await?;
     let port = config.port;
+    mesic_server::admin::clean_upload_tmp(&config.data_dir);
     let state = AppState::new(db, config);
     auth::bootstrap_admin(&state).await?;
     scanner::restore_last_finished(&state).await;

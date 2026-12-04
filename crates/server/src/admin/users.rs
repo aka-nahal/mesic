@@ -181,6 +181,10 @@ pub(crate) async fn role(
             .await
             .or_fail()?;
     }
+    // Access tokens carry the role: end them (and open sockets re-check) either way.
+    auth::revoke_access_tokens(&st, id)
+        .await
+        .map_err(|e| super::fail(format!("{e:?}")))?;
     tracing::info!("role of '{name}' set to {role} by {}", a.0.username);
     Ok(flash(
         &st,
@@ -231,6 +235,7 @@ pub(crate) async fn delete(State(st): State<AppState>, a: Admin, Path(id): Path<
         .execute(&st.db)
         .await
         .or_fail()?;
+    st.auth_changed();
     tracing::info!("user '{name}' deleted by {}", a.0.username);
     Ok(flash(&st, "/admin/users", &format!("Deleted {name}.")))
 }
@@ -470,6 +475,7 @@ pub(crate) async fn revoke_device(
         .execute(&st.db)
         .await
         .or_fail()?;
+    st.auth_changed();
     tracing::info!("device '{name}' of user {uid} revoked by {}", a.0.username);
     Ok(flash(
         &st,

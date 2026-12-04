@@ -18,6 +18,10 @@ const PERSIST_DEBOUNCE_MS: i64 = 300;
 /// `GroupTrackEnded` is accepted this close to the end of a track with known duration.
 const TRACK_END_SLACK_MS: i64 = 5_000;
 const MAX_QUEUE: usize = 500;
+/// Pending votes kept at once (each action kind has at most one entry per target).
+const MAX_PENDING_VOTES: usize = 32;
+/// Seeks stop this far before the end, so seeking can't skip a track without skip rights.
+const SEEK_END_GUARD_MS: i64 = 1_000;
 const AUTOPLAY_ID: &str = "autoplay";
 const CODE_ALPHABET: &[u8] = b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
@@ -76,6 +80,10 @@ pub(crate) struct Extra {
     pub contributors: Vec<GroupContributor>,
     /// Kicked member ids (can't rejoin).
     pub banned: Vec<String>,
+    /// Guest pass origins (client hashes) of kicked guests: new passes from them are refused.
+    pub banned_origins: Vec<String>,
+    /// member id -> guest pass origin.
+    pub origins: HashMap<String, String>,
     /// Everyone who was ever a member (recap / save-as-playlist access).
     pub ever_members: Vec<String>,
 }
@@ -99,6 +107,15 @@ impl VoteAction {
             VoteAction::Play => "play".into(),
             VoteAction::Pause => "pause".into(),
             VoteAction::Seek { position_ms } => format!("seek:{position_ms}"),
+        }
+    }
+
+    /// Votes with the same slot compete: a new target replaces the pending one.
+    fn slot(&self) -> String {
+        match self {
+            VoteAction::Move { item_id, .. } => format!("move:{item_id}"),
+            VoteAction::Seek { .. } => "seek".into(),
+            other => other.key(),
         }
     }
 }
@@ -589,7 +606,12 @@ impl Session {
     }
 
     fn join(&mut self, who: MemberIdent, max: usize) -> Result<GroupState, GroupError> {
-        if self.x.banned.contains(&who.member_id) {
+        if self.x.banned.contains(&who.member_id)
+            || who
+                .origin
+                .as_ref()
+                .is_some_and(|o| self.x.banned_origins.contains(o))
+        {
             return Err(GroupError::new(
                 "banned",
                 "You were removed from this session",
@@ -617,6 +639,9 @@ impl Session {
             connected: false,
         });
         self.away_since.insert(who.member_id.clone(), self.now());
+        if let Some(o) = who.origin {
+            self.x.origins.insert(who.member_id.clone(), o);
+        }
         if !self.x.ever_members.contains(&who.member_id) {
             self.x.ever_members.push(who.member_id);
         }
@@ -636,6 +661,23 @@ impl Session {
         self.x.skip_voters.retain(|v| v != id);
         for (_, voters) in &mut self.votes {
             voters.retain(|v| v != id);
+        }
+        // A departed member's upvotes stop counting.
+        let mut upvotes_changed = false;
+        for voters in self.x.upvoters.values_mut() {
+            let before = voters.len();
+            voters.retain(|v| v != id);
+            upvotes_changed |= voters.len() != before;
+        }
+        if upvotes_changed {
+            for i in &mut self.st.queue {
+                i.votes = self
+                    .x
+                    .upvoters
+                    .get(&i.item_id)
+                    .map_or(0, |v| v.len() as u32);
+            }
+            self.st.queue.sort_by_key(|i| std::cmp::Reverse(i.votes));
         }
         self.send(
             Some(id),
@@ -726,9 +768,11 @@ impl Session {
         }
     }
 
-    /// Votes needed for a majority (strictly more than half of the members).
+    /// Votes needed for a majority (strictly more than half of the connected members:
+    /// members in their reconnect grace period can't vote, so they don't count).
     fn needed(&self) -> u32 {
-        (self.st.members.len() / 2 + 1) as u32
+        let connected = self.st.members.iter().filter(|m| m.connected).count();
+        (connected / 2 + 1) as u32
     }
 
     async fn action(&mut self, member_id: &str, msg: ClientMsg) -> Result<(), GroupError> {
@@ -854,11 +898,18 @@ impl Session {
                     .await
             }
             ClientMsg::GroupTrackEnded { item_id } => {
+                // Track ends come from the server's own timer. A client report is only taken
+                // from the session's audio authority: the host in a Jam (its device plays out
+                // loud), or the host for a track of unknown length (no timer to run).
                 let now = self.now();
                 let ends = match &self.st.now_playing {
-                    Some(i) if i.item_id == item_id => {
-                        i.duration_ms == 0
-                            || self.st.position_at(now) >= i.duration_ms - TRACK_END_SLACK_MS
+                    Some(i) if i.item_id == item_id && m.is_host => {
+                        if i.duration_ms == 0 {
+                            true
+                        } else {
+                            self.st.mode == GroupMode::Jam
+                                && self.st.position_at(now) >= i.duration_ms - TRACK_END_SLACK_MS
+                        }
                     }
                     _ => false,
                 };
@@ -915,6 +966,11 @@ impl Session {
                     return Err(GroupError::new("not_found", "No such member"));
                 }
                 self.x.banned.push(target.clone());
+                if let Some(o) = self.x.origins.get(&target).cloned() {
+                    if !self.x.banned_origins.contains(&o) {
+                        self.x.banned_origins.push(o);
+                    }
+                }
                 self.remove_member(&target, "kicked").await;
                 Ok(())
             }
@@ -972,7 +1028,8 @@ impl Session {
         }
     }
 
-    async fn check_can_add(&self, m: &GroupMember, track_id: Id) -> Result<(), GroupError> {
+    /// Queue size and per-member limits for an add by `m` (checked again when a vote executes).
+    fn check_queue_limits(&self, m: &GroupMember) -> Result<(), GroupError> {
         if self.st.queue.len() >= MAX_QUEUE {
             return Err(GroupError::new("queue_full", "The queue is full"));
         }
@@ -986,6 +1043,11 @@ impl Session {
                 ));
             }
         }
+        Ok(())
+    }
+
+    async fn check_can_add(&self, m: &GroupMember, track_id: Id) -> Result<(), GroupError> {
+        self.check_queue_limits(m)?;
         if track_duration(&self.db, track_id).await?.is_none() {
             return Err(GroupError::new("not_found", "Track not found"));
         }
@@ -994,9 +1056,22 @@ impl Session {
 
     async fn vote(&mut self, member_id: &str, a: VoteAction) -> Result<(), GroupError> {
         let key = a.key();
-        let idx = match self.votes.iter().position(|(v, _)| v.key() == key) {
-            Some(i) => i,
+        let slot = a.slot();
+        let idx = match self.votes.iter().position(|(v, _)| v.slot() == slot) {
+            Some(i) => {
+                if self.votes[i].0.key() != key {
+                    // Another target for the same slot (e.g. a new seek position) replaces it.
+                    self.votes[i] = (a, Vec::new());
+                }
+                i
+            }
             None => {
+                if self.votes.len() >= MAX_PENDING_VOTES {
+                    return Err(GroupError::new(
+                        "too_many_votes",
+                        "Too many votes are pending; wait for some to pass",
+                    ));
+                }
                 self.votes.push((a, Vec::new()));
                 self.votes.len() - 1
             }
@@ -1040,7 +1115,13 @@ impl Session {
         let now = self.now();
         match a {
             VoteAction::Add { track_id, by } => {
-                let _ = self.add(&by, track_id).await;
+                // Limits may have been reached while the vote was pending.
+                let allowed = self
+                    .member(&by)
+                    .is_some_and(|m| self.check_queue_limits(m).is_ok());
+                if allowed {
+                    let _ = self.add(&by, track_id).await;
+                }
                 return;
             }
             VoteAction::Remove { item_id } => {
@@ -1075,8 +1156,9 @@ impl Session {
                 let Some(item) = &self.st.now_playing else {
                     return;
                 };
+                // Never at (or past) the end: that would skip the track.
                 let pos = if item.duration_ms > 0 {
-                    position_ms.min(item.duration_ms)
+                    position_ms.min((item.duration_ms - SEEK_END_GUARD_MS).max(0))
                 } else {
                     position_ms
                 };

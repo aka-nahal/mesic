@@ -7,7 +7,9 @@
 //!   hash, so token auth uses a separate per-user *Subsonic app password*, set through
 //!   `POST /api/v1/me/subsonic-password` and stored AES-256-GCM encrypted (key derived from the
 //!   JWT secret; rotating JWT_SECRET invalidates stored app passwords).
-//! - `apiKey` (OpenSubsonic apiKeyAuthentication): the app password itself, looked up by sha256.
+//! - `apiKey` (OpenSubsonic apiKeyAuthentication): the app password itself, looked up by sha256
+//!   (rate limited per client IP like the other mechanisms). App passwords are not unique across
+//!   users; a key shared by several accounts identifies none of them and is refused.
 use super::{Params, SubErr, SubResult};
 use crate::auth::{random_token, rate_ok, sha256_hex, AuthUser};
 use crate::error::{AppError, AppResult};
@@ -190,14 +192,21 @@ pub async fn authenticate(st: &AppState, p: &Params, ip: &str) -> SubResult<SubU
                 "Multiple conflicting authentication mechanisms provided",
             ));
         }
-        let row: Option<Row> = sqlx::query_as(&format!("{USER_SQL}subsonic_key_hash = ?"))
+        let fail_key = format!("subsonic-apikey:{ip}");
+        if blocked(st, &fail_key, FAIL_LIMIT_PER_MIN) {
+            return Err(AppError::TooManyRequests.into());
+        }
+        let rows: Vec<Row> = sqlx::query_as(&format!("{USER_SQL}subsonic_key_hash = ? LIMIT 2"))
             .bind(sha256_hex(k))
-            .fetch_optional(&st.db)
+            .fetch_all(&st.db)
             .await?;
-        return row
-            .as_ref()
-            .map(sub_user)
-            .ok_or_else(|| SubErr::new(44, "Invalid API key"));
+        return match rows.as_slice() {
+            [r] => Ok(sub_user(r)),
+            _ => {
+                rate_ok(st, &fail_key, FAIL_LIMIT_PER_MIN);
+                Err(SubErr::new(44, "Invalid API key"))
+            }
+        };
     }
     let username = p.req("u")?;
     let row: Option<Row> = sqlx::query_as(&format!("{USER_SQL}username = ?"))

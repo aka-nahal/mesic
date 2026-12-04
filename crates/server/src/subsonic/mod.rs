@@ -188,7 +188,9 @@ pub fn want(raw: &str, kind: Kind) -> SubResult<Id> {
     match parse_id(raw) {
         Some((k, id)) if k == kind => Ok(id),
         // Playlist ids are sometimes sent bare by clients.
-        Some((Kind::Track, id)) if kind == Kind::Playlist && !raw.starts_with("tr-") => Ok(id),
+        Some((Kind::Track, id)) if kind == Kind::Playlist && !raw.trim().starts_with("tr-") => {
+            Ok(id)
+        }
         _ => Err(SubErr::not_found()),
     }
 }

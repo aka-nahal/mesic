@@ -153,10 +153,13 @@ pub async fn create_share(
     ))
 }
 
+/// The caller's links plus every link to a playlist the caller owns (made by collaborators),
+/// so the owner can see and revoke them.
 #[utoipa::path(get, path = "/api/v1/shares", tag = "shares", responses((status = 200, body = Vec<ShareLink>)))]
 pub async fn my_shares(State(st): State<AppState>, u: AuthUser) -> AppResult<Json<Vec<ShareLink>>> {
     let rows = sqlx::query(&format!(
-        "{SHARE_SELECT} WHERE s.user_id = ? ORDER BY s.created_at DESC"
+        "{SHARE_SELECT} WHERE s.user_id = ?1 OR (s.kind = 'playlist' AND s.target_id IN \
+         (SELECT id FROM playlists WHERE owner_id = ?1)) ORDER BY s.created_at DESC"
     ))
     .bind(u.id)
     .fetch_all(&st.db)
@@ -164,19 +167,22 @@ pub async fn my_shares(State(st): State<AppState>, u: AuthUser) -> AppResult<Jso
     Ok(Json(links(&st, rows).await?))
 }
 
-/// Owner (or an admin) revokes a link.
+/// The link's creator, the owner of the shared playlist, or an admin revokes a link.
 #[utoipa::path(delete, path = "/api/v1/shares/{token}", tag = "shares", params(("token" = String, Path)), responses((status = 204), (status = 404)))]
 pub async fn delete_share(
     State(st): State<AppState>,
     u: AuthUser,
     Path(token): Path<String>,
 ) -> AppResult<StatusCode> {
-    let owner: Option<Id> = sqlx::query_scalar("SELECT user_id FROM share_links WHERE token = ?")
-        .bind(&token)
-        .fetch_optional(&st.db)
-        .await?;
+    let owner: Option<(Id, Option<Id>)> = sqlx::query_as(
+        "SELECT s.user_id, (SELECT p.owner_id FROM playlists p WHERE s.kind = 'playlist' AND p.id = s.target_id) \
+         FROM share_links s WHERE s.token = ?",
+    )
+    .bind(&token)
+    .fetch_optional(&st.db)
+    .await?;
     match owner {
-        Some(o) if o == u.id || u.role == Role::Admin => {
+        Some((o, p)) if o == u.id || p == Some(u.id) || u.role == Role::Admin => {
             revoke_share(&st, &token).await?;
             Ok(StatusCode::NO_CONTENT)
         }
@@ -205,6 +211,21 @@ async fn lookup(st: &AppState, token: &str) -> AppResult<Lookup> {
     };
     if s.expires_at.is_some_and(|e| e <= now()) {
         return Ok(Lookup::Gone);
+    }
+    // A playlist link only works while its creator may still read the playlist (owner,
+    // collaborator, or public): removing a collaborator also ends their links.
+    if s.kind == ShareKind::Playlist {
+        let can_read: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM playlists p WHERE p.id = ?1 AND (p.owner_id = ?2 OR p.public = 1 \
+             OR EXISTS(SELECT 1 FROM playlist_collaborators c WHERE c.playlist_id = p.id AND c.user_id = ?2)))",
+        )
+        .bind(s.target_id)
+        .bind(s.user_id)
+        .fetch_one(&st.db)
+        .await?;
+        if !can_read {
+            return Ok(Lookup::Missing);
+        }
     }
     Ok(Lookup::Ok(s))
 }
@@ -457,6 +478,17 @@ pub async fn share_stream(
                     .fetch_optional(&st.db)
                     .await?;
             match p {
+                // Random order: the page and this request see different samples, so check
+                // the rules' conditions instead of the current sample.
+                Some((owner, Some(rules)))
+                    if serde_json::from_str::<serde_json::Value>(&rules)
+                        .ok()
+                        .and_then(|v| crate::social::smart::parse(&v).ok())
+                        .is_some_and(|r| r.sort == Some(crate::social::smart::SortKey::Random)) =>
+                {
+                    let v: serde_json::Value = serde_json::from_str(&rules)?;
+                    crate::social::smart::matches(&st, owner, &v, track_id).await?
+                }
                 Some((owner, rules)) => playlist_tracks(&st, s.target_id, owner, rules)
                     .await?
                     .iter()

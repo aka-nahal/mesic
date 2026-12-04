@@ -7,9 +7,10 @@ One container: the `mesic-server` binary plus a small audio-only ffmpeg (built f
 | Tag | When | Platforms |
 |---|---|---|
 | `latest`, `sha-<short>` | every push to `main` | linux/amd64 |
-| `X.Y.Z`, `X.Y`, `latest` | tag `vX.Y.Z` | linux/amd64, linux/arm64 |
+| `X.Y.Z`, `X.Y`, `sha-<short>` | tag `vX.Y.Z` | linux/amd64, linux/arm64 |
 
-On arm64 hosts, use a version tag (a later push to `main` sets `latest` back to amd64 only).
+`latest` follows `main` only (release tags do not move it), so it is always amd64. On arm64
+hosts, use a version tag.
 
 ## Coolify
 
@@ -38,7 +39,7 @@ Coolify uses it automatically. Set the domain to port 8080.
 
 | Variable | Default | Notes |
 |---|---|---|
-| `PUBLIC_URL` | (none) | External URL, e.g. `https://music.example.com`. Used in signed stream URLs. |
+| `PUBLIC_URL` | (none) | External URL, e.g. `https://music.example.com`. Set it: it is used in share links and signed stream URLs, and an `https://` value marks the admin cookie `Secure`. |
 | `JWT_SECRET` | (none, **required**) | Random 32+ bytes (`openssl rand -hex 32`). |
 | `STREAM_SIGNING_KEY` | (none, **required**) | Random 32+ bytes. Rotating it invalidates outstanding stream URLs. |
 | `ADMIN_USER` | `admin` | Read on first run only, when no users exist. |
@@ -50,6 +51,13 @@ Coolify uses it automatically. Set the domain to port 8080.
 | `TRANSCODE_WORKERS` | `1` | Background pre-build workers. |
 | `PREBUILD_TIERS` | `normal` | Comma list of `low`, `normal`, `high`. |
 | `RUST_LOG` | `info` | |
+
+## Reverse proxy
+
+Run Mesic behind a TLS-terminating proxy (Coolify/Traefik, Caddy, nginx). The admin session
+cookie is marked `Secure` when `PUBLIC_URL` starts with `https://` or the request carries
+`X-Forwarded-Proto: https`. The server trusts that header as sent, so only expose port 8080
+through the proxy, and have the proxy overwrite (not pass through) `X-Forwarded-Proto`.
 
 ## Backups
 

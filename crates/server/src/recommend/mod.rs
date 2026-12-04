@@ -16,7 +16,8 @@ pub mod engine;
 mod tests;
 
 pub use analysis::{
-    analyze_cli, analyze_file, pause, resume, set_workers, status, wake, MAX_WORKERS,
+    analyze_cli, analyze_file, is_transient, pause, resume, retry_failed, set_workers, status,
+    wake, MAX_WORKERS,
 };
 
 use crate::api::{track_row, TRACK_SELECT};
@@ -438,9 +439,14 @@ pub async fn group_radio_ids(
     }
     let seed_ids: Vec<Id> = seeds.iter().map(|s| ix.ids[s.0]).collect();
     // Combined taste: everyone's plays and likes; co-listens of the seeds (user-independent).
+    // A track any one member early-skips more than they finish is banned for the whole group
+    // (summing first would let another member's plays outvote that member's skips).
     let mut sig = signals(st, members[0], &seed_ids).await?;
+    let mut excl: HashSet<Id> = exclude.iter().copied().collect();
+    excl.extend(sig.plays.iter().filter(|p| p.1.banned()).map(|p| *p.0));
     for &m in &members[1..] {
         let other = signals(st, m, &[]).await?;
+        excl.extend(other.plays.iter().filter(|p| p.1.banned()).map(|p| *p.0));
         for (id, p) in other.plays {
             let e = sig.plays.entry(id).or_default();
             e.full += p.full;
@@ -449,7 +455,6 @@ pub async fn group_radio_ids(
         }
         sig.likes.extend(other.likes);
     }
-    let excl: HashSet<Id> = exclude.iter().copied().collect();
     // Pick from a slightly larger pool so consecutive single picks vary.
     let pool = limit.max(8);
     blocking(move || {

@@ -23,6 +23,10 @@ const IDLE_TIMEOUT: Duration = Duration::from_secs(45);
 const MAX_MESSAGE_BYTES: usize = 64 * 1024;
 /// Rate-limited messages tolerated before the connection is closed.
 const MAX_VIOLATIONS: u32 = 50;
+/// The violation count starts over after this long without one.
+const VIOLATION_RESET: Duration = Duration::from_secs(60);
+/// The caller's login is re-checked at least this often (and at once after any revocation).
+const AUTH_RECHECK: Duration = Duration::from_secs(60);
 
 /// Guest token claims: signed with a key derived from the JWT secret, scoped to one session.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -31,6 +35,9 @@ pub(crate) struct GuestClaims {
     pub code: String,
     pub mid: String,
     pub name: String,
+    /// Hash of the client (IP + user agent) the pass was issued to: kicks ban it for the session.
+    #[serde(default)]
+    pub org: String,
     pub iat: i64,
     pub exp: i64,
 }
@@ -46,6 +53,7 @@ pub(crate) fn issue_guest_token(
     code: &str,
     mid: &str,
     name: &str,
+    origin: &str,
     exp: i64,
 ) -> String {
     let claims = GuestClaims {
@@ -53,6 +61,7 @@ pub(crate) fn issue_guest_token(
         code: code.into(),
         mid: mid.into(),
         name: name.into(),
+        org: origin.into(),
         iat: crate::db::now(),
         exp,
     };
@@ -89,6 +98,7 @@ impl Caller {
                 name: g.name.clone(),
                 user_id: None,
                 guest: true,
+                origin: Some(g.org.clone()).filter(|o| !o.is_empty()),
             },
         }
     }
@@ -155,6 +165,10 @@ struct Conn {
     group: Option<GroupSub>,
     bucket: Bucket,
     violations: u32,
+    last_violation: Instant,
+    /// `state.auth_epoch` at the last login check, and when that check ran.
+    auth_epoch: u64,
+    auth_checked: Instant,
 }
 
 async fn recv_group(g: &mut Option<GroupSub>) -> Result<Event, broadcast::error::RecvError> {
@@ -176,6 +190,7 @@ async fn run(state: AppState, caller: Caller, socket: WebSocket) {
         }
     });
     let conn_id = state.hub.0.next_conn.fetch_add(1, Ordering::Relaxed);
+    let auth_epoch = state.auth_epoch.load(Ordering::Relaxed);
     let mut c = Conn {
         state,
         caller,
@@ -185,6 +200,9 @@ async fn run(state: AppState, caller: Caller, socket: WebSocket) {
         group: None,
         bucket: Bucket::new(30.0, 15.0),
         violations: 0,
+        last_violation: Instant::now(),
+        auth_epoch,
+        auth_checked: Instant::now(),
     };
     let mut ping = tokio::time::interval(PING_EVERY);
     ping.tick().await;
@@ -207,7 +225,7 @@ async fn run(state: AppState, caller: Caller, socket: WebSocket) {
             },
             ev = recv_group(&mut c.group) => c.on_event(ev).await,
             _ = ping.tick() => {
-                if last_rx.elapsed() > IDLE_TIMEOUT {
+                if last_rx.elapsed() > IDLE_TIMEOUT || !c.auth_ok().await {
                     break;
                 }
                 let _ = c.out.send(Message::Ping(Vec::new().into())).await;
@@ -232,9 +250,37 @@ impl Conn {
         self.send(&e.to_msg()).await;
     }
 
+    /// Re-checks the caller's login when a revocation happened since the last check or the
+    /// last check is older than [`AUTH_RECHECK`]. On failure sends `unauthorized` and a Close.
+    async fn auth_ok(&mut self) -> bool {
+        let epoch = self.state.auth_epoch.load(Ordering::Relaxed);
+        if epoch == self.auth_epoch && self.auth_checked.elapsed() < AUTH_RECHECK {
+            return true;
+        }
+        let ok = match &self.caller {
+            Caller::User(u) => auth::still_valid(&self.state, u).await,
+            Caller::Guest(g) => g.exp >= crate::db::now(),
+        };
+        self.auth_epoch = epoch;
+        self.auth_checked = Instant::now();
+        if !ok {
+            self.send_err(GroupError::new("unauthorized", "Unauthorized"))
+                .await;
+            let _ = self.out.send(Message::Close(None)).await;
+        }
+        ok
+    }
+
     /// Handles one text frame; false closes the connection.
     async fn on_text(&mut self, t: &str) -> bool {
+        if !self.auth_ok().await {
+            return false;
+        }
         if !self.bucket.take() {
+            if self.last_violation.elapsed() >= VIOLATION_RESET {
+                self.violations = 0;
+            }
+            self.last_violation = Instant::now();
             self.violations += 1;
             if self.violations > MAX_VIOLATIONS {
                 return false;
@@ -425,9 +471,12 @@ impl Conn {
         }
         if let Some(g) = self.group.take() {
             if let Some(h) = self.hub().session(&g.code) {
-                let _ = h.tx.try_send(Cmd::Detach {
-                    member_id: g.member_id,
-                });
+                // Awaited: a dropped Detach would leave the member "connected" forever.
+                let _ =
+                    h.tx.send(Cmd::Detach {
+                        member_id: g.member_id,
+                    })
+                    .await;
             }
         }
         let who = self.caller.ident();

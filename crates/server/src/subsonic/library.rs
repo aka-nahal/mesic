@@ -532,7 +532,9 @@ fn like_escape(s: &str) -> String {
 /// An empty query (or `""`) lists everything, which clients use to sync the library.
 pub async fn search3(c: &Ctx, p: &Params) -> SubResult<Value> {
     let raw = p.get("query").unwrap_or("");
-    let text: String = raw
+    // Control characters (NUL ends an FTS5 string early) are dropped.
+    let cleaned: String = raw.chars().filter(|c| !c.is_control()).collect();
+    let text: String = cleaned
         .trim()
         .trim_matches('"')
         .trim_end_matches('*')

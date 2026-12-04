@@ -18,7 +18,9 @@ services:
       MUSIC_DIR: /music
       DATA_DIR: /data
       PORT: "8080"
-      PUBLIC_URL: ${PUBLIC_URL:-http://localhost:8080}
+      # Set to the external URL (e.g. https://music.example.com). Left empty, share and stream
+      # links are relative; a wrong value (such as localhost) breaks them for every client.
+      PUBLIC_URL: ${PUBLIC_URL:-}
       JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET}
       STREAM_SIGNING_KEY: ${STREAM_SIGNING_KEY:?set STREAM_SIGNING_KEY}
       ADMIN_USER: ${ADMIN_USER:-admin}

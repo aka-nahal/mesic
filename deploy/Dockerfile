@@ -51,7 +51,7 @@ RUN set -eu; \
       --enable-small --enable-swresample \
       --enable-protocol=file,pipe \
       --enable-demuxer=mp3,flac,mov,ogg,wav,aac,aiff,matroska,w64,caf \
-      --enable-decoder=mp3,mp3float,flac,aac,aac_fixed,alac,vorbis,opus,pcm_s16le,pcm_s24le,pcm_s32le,pcm_f32le,pcm_s16be,pcm_s24be,pcm_u8 \
+      --enable-decoder=mp3,mp3float,flac,aac,aac_fixed,alac,vorbis,opus,pcm_s16le,pcm_s24le,pcm_s32le,pcm_f32le,pcm_s16be,pcm_s24be,pcm_u8,pcm_f64le,pcm_s64le,pcm_alaw,pcm_mulaw \
       --enable-parser=mpegaudio,flac,aac,vorbis,opus \
       --enable-encoder=aac,pcm_f32le --enable-muxer=mp4,ipod,f32le \
       --enable-filter=abuffer,abuffersink,aresample,aformat,anull; \

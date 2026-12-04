@@ -112,6 +112,18 @@ pub async fn set_password(state: &AppState, user_id: Id, password: &str) -> AppR
         .bind(user_id)
         .execute(&state.db)
         .await?;
+    revoke_access_tokens(state, user_id).await?;
+    Ok(())
+}
+
+/// Invalidates every access JWT of the user issued so far (bumps the token generation) and
+/// tells open WebSocket connections to re-check their login.
+pub async fn revoke_access_tokens(state: &AppState, user_id: Id) -> AppResult<()> {
+    sqlx::query("UPDATE users SET token_gen = token_gen + 1 WHERE id = ?")
+        .bind(user_id)
+        .execute(&state.db)
+        .await?;
+    state.auth_changed();
     Ok(())
 }
 
@@ -215,15 +227,19 @@ pub struct Claims {
     pub role: String,
     /// Device id (apps); None for other clients.
     pub did: Option<String>,
+    /// The user's token generation at issue time (`users.token_gen`).
+    #[serde(default)]
+    pub gen: i64,
     pub iat: i64,
     pub exp: i64,
 }
 
-/// Signs a 15-minute access JWT.
+/// Signs a 15-minute access JWT for token generation `gen` (`users.token_gen`).
 pub fn issue_access_token(
     state: &AppState,
     user: &User,
     device_id: Option<&str>,
+    gen: i64,
 ) -> anyhow::Result<String> {
     let t = now();
     let role = if user.role == Role::Admin {
@@ -235,6 +251,7 @@ pub fn issue_access_token(
         sub: user.id,
         role: role.into(),
         did: device_id.map(String::from),
+        gen,
         iat: t,
         exp: t + ACCESS_TTL,
     };
@@ -258,17 +275,24 @@ pub fn decode_access_token(state: &AppState, token: &str) -> AppResult<Claims> {
     .map_err(|_| AppError::Unauthorized)
 }
 
+/// Issues an access + refresh pair; the refresh token joins `family` (a new one when `None`).
 async fn issue_pair(
     state: &AppState,
     user: User,
     device_id: Option<String>,
+    family: Option<String>,
 ) -> AppResult<TokenPair> {
     let refresh = random_token(32);
-    sqlx::query("INSERT INTO refresh_tokens(token_hash, user_id, device_id, expires_at, created_at) VALUES (?, ?, ?, ?, ?)")
-        .bind(sha256_hex(&refresh)).bind(user.id).bind(&device_id).bind(now() + REFRESH_TTL).bind(now())
+    let family = family.unwrap_or_else(|| random_token(16));
+    let gen: i64 = sqlx::query_scalar("SELECT token_gen FROM users WHERE id = ?")
+        .bind(user.id)
+        .fetch_one(&state.db)
+        .await?;
+    sqlx::query("INSERT INTO refresh_tokens(token_hash, user_id, device_id, expires_at, created_at, family) VALUES (?, ?, ?, ?, ?, ?)")
+        .bind(sha256_hex(&refresh)).bind(user.id).bind(&device_id).bind(now() + REFRESH_TTL).bind(now()).bind(&family)
         .execute(&state.db).await?;
     Ok(TokenPair {
-        access_token: issue_access_token(state, &user, device_id.as_deref())?,
+        access_token: issue_access_token(state, &user, device_id.as_deref(), gen)?,
         refresh_token: refresh,
         expires_in: ACCESS_TTL,
         device_id,
@@ -314,17 +338,47 @@ pub async fn login(state: &AppState, ip: &str, req: &LoginRequest) -> AppResult<
         .bind(now())
         .execute(&state.db)
         .await?;
-    issue_pair(state, user, Some(device_id)).await
+    sqlx::query("DELETE FROM refresh_used WHERE expires_at < ?")
+        .bind(now())
+        .execute(&state.db)
+        .await?;
+    issue_pair(state, user, Some(device_id), None).await
 }
 
-/// Exchanges a refresh token for a new pair (the old one is consumed).
+/// Exchanges a refresh token for a new pair (the old one is consumed). Presenting an already
+/// consumed token again revokes its whole family: one of the two holders is not the owner.
 pub async fn refresh(state: &AppState, token: &str) -> AppResult<TokenPair> {
-    let row: Option<(Id, String, String, Option<String>)> = sqlx::query_as(
+    let hash = sha256_hex(token);
+    let row: Option<(Id, String, String, Option<String>, String, i64)> = sqlx::query_as(
         "DELETE FROM refresh_tokens WHERE token_hash = ? AND expires_at > ? RETURNING user_id, \
-         (SELECT username FROM users WHERE id = user_id), (SELECT role FROM users WHERE id = user_id), device_id",
+         (SELECT username FROM users WHERE id = user_id), (SELECT role FROM users WHERE id = user_id), device_id, \
+         COALESCE(family, token_hash), expires_at",
     )
-    .bind(sha256_hex(token)).bind(now()).fetch_optional(&state.db).await?;
-    let (uid, username, role, device_id) = row.ok_or(AppError::Unauthorized)?;
+    .bind(&hash).bind(now()).fetch_optional(&state.db).await?;
+    let Some((uid, username, role, device_id, family, expires_at)) = row else {
+        let reused: Option<(String, Id)> =
+            sqlx::query_as("SELECT family, user_id FROM refresh_used WHERE token_hash = ?")
+                .bind(&hash)
+                .fetch_optional(&state.db)
+                .await?;
+        if let Some((family, uid)) = reused {
+            tracing::warn!("reused refresh token of user {uid}: revoking its token family");
+            sqlx::query("DELETE FROM refresh_tokens WHERE COALESCE(family, token_hash) = ?")
+                .bind(&family)
+                .execute(&state.db)
+                .await?;
+        }
+        return Err(AppError::Unauthorized);
+    };
+    sqlx::query(
+        "INSERT OR IGNORE INTO refresh_used(token_hash, family, user_id, expires_at) VALUES (?, ?, ?, ?)",
+    )
+    .bind(&hash)
+    .bind(&family)
+    .bind(uid)
+    .bind(expires_at)
+    .execute(&state.db)
+    .await?;
     let ok: bool = sqlx::query_scalar(
         "SELECT EXISTS(SELECT 1 FROM users WHERE id = ? AND disabled = 0) AND \
          (? IS NULL OR EXISTS(SELECT 1 FROM devices WHERE id = ? AND revoked = 0))",
@@ -352,18 +406,20 @@ pub async fn refresh(state: &AppState, token: &str) -> AppResult<TokenPair> {
             role: parse_role(&role),
         },
         device_id,
+        Some(family),
     )
     .await
 }
 
-/// Revokes one refresh token of the user.
+/// Revokes one refresh token of the user and every access token issued so far (other
+/// devices get a 401 and silently refresh).
 pub async fn logout(state: &AppState, user_id: Id, token: &str) -> AppResult<()> {
     sqlx::query("DELETE FROM refresh_tokens WHERE token_hash = ? AND user_id = ?")
         .bind(sha256_hex(token))
         .bind(user_id)
         .execute(&state.db)
         .await?;
-    Ok(())
+    revoke_access_tokens(state, user_id).await
 }
 
 /// Authenticated app user (from `Authorization: Bearer <jwt>`). 401 otherwise.
@@ -373,6 +429,8 @@ pub struct AuthUser {
     pub username: String,
     pub role: Role,
     pub device_id: Option<String>,
+    /// Token generation the access token was issued for.
+    pub token_gen: i64,
 }
 
 impl AuthUser {
@@ -385,20 +443,44 @@ impl AuthUser {
     }
 }
 
-/// Resolves claims to a live user (exists, not disabled, device not revoked).
+const LIVE_USER_SQL: &str =
+    "SELECT username, role FROM users WHERE id = ? AND disabled = 0 AND token_gen = ? AND \
+     (? IS NULL OR EXISTS(SELECT 1 FROM devices WHERE id = ? AND user_id = users.id AND revoked = 0))";
+
+/// Resolves claims to a live user (exists, not disabled, token generation current, device not revoked).
 pub async fn user_from_claims(state: &AppState, c: Claims) -> AppResult<AuthUser> {
-    let row: Option<(String, String)> = sqlx::query_as(
-        "SELECT username, role FROM users WHERE id = ? AND disabled = 0 AND \
-         (? IS NULL OR EXISTS(SELECT 1 FROM devices WHERE id = ? AND user_id = users.id AND revoked = 0))",
-    )
-    .bind(c.sub).bind(&c.did).bind(&c.did).fetch_optional(&state.db).await?;
+    let row: Option<(String, String)> = sqlx::query_as(LIVE_USER_SQL)
+        .bind(c.sub)
+        .bind(c.gen)
+        .bind(&c.did)
+        .bind(&c.did)
+        .fetch_optional(&state.db)
+        .await?;
     let (username, role) = row.ok_or(AppError::Unauthorized)?;
     Ok(AuthUser {
         id: c.sub,
         username,
         role: parse_role(&role),
         device_id: c.did,
+        token_gen: c.gen,
     })
+}
+
+/// Whether the login behind `u` is still valid with the same role (for long-lived connections).
+pub async fn still_valid(state: &AppState, u: &AuthUser) -> bool {
+    let row: Result<Option<(String, String)>, _> = sqlx::query_as(LIVE_USER_SQL)
+        .bind(u.id)
+        .bind(u.token_gen)
+        .bind(&u.device_id)
+        .bind(&u.device_id)
+        .fetch_optional(&state.db)
+        .await;
+    match row {
+        Ok(Some((_, role))) => parse_role(&role) == u.role,
+        Ok(None) => false,
+        // A database hiccup is not a revocation.
+        Err(_) => true,
+    }
 }
 
 impl FromRequestParts<AppState> for AuthUser {
@@ -432,8 +514,20 @@ impl FromRequestParts<AppState> for AdminUser {
 
 // ---------- Admin panel cookie sessions ----------
 
-fn cookie(state: &AppState, value: &str, max_age: i64) -> HeaderValue {
-    let secure = if state.config.public_url.starts_with("https://") {
+/// Whether the admin cookie gets `Secure`: PUBLIC_URL is https, or the request reached the
+/// reverse proxy over HTTPS (`X-Forwarded-Proto: https`). Trusting the header is safe here: a
+/// spoofed value only makes the client's own cookie stricter.
+fn secure_cookie(state: &AppState, headers: &HeaderMap) -> bool {
+    state.config.public_url.starts_with("https://")
+        || headers
+            .get("x-forwarded-proto")
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| v.split(',').next())
+            .is_some_and(|v| v.trim().eq_ignore_ascii_case("https"))
+}
+
+fn cookie(state: &AppState, headers: &HeaderMap, value: &str, max_age: i64) -> HeaderValue {
+    let secure = if secure_cookie(state, headers) {
         "; Secure"
     } else {
         ""
@@ -444,8 +538,13 @@ fn cookie(state: &AppState, value: &str, max_age: i64) -> HeaderValue {
     .expect("valid cookie")
 }
 
-/// Creates a session for `user_id`; returns the `Set-Cookie` header value to send.
-pub async fn create_session(state: &AppState, user_id: Id) -> AppResult<HeaderValue> {
+/// Creates a session for `user_id`; returns the `Set-Cookie` header value to send
+/// (`headers`: the login request's, for `X-Forwarded-Proto`).
+pub async fn create_session(
+    state: &AppState,
+    user_id: Id,
+    headers: &HeaderMap,
+) -> AppResult<HeaderValue> {
     let token = random_token(32);
     sqlx::query("DELETE FROM sessions WHERE expires_at < ?")
         .bind(now())
@@ -460,7 +559,7 @@ pub async fn create_session(state: &AppState, user_id: Id) -> AppResult<HeaderVa
     .bind(now())
     .execute(&state.db)
     .await?;
-    Ok(cookie(state, &token, SESSION_TTL))
+    Ok(cookie(state, headers, &token, SESSION_TTL))
 }
 
 /// Deletes the request's session; returns the `Set-Cookie` value that clears the cookie.
@@ -471,7 +570,7 @@ pub async fn destroy_session(state: &AppState, headers: &HeaderMap) -> AppResult
             .execute(&state.db)
             .await?;
     }
-    Ok(cookie(state, "", 0))
+    Ok(cookie(state, headers, "", 0))
 }
 
 /// Value of the session cookie, if present.
@@ -490,7 +589,8 @@ pub fn session_token(headers: &HeaderMap) -> Option<String> {
         .filter(|t| !t.is_empty())
 }
 
-/// Admin panel user from the session cookie. Redirects to /admin/login when missing/expired, 403 when not admin.
+/// Admin panel user from the session cookie. Redirects to /admin/login when missing/expired, 403 when not admin
+/// (also 403 for API clients that send `Authorization` instead of a panel session).
 #[derive(Debug, Clone)]
 pub struct AdminSession(pub User);
 
@@ -498,6 +598,9 @@ impl FromRequestParts<AppState> for AdminSession {
     type Rejection = Response;
     async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, Response> {
         let Some(token) = session_token(&parts.headers) else {
+            if parts.headers.contains_key(header::AUTHORIZATION) {
+                return Err(AppError::Forbidden.into_response());
+            }
             return Err(Redirect::to("/admin/login").into_response());
         };
         let row: Option<(Id, String, String)> = sqlx::query_as(

@@ -161,6 +161,8 @@ pub(crate) struct MemberIdent {
     pub name: String,
     pub user_id: Option<Id>,
     pub guest: bool,
+    /// Guests: hash of the client the guest pass was issued to (see `GuestClaims::org`).
+    pub origin: Option<String>,
 }
 
 impl MemberIdent {
@@ -170,6 +172,7 @@ impl MemberIdent {
             name: username.to_string(),
             user_id: Some(id),
             guest: false,
+            origin: None,
         }
     }
 }

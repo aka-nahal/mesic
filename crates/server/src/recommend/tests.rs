@@ -38,7 +38,10 @@ async fn user(st: &AppState, name: &str) -> (Id, String) {
         username: name.into(),
         role: Role::User,
     };
-    (id, crate::auth::issue_access_token(st, &u, None).unwrap())
+    (
+        id,
+        crate::auth::issue_access_token(st, &u, None, 0).unwrap(),
+    )
 }
 
 /// 100 tracks: 10 genres x 2 artists x 1 album x 5 tracks. Track `id` has genre `(id-1)/10`;

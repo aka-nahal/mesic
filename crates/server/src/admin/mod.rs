@@ -26,6 +26,7 @@ mod system;
 mod tests;
 mod users;
 
+pub use library::clean_upload_tmp;
 pub use logs::log_layer;
 
 pub fn router() -> Router<AppState> {
@@ -366,6 +367,7 @@ async fn login(
     State(st): State<AppState>,
     _: SameOrigin,
     ClientIp(ip): ClientIp,
+    headers: HeaderMap,
     Form(f): Form<LoginForm>,
 ) -> Response {
     let fail = |msg: &str, code: StatusCode| {
@@ -377,7 +379,7 @@ async fn login(
         r
     };
     match auth::check_login(&st, &ip, &f.username, &f.password).await {
-        Ok(u) if u.role == Role::Admin => match auth::create_session(&st, u.id).await {
+        Ok(u) if u.role == Role::Admin => match auth::create_session(&st, u.id, &headers).await {
             Ok(cookie) => {
                 tracing::info!("admin login: {}", u.username);
                 let mut r = Redirect::to("/admin").into_response();

@@ -435,3 +435,67 @@ async fn stream_tiers_and_range() {
         0
     );
 }
+
+/// Wrong apiKeys are throttled like wrong passwords (per client IP), so app passwords can't be
+/// guessed without limit.
+#[tokio::test(flavor = "multi_thread")]
+async fn api_key_guessing_is_rate_limited() {
+    let (_d, st) = setup().await;
+    let alice: mesic_core::Id = sqlx::query_scalar("SELECT id FROM users WHERE username = 'alice'")
+        .fetch_one(&st.db)
+        .await
+        .unwrap();
+    super::auth::set_subsonic_password(&st, alice, Some("right-key-1"))
+        .await
+        .unwrap();
+    for i in 0..10 {
+        let r = rest(&st, "ping", &format!("apiKey=guess{i}")).await;
+        assert_eq!(r["error"]["code"], 44, "attempt {i}");
+    }
+    // Over the limit even the right key is refused for this client for a minute.
+    let r = rest(&st, "ping", "apiKey=right-key-1").await;
+    assert_eq!(r["status"], "failed");
+    assert!(r["error"]["message"]
+        .as_str()
+        .unwrap()
+        .contains("Too many attempts"));
+}
+
+/// Two users may pick the same app password: setting it never fails (no 500, no oracle),
+/// and the ambiguous key is not accepted as an apiKey for either.
+#[tokio::test(flavor = "multi_thread")]
+async fn duplicate_app_password_is_no_oracle() {
+    let (_d, st) = setup().await;
+    let bob = crate::auth::create_user(&st, "bob", "bob-pw-1", Role::User)
+        .await
+        .unwrap();
+    let alice: mesic_core::Id = sqlx::query_scalar("SELECT id FROM users WHERE username = 'alice'")
+        .fetch_one(&st.db)
+        .await
+        .unwrap();
+    super::auth::set_subsonic_password(&st, alice, Some("password1"))
+        .await
+        .unwrap();
+    super::auth::set_subsonic_password(&st, bob, Some("password1"))
+        .await
+        .unwrap();
+    assert_eq!(
+        rest(&st, "ping", "apiKey=password1").await["error"]["code"],
+        44
+    );
+    // Username-based mechanisms still work for both.
+    assert_eq!(rest(&st, "ping", "u=bob&p=password1").await["status"], "ok");
+    assert_eq!(
+        rest(&st, "ping", "u=alice&p=password1").await["status"],
+        "ok"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn search_ignores_control_chars_and_ids_are_trimmed() {
+    let (_d, st) = setup().await;
+    let r = rest(&st, "search3", &format!("{AUTH}&query=Song%00Two")).await;
+    assert_eq!(r["status"], "ok", "{r}");
+    assert!(super::want(" tr-1", super::Kind::Playlist).is_err());
+    assert_eq!(super::want(" pl-4", super::Kind::Playlist).unwrap(), 4);
+}

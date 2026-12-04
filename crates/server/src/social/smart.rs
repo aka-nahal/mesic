@@ -112,6 +112,8 @@ pub enum Param {
 #[derive(Debug, Clone)]
 pub struct Compiled {
     pub sql: String,
+    /// The WHERE condition alone (placeholders as in `sql`, without the limit).
+    pub filter: String,
     pub params: Vec<Param>,
 }
 
@@ -333,8 +335,27 @@ pub fn compile(r: &Rules, now: i64) -> Result<Compiled, String> {
     let lim = next(&mut params, Param::Int(limit));
     Ok(Compiled {
         sql: format!("{TRACK_SELECT} WHERE {filter} ORDER BY {order} LIMIT {lim}"),
+        filter,
         params,
     })
+}
+
+/// Whether `track_id` satisfies the rules' conditions (sort and limit ignored), with `owner`'s stats.
+pub async fn matches(st: &AppState, owner: Id, rules: &Value, track_id: Id) -> AppResult<bool> {
+    let r = parse(rules).map_err(AppError::BadRequest)?;
+    let mut c = compile(&r, crate::db::now()).map_err(AppError::BadRequest)?;
+    // The limit is the last placeholder: reuse it for the track id.
+    let n = c.params.len() + 2;
+    *c.params.last_mut().expect("limit param") = Param::Int(track_id);
+    let sql = format!("{TRACK_SELECT} WHERE {} AND t.id = ?{n}", c.filter);
+    let mut q = sqlx::query(&sql).bind(0).bind(owner);
+    for p in &c.params {
+        q = match p {
+            Param::Int(i) => q.bind(*i),
+            Param::Text(s) => q.bind(s.clone()),
+        };
+    }
+    Ok(q.fetch_optional(&st.db).await?.is_some())
 }
 
 /// Runs a playlist's rules: stats come from `owner`, the `liked` flag from `viewer`.

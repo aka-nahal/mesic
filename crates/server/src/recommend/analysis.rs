@@ -5,7 +5,10 @@
 //! which runs `mesic-server analyze-audio <file>` as a child process (inheriting that priority).
 //! The child keeps bliss' decoder/FFT memory (tens of MB, fragmented over several malloc arenas)
 //! out of the server, so RSS falls straight back after each track, and a crashing decoder can't
-//! take the server down. It never competes with scanning or streaming. Failures are recorded (vector NULL) and not retried until the file changes.
+//! take the server down. It never competes with scanning or streaming. Failures are recorded
+//! (vector NULL). Transient ones (the child or ffmpeg couldn't start, timeout, killed by a
+//! signal) are retried up to [`MAX_ATTEMPTS`] times with a growing pause; the rest wait for the
+//! file to change or for the admin's "Retry failed" button ([`retry_failed`]).
 //! Progress survives restarts because the job simply resumes with tracks that have no row.
 use super::engine::{self, DIM};
 use super::Control;
@@ -23,6 +26,26 @@ const KEY_PAUSED: &str = "analysis_paused";
 const KEY_WORKERS: &str = "analysis_workers";
 /// The similarity index is dropped after this long without use (keeps idle RSS low).
 const INDEX_IDLE: Duration = Duration::from_secs(600);
+/// Attempts for a track whose analysis keeps failing transiently.
+pub const MAX_ATTEMPTS: i64 = 3;
+
+/// Whether an analysis error is likely to go away on its own (worth retrying).
+pub fn is_transient(e: &str) -> bool {
+    ["spawn", "thread:", "timed out", "signal"]
+        .iter()
+        .any(|k| e.contains(k))
+}
+
+/// Forgets every failed analysis so the job tries those tracks again (admin action).
+pub async fn retry_failed(st: &AppState) -> sqlx::Result<u64> {
+    let n = sqlx::query("DELETE FROM analysis WHERE vector IS NULL")
+        .execute(&st.db)
+        .await?
+        .rows_affected();
+    refresh_counts(st).await;
+    st.analysis.wake.notify_one();
+    Ok(n)
+}
 
 /// Snapshot for the admin panel.
 pub fn status(st: &AppState) -> AnalysisStatus {
@@ -121,10 +144,16 @@ pub(super) async fn run(st: AppState) {
         let paused = c.paused.load(Ordering::Relaxed);
         if !paused {
             if queue.is_empty() {
+                // New tracks, plus transient failures whose back-off (5 min, then 30) is over.
                 queue = sqlx::query_as::<_, (Id, String)>(
                     "SELECT t.id, t.path FROM tracks t WHERE NOT EXISTS \
-                     (SELECT 1 FROM analysis a WHERE a.track_id = t.id) ORDER BY t.id LIMIT 32",
+                     (SELECT 1 FROM analysis a WHERE a.track_id = t.id) OR EXISTS \
+                     (SELECT 1 FROM analysis a WHERE a.track_id = t.id AND a.vector IS NULL AND a.transient = 1 \
+                      AND a.attempts < ?1 AND a.analyzed_at <= ?2 - CASE a.attempts WHEN 1 THEN 300 ELSE 1800 END) \
+                     ORDER BY t.id LIMIT 32",
                 )
+                .bind(MAX_ATTEMPTS)
+                .bind(now())
                 .fetch_all(&st.db)
                 .await
                 .unwrap_or_default()
@@ -188,10 +217,12 @@ pub(super) async fn run(st: AppState) {
                         (None, Some(e))
                     }
                 };
+                let transient = error.as_deref().is_some_and(is_transient);
                 // Fails harmlessly if the track was deleted meanwhile.
-                let _ = sqlx::query("INSERT INTO analysis(track_id, vector, error, analyzed_at) VALUES (?, ?, ?, ?) \
-                    ON CONFLICT(track_id) DO UPDATE SET vector = excluded.vector, error = excluded.error, analyzed_at = excluded.analyzed_at")
-                    .bind(id).bind(vector).bind(error).bind(now()).execute(&st.db).await;
+                let _ = sqlx::query("INSERT INTO analysis(track_id, vector, error, analyzed_at, attempts, transient) VALUES (?, ?, ?, ?, 1, ?) \
+                    ON CONFLICT(track_id) DO UPDATE SET vector = excluded.vector, error = excluded.error, analyzed_at = excluded.analyzed_at, \
+                    transient = excluded.transient, attempts = analysis.attempts + 1")
+                    .bind(id).bind(vector).bind(error).bind(now()).bind(transient).execute(&st.db).await;
                 refresh_counts(&st).await;
             }
             _ = c.wake.notified() => {}
@@ -345,7 +376,7 @@ fn analyze_with_ffmpeg(path: &Path, ffmpeg: &str) -> Result<Vec<f32>, String> {
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::null())
         .spawn()
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| format!("spawn: {e}"))?;
     let mut out = child.stdout.take().ok_or("no stdout")?;
     let mut analyzer = bliss_audio::Analyzer::new().map_err(|e| e.to_string())?;
     let mut buf = vec![0u8; 64 * 1024];

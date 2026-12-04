@@ -1377,3 +1377,128 @@ async fn subsonic_scrobble_is_forwarded() {
         .unwrap();
     assert_eq!(plays, 2);
 }
+
+/// A collaborator's playlist link dies when they lose access; the playlist owner sees and
+/// revokes links to their playlist.
+#[tokio::test(flavor = "multi_thread")]
+async fn collaborator_share_follows_access_and_owner_can_revoke() {
+    let c = setup().await;
+    let st = &c.st;
+    library(st).await;
+    let (_, a) = user(st, "alice").await;
+    let (bob_id, b) = user(st, "bob").await;
+    let p = json_ok(
+        st,
+        "POST",
+        "/api/v1/playlists",
+        &a,
+        Some(json!({"name": "Mix", "collaborative": true})),
+    )
+    .await;
+    let pid = p["id"].as_i64().unwrap();
+    let collab = format!("/api/v1/playlists/{pid}/collaborators");
+    assert_eq!(
+        status(st, "POST", &collab, &a, Some(json!({"username": "bob"}))).await,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(
+        status(
+            st,
+            "POST",
+            &format!("/api/v1/playlists/{pid}/tracks"),
+            &b,
+            Some(json!({"track_ids": [1, 2]}))
+        )
+        .await,
+        StatusCode::NO_CONTENT
+    );
+    let link = |who: &str| {
+        let who = who.to_string();
+        async move {
+            json_ok(
+                st,
+                "POST",
+                "/api/v1/shares",
+                &who,
+                Some(json!({"kind": "playlist", "id": pid})),
+            )
+            .await["token"]
+                .as_str()
+                .unwrap()
+                .to_string()
+        }
+    };
+    let t1 = link(&b).await;
+    let t2 = link(&b).await;
+    let page = |t: &str| call(st, req("GET", &format!("/s/{t}"), None, None));
+    assert_eq!(page(&t1).await.0, StatusCode::OK);
+
+    // The owner lists bob's links to her playlist and revokes one.
+    let mine = json_ok(st, "GET", "/api/v1/shares", &a, None).await;
+    let toks: Vec<&str> = mine
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| s["token"].as_str().unwrap())
+        .collect();
+    assert!(toks.contains(&t1.as_str()) && toks.contains(&t2.as_str()));
+    assert_eq!(
+        status(st, "DELETE", &format!("/api/v1/shares/{t1}"), &a, None).await,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(page(&t1).await.0, StatusCode::NOT_FOUND);
+
+    // Removing bob ends his remaining link (page and streams).
+    assert_eq!(page(&t2).await.0, StatusCode::OK);
+    assert_eq!(
+        status(st, "DELETE", &format!("{collab}/{bob_id}"), &a, None).await,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(page(&t2).await.0, StatusCode::NOT_FOUND);
+    assert_eq!(
+        call(st, req("GET", &format!("/s/{t2}/stream/1"), None, None))
+            .await
+            .0,
+        StatusCode::NOT_FOUND
+    );
+}
+
+/// A shared smart playlist with random order: any track matching the rules streams, even when
+/// this request's random sample differs from the page's.
+#[tokio::test(flavor = "multi_thread")]
+async fn shared_random_smart_playlist_streams_matching_tracks() {
+    let c = setup().await;
+    let st = &c.st;
+    library(st).await;
+    let (_, a) = user(st, "alice").await;
+    let rules = json!({"sort": "random", "limit": 1, "rules": [{"field": "genre", "op": "eq", "value": "Rock"}]});
+    let p = json_ok(
+        st,
+        "POST",
+        "/api/v1/playlists",
+        &a,
+        Some(json!({"name": "Shuffle", "smart_rules": rules})),
+    )
+    .await;
+    let pid = p["id"].as_i64().unwrap();
+    let t = json_ok(
+        st,
+        "POST",
+        "/api/v1/shares",
+        &a,
+        Some(json!({"kind": "playlist", "id": pid})),
+    )
+    .await["token"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    // Odd ids are Rock: all stream; even ids don't match the rules.
+    for id in [1, 3, 5, 7] {
+        let (s, _, _) = call(st, req("GET", &format!("/s/{t}/stream/{id}"), None, None)).await;
+        assert_eq!(s, StatusCode::TEMPORARY_REDIRECT, "track {id}");
+    }
+    for id in [2, 4] {
+        let (s, _, _) = call(st, req("GET", &format!("/s/{t}/stream/{id}"), None, None)).await;
+        assert_eq!(s, StatusCode::NOT_FOUND, "track {id}");
+    }
+}
