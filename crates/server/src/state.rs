@@ -25,6 +25,8 @@ pub struct Inner {
     /// Held while a scan runs; `scan_again` requests another pass after the current one.
     pub scan_lock: tokio::sync::Mutex<()>,
     pub scan_again: AtomicBool,
+    /// Set while the loudness worker of this state runs (see `scanner::spawn_loudness`).
+    pub loudness_running: AtomicBool,
     /// Background transcode job control (pause/resume/wake) and on-the-fly limiter.
     pub transcode: crate::transcode::Control,
     /// Shared HTTP client (rustls) for LRCLIB and scrobbling.
@@ -72,6 +74,7 @@ impl AppState {
             }),
             scan_lock: tokio::sync::Mutex::new(()),
             scan_again: AtomicBool::new(false),
+            loudness_running: AtomicBool::new(false),
             transcode: crate::transcode::Control::default(),
             http: reqwest::Client::builder()
                 .user_agent(concat!("mesic/", env!("CARGO_PKG_VERSION")))
