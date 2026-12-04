@@ -77,7 +77,7 @@
 	<h2 class="font-semibold">Discovery</h2>
 	<label class="flex items-center justify-between gap-4">
 		<span>Autoplay<span class="block text-xs text-neutral-500">Keep playing similar songs when the queue ends</span></span>
-		<input type="checkbox" checked={settings.autoplay} onchange={(e) => { settings.autoplay = e.currentTarget.checked; persistSettings(); }} class="h-5 w-5 accent-lime-400" />
+		<input type="checkbox" checked={settings.autoplay} onchange={(e) => { settings.autoplay = e.currentTarget.checked; settings.autoplaySet = true; persistSettings(); }} class="h-5 w-5 accent-lime-400" />
 	</label>
 </section>
 

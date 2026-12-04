@@ -31,12 +31,20 @@ impl KeyStore {
         KeyStore { dir, use_os }
     }
 
+    /// The stored key (the keychain's first).
+    #[cfg(test)]
     pub fn get(&self) -> Option<String> {
-        if self.use_os {
-            if let Some(k) = os::get() {
-                return Some(k);
-            }
-        }
+        self.candidates().into_iter().next()
+    }
+
+    /// Every stored key, keychain first. Normally one; a stale keychain entry can sit next to a
+    /// newer wrapped-file key, so the caller picks the one the server issued last.
+    pub fn candidates(&self) -> Vec<String> {
+        let os = if self.use_os { os::get() } else { None };
+        os.into_iter().chain(self.file_key()).collect()
+    }
+
+    fn file_key(&self) -> Option<String> {
         let secret = std::fs::read(self.dir.join("device.secret")).ok()?;
         let blob = std::fs::read(self.dir.join("dlkey.bin")).ok()?;
         let (nonce, ct) = blob.split_at_checked(12)?;
@@ -51,7 +59,10 @@ impl KeyStore {
                     let _ = std::fs::remove_file(self.dir.join("dlkey.bin"));
                     return Ok(());
                 }
-                Err(e) => eprintln!("keychain unavailable ({e}); using the wrapped-file fallback"),
+                Err(e) => {
+                    eprintln!("keychain unavailable ({e}); using the wrapped-file fallback");
+                    os::delete(); // an older key left there would shadow the new one
+                }
             }
         }
         let path = self.dir.join("device.secret");
@@ -79,14 +90,28 @@ impl KeyStore {
     }
 }
 
+/// Writes a file only the app's user can read: created 0600 (never readable by others, not even
+/// briefly), and an existing file is narrowed to 0600 before the new data goes in.
 fn write_private(path: &std::path::Path, data: &[u8]) -> Result<(), String> {
-    std::fs::write(path, data).map_err(|e| e.to_string())?;
+    use std::io::Write;
+    let mut o = std::fs::OpenOptions::new();
+    o.write(true).create(true).truncate(true);
     #[cfg(unix)]
     {
-        use std::os::unix::fs::PermissionsExt;
-        let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600));
+        use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+        o.mode(0o600);
+        if path.exists() {
+            std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600)).map_err(|e| e.to_string())?;
+        }
     }
-    Ok(())
+    o.open(path).and_then(|mut f| f.write_all(data)).map_err(|e| e.to_string())
+}
+
+/// Of the stored keys, the one with fingerprint `want` (the key the server issued last);
+/// otherwise the first.
+pub fn pick_key(candidates: Vec<String>, want: Option<&str>, fingerprint: impl Fn(&str) -> String) -> Option<String> {
+    let i = want.and_then(|w| candidates.iter().position(|k| fingerprint(k) == w)).unwrap_or(0);
+    candidates.into_iter().nth(i)
 }
 
 #[cfg(any(target_os = "linux", target_os = "macos", target_os = "ios", windows))]
@@ -133,5 +158,29 @@ mod tests {
         assert!(!raw.windows(6).any(|w| w == b"secret"), "key must not be stored in plain text");
         ks.delete();
         assert_eq!(ks.get(), None);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn private_files_are_0600() {
+        use std::os::unix::fs::PermissionsExt;
+        let p = crate::mcache::tests::tmp("priv");
+        write_private(&p, b"x").unwrap();
+        assert_eq!(std::fs::metadata(&p).unwrap().permissions().mode() & 0o777, 0o600);
+        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o644)).unwrap();
+        write_private(&p, b"yy").unwrap();
+        assert_eq!(std::fs::metadata(&p).unwrap().permissions().mode() & 0o777, 0o600);
+        assert_eq!(std::fs::read(&p).unwrap(), b"yy");
+    }
+
+    /// A stale keychain key (K1) next to the newer wrapped-file key (K2): the server's latest wins.
+    #[test]
+    fn picks_the_servers_latest_key() {
+        let fp = |k: &str| format!("fp-{k}");
+        let c = || vec!["K1".to_string(), "K2".to_string()];
+        assert_eq!(pick_key(c(), Some("fp-K2"), fp).as_deref(), Some("K2"));
+        assert_eq!(pick_key(c(), None, fp).as_deref(), Some("K1"));
+        assert_eq!(pick_key(c(), Some("fp-K9"), fp).as_deref(), Some("K1"));
+        assert_eq!(pick_key(vec![], Some("fp-K2"), fp), None);
     }
 }

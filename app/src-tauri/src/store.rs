@@ -69,9 +69,6 @@ impl Db {
     pub fn get(&self, k: &str) -> Option<String> {
         self.c().query_row("SELECT v FROM kv WHERE k = ?", [k], |r| r.get(0)).optional().ok().flatten()
     }
-    pub fn get_i64(&self, k: &str) -> Option<i64> {
-        self.get(k)?.parse().ok()
-    }
     pub fn set(&self, k: &str, v: impl ToString) {
         let _ = self.c().execute("INSERT OR REPLACE INTO kv(k, v) VALUES (?, ?)", params![k, v.to_string()]);
     }

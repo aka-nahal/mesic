@@ -15,8 +15,13 @@ export interface PlayerCaps {
 	preciseSchedule: boolean;
 }
 
+/** Increasing token per load request: the engine ignores a load once a newer one was requested. */
+let loadToken = 0;
+export const nextLoadToken = () => ++loadToken;
+
 export interface Player {
-	load(url: string, startMs?: number, meta?: TrackMeta): Promise<void>;
+	/** `token` (from nextLoadToken) orders overlapping loads: only the latest one takes effect. */
+	load(url: string, startMs?: number, meta?: TrackMeta, token?: number): Promise<void>;
 	/**
 	 * Prepare the track that follows (null drops it). Where `gapless` is supported the engine
 	 * switches to it by itself when the current track ends (or crossfades into it) and fires

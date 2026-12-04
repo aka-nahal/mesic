@@ -27,6 +27,7 @@ tokio-tungstenite = { version = "0.24", features = ["rustls-tls-webpki-roots"] }
 # Encrypted downloads: AES-256-GCM chunks, local SQLite, localhost playback server.
 aes-gcm = "0.10"
 sha2 = "0.10"
+hmac = "0.12"
 rusqlite = { version = "0.32", features = ["bundled"] }
 hyper = { version = "1", features = ["server", "http1"] }
 hyper-util = { version = "0.1", features = ["tokio"] }

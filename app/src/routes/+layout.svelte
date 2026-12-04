@@ -8,6 +8,7 @@
 	import { group, initGroup } from '$lib/group.svelte';
 	import { downloads } from '$lib/downloads.svelte';
 	import { initDeepLinks } from '$lib/deeplink';
+	import { loadServerDefaults } from '$lib/settings.svelte';
 	import MiniPlayer from '$lib/components/MiniPlayer.svelte';
 	import Icon from '$lib/components/Icon.svelte';
 	import Toasts from '$lib/components/Toasts.svelte';
@@ -33,6 +34,7 @@
 				initConnect().catch(() => {});
 				initGroup().catch(() => {});
 				downloads.init().catch(() => {});
+				void loadServerDefaults();
 			}
 			ready = true;
 			void initDeepLinks((p) => void goto(p));

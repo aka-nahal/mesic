@@ -3,6 +3,7 @@
 //! calls and the guest pass (a session-scoped token kept in memory, never handed to the webview).
 use mesic_api_client::reqwest::{self, Method, StatusCode, Url};
 use mesic_api_client::Client;
+use mesic_core::{Id, StreamUrl, Tier};
 use serde::Serialize;
 use serde_json::Value;
 use tauri::{ipc::Response, AppHandle, State};
@@ -152,18 +153,40 @@ async fn json(res: reqwest::Response) -> Result<Value, ApiError> {
     serde_json::from_slice(&bytes).map_err(|e| ApiError::local("bad_response", e))
 }
 
+/// Calls `/api/v1/<path>` with the account token (or the guest pass when `guest`); returns the
+/// server it went to along with the JSON answer.
+async fn call(app: &App, m: Method, path: &str, body: Option<&Value>, guest: bool) -> Result<(Url, Value), ApiError> {
+    if guest {
+        let g = app.ws.guest().ok_or_else(|| ApiError::local("unauthorized", "No guest pass"))?;
+        let url = api_url(&g.server, path)?;
+        return Ok((g.server.clone(), json(send(None, url, m, body, Some(&g.token)).await?).await?));
+    }
+    let c = app.client().map_err(|e| ApiError::local("unauthorized", e))?;
+    let url = api_url(c.server(), path)?;
+    Ok((c.server().clone(), json(send(Some(&c), url, m, body, None).await?).await?))
+}
+
 /// `method /api/v1/<path>` with the account token (or the guest pass when `guest`).
 #[tauri::command]
 pub async fn api_call(app: State<'_, App>, method: String, path: String, body: Option<Value>, guest: Option<bool>) -> Result<Value, ApiError> {
     let m = self::method(&method)?;
-    if guest.unwrap_or(false) {
-        let g = app.ws.guest().ok_or_else(|| ApiError::local("unauthorized", "No guest pass"))?;
-        let url = api_url(&g.server, &path)?;
-        return json(send(None, url, m, body.as_ref(), Some(&g.token)).await?).await;
-    }
-    let c = app.client().map_err(|e| ApiError::local("unauthorized", e))?;
-    let url = api_url(c.server(), &path)?;
-    json(send(Some(&c), url, m, body.as_ref(), None).await?).await
+    Ok(call(&app, m, &path, body.as_ref(), guest.unwrap_or(false)).await?.1)
+}
+
+/// `GET /api/v1/group/{code}/stream-url/{track_id}?tier=` (account token, or the guest pass when
+/// `guest`): stream URL of a track in the session, made absolute like `Client::stream_url`.
+#[tauri::command]
+pub async fn group_stream_url(app: State<'_, App>, code: String, track_id: Id, tier: Tier, guest: bool) -> Result<StreamUrl, ApiError> {
+    let path = format!("group/{}/stream-url/{track_id}?tier={}", encode(&code), tier.as_str());
+    let (server, v) = call(&app, Method::GET, &path, None, guest).await?;
+    let mut s: StreamUrl = serde_json::from_value(v).map_err(|e| ApiError::local("bad_response", e))?;
+    s.url = resolve(&server, &s.url)?.to_string();
+    Ok(s)
+}
+
+/// An absolute URL as is; a path relative to the server URL (which may have a prefix).
+fn resolve(server: &Url, url: &str) -> Result<Url, ApiError> {
+    Url::parse(url).or_else(|_| server.join(url.trim_start_matches('/'))).map_err(|e| ApiError::local("bad_response", e))
 }
 
 /// Raw bytes (images) from an authenticated `GET /api/v1/<path>`; empty when there is none.
@@ -226,6 +249,13 @@ mod tests {
             assert!(api_url(&s, bad).is_err(), "{bad}");
         }
         assert!(server_url("file:///etc").is_err());
+    }
+
+    #[test]
+    fn group_stream_urls_resolve_against_the_server() {
+        let s = server_url("https://h/mesic").unwrap();
+        assert_eq!(resolve(&s, "/api/v1/stream/5?sig=x").unwrap().as_str(), "https://h/mesic/api/v1/stream/5?sig=x");
+        assert_eq!(resolve(&s, "https://cdn/api/v1/stream/5").unwrap().as_str(), "https://cdn/api/v1/stream/5");
     }
 
     #[test]

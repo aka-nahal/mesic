@@ -2687,6 +2687,7 @@ version = "0.1.0"
 dependencies = [
  "aes-gcm",
  "futures-util",
+ "hmac",
  "http-body-util",
  "hyper",
  "hyper-util",

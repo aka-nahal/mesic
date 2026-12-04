@@ -56,6 +56,17 @@ describe('queue', () => {
 		expect(ids(q)).toEqual([1, 2, 3, 4, 5, 6, 7]);
 		expect(current(q)?.id).toBe(4);
 	});
+
+	it('play next while shuffled still comes next after unshuffle', () => {
+		const q = newQueue();
+		setTracks(q, [1, 2, 3, 4].map(t));
+		setShuffle(q, true, () => 0.3);
+		playNext(q, [t(9)]);
+		expect(upcoming(q)?.id).toBe(9);
+		setShuffle(q, false);
+		expect(ids(q)).toEqual([1, 9, 2, 3, 4]);
+		expect(upcoming(q)?.id).toBe(9);
+	});
 });
 
 describe('lyrics', () => {

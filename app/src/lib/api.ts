@@ -22,6 +22,8 @@ export const api = {
 	playlistRemove: (id: Id, positions: number[]) => invoke<void>('playlist_remove', { id, positions }),
 	reportPlay: (report: PlayReport) => invoke<void>('report_play', { report }),
 	streamUrl: (id: Id, tier: Tier) => invoke<StreamUrl>('stream_url', { id, tier }),
+	/** A group session track's stream URL (account token, or the guest pass when `guest`). */
+	groupStreamUrl: (code: string, trackId: Id, tier: Tier, guest: boolean) => invoke<StreamUrl>('group_stream_url', { code, trackId, tier, guest }),
 	lyrics: (id: Id) => invoke<Lyrics>('lyrics', { id }),
 	platform: () => invoke<string>('platform'),
 	// Encrypted downloads (played back through the in-app localhost server).

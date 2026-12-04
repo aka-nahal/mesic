@@ -1,14 +1,14 @@
 // Desktop engine: symphonia + cpal/rodio DSP in src-tauri (see src-tauri/src/audio.rs).
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
-import type { Player, PlayerCaps } from './types';
+import { nextLoadToken, type Player, type PlayerCaps } from './types';
 
 const caps: PlayerCaps = { eq: true, crossfade: true, gapless: true, rate: true, preciseSchedule: true };
 
 export function desktopPlayer(): Player {
 	return {
-		load: (url, startMs = 0, meta) =>
-			invoke('player_load', { url, startMs, gainDb: meta?.gainDb ?? null, title: meta?.title ?? '', artist: meta?.artist ?? '', album: meta?.album ?? '' }),
+		load: (url, startMs = 0, meta, token = nextLoadToken()) =>
+			invoke('player_load', { url, startMs, gainDb: meta?.gainDb ?? null, title: meta?.title ?? '', artist: meta?.artist ?? '', album: meta?.album ?? '', token }),
 		preload: (url, gainDb) => invoke('player_preload', { url, gainDb: gainDb ?? null }),
 		play: () => invoke('player_play'),
 		pause: () => invoke('player_pause'),

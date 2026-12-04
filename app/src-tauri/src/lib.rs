@@ -202,7 +202,7 @@ macro_rules! handlers {
             recent_searches, set_liked, liked, playlists, playlist, create_playlist, playlist_add,
             playlist_remove, report_play, stream_url, lyrics, cover, ws_connect, dl_status, dl_list,
             dl_add, dl_remove, dl_retry, dl_set_settings, dl_set_network, dl_checkin, dl_local_url,
-            ws::ws_send, rest::api_call, rest::api_bytes, rest::group_lookup, rest::guest_join, rest::guest_leave,
+            ws::ws_send, rest::api_call, rest::group_stream_url, rest::api_bytes, rest::group_lookup, rest::guest_join, rest::guest_leave,
             $($extra)*
         ]
     };

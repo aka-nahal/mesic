@@ -41,7 +41,14 @@ export function back(q: Queue) {
 export const upcoming = (q: Queue): Track | undefined => q.items[nextIndex(q, true)]?.track;
 
 export function playNext(q: Queue, tracks: Track[]) {
-	q.items.splice(q.index + 1, 0, ...wrap(tracks));
+	const added = wrap(tracks);
+	if (q.orig) {
+		// Shuffled: also place them after the current track in the original order, so they
+		// still come next once shuffle is turned off.
+		const at = q.orig.findIndex((it) => it.key === q.items[q.index]?.key);
+		if (at >= 0) q.orig.splice(at + 1, 0, ...added);
+	}
+	q.items.splice(q.index + 1, 0, ...added);
 	if (q.index < 0) q.index = 0;
 }
 

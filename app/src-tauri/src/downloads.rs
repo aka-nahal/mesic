@@ -3,7 +3,9 @@
 //!
 //! Lock rules (playback via the local server and new downloads both stop):
 //! - no download key yet, or the last successful check-in is older than the admin's
-//!   `checkin_interval_days` (or the clock went back more than a day) → "checkin"
+//!   `checkin_interval_days`, or the clock went back more than a day (before the last check-in
+//!   or the latest time this device has seen) → "checkin"
+//!   The check-in state in offline.db is HMAC'd with the download key: edited, it counts as none.
 //! - the server refused the check-in (device revoked / user removed) → key wiped, "revoked"
 //! - the server says downloads are turned off for the account → "disabled"
 //!
@@ -25,7 +27,7 @@ use tauri::{AppHandle, Emitter};
 use tokio::sync::Notify;
 
 use crate::{
-    keystore::KeyStore,
+    keystore::{pick_key, KeyStore},
     localserver::{Deny, Vault},
     mcache::{random_bytes, Key, Reader, Writer},
     store::{now, Db, DlItem, Job},
@@ -69,6 +71,17 @@ pub struct License {
     pub allowed: bool,
     pub last_ok: Option<i64>,
     pub days: i64,
+    /// Latest clock value seen since the last check-in (only moves forward).
+    pub high_water: Option<i64>,
+}
+
+/// Check-in state kept in offline.db as signed JSON (see `Downloads::license`).
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+struct LicState {
+    last_ok: i64,
+    allowed: bool,
+    days: i64,
+    high_water: i64,
 }
 
 pub fn lock_reason(l: &License, now: i64) -> Option<&'static str> {
@@ -80,7 +93,8 @@ pub fn lock_reason(l: &License, now: i64) -> Option<&'static str> {
     if !l.allowed {
         return Some("disabled");
     }
-    if now - last > l.days.max(1) * DAY || now < last - DAY {
+    let rolled_back = now < last - DAY || l.high_water.is_some_and(|h| now < h - DAY);
+    if now - last > l.days.max(1) * DAY || rolled_back {
         return Some("checkin");
     }
     None
@@ -136,7 +150,9 @@ impl Downloads {
         std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
         let db = Db::open(&data_dir.join("offline.db")).map_err(|e| e.to_string())?;
         let keys = KeyStore::new(data_dir.to_path_buf(), use_os_keychain);
-        let key = keys.get().map(|k| Key::from_download_key(&k));
+        let latest = db.get("key_fp");
+        let key = pick_key(keys.candidates(), latest.as_deref(), |k| Key::from_download_key(k).fingerprint)
+            .map(|k| Key::from_download_key(&k));
         let d = Arc::new(Downloads {
             db,
             dir,
@@ -186,17 +202,43 @@ impl Downloads {
     }
 
     // ---------- licence ----------
+    /// The signed check-in state; None without a key or when the stored state was edited.
+    fn lic_state(&self) -> Option<LicState> {
+        let key = self.key.lock().unwrap().clone()?;
+        let body = self.db.get("license")?;
+        let tag = self.db.get("license_mac")?;
+        key.verify(body.as_bytes(), &tag).then(|| serde_json::from_str(&body).ok()).flatten()
+    }
+    fn save_lic_state(&self, s: &LicState) {
+        let Some(key) = self.key.lock().unwrap().clone() else { return };
+        let body = serde_json::to_string(s).unwrap();
+        self.db.set("license_mac", key.sign(body.as_bytes()));
+        self.db.set("license", body);
+    }
+
     pub fn license(&self) -> License {
+        let s = self.lic_state();
         License {
             has_key: self.key.lock().unwrap().is_some(),
             revoked: self.db.get("revoked").is_some(),
-            allowed: self.db.get_i64("allowed").unwrap_or(1) != 0,
-            last_ok: self.db.get_i64("last_ok"),
-            days: self.db.get_i64("checkin_days").unwrap_or(30),
+            allowed: s.is_none_or(|s| s.allowed),
+            last_ok: s.map(|s| s.last_ok),
+            days: s.map_or(30, |s| s.days),
+            high_water: s.map(|s| s.high_water),
         }
     }
     pub fn locked(&self) -> Option<&'static str> {
-        lock_reason(&self.license(), now())
+        self.locked_at(now())
+    }
+    /// Lock state at clock value `t`, which also raises the high-water mark (rollback check).
+    fn locked_at(&self, t: i64) -> Option<&'static str> {
+        if let Some(mut s) = self.lic_state() {
+            if t > s.high_water + 60 {
+                s.high_water = t;
+                self.save_lic_state(&s);
+            }
+        }
+        lock_reason(&self.license(), t)
     }
 
     /// Applies a check-in answer. Returns whether the server was reachable.
@@ -212,10 +254,11 @@ impl Downloads {
                 }
                 let stale = self.db.reset_other_keys(&key.fingerprint);
                 self.delete_files(&stale);
+                self.db.set("key_fp", &key.fingerprint);
                 *self.key.lock().unwrap() = Some(key);
-                self.db.set("last_ok", now());
-                self.db.set("checkin_days", c.checkin_interval_days);
-                self.db.set("allowed", c.downloads_allowed as i32);
+                // The server vouched for this moment: the high-water mark restarts here.
+                let t = now();
+                self.save_lic_state(&LicState { last_ok: t, allowed: c.downloads_allowed, days: c.checkin_interval_days, high_water: t });
                 self.db.del("revoked");
                 self.online.store(true, Ordering::SeqCst);
             }
@@ -285,7 +328,7 @@ impl Downloads {
     pub fn status(&self) -> DlStatus {
         DlStatus {
             locked: self.locked(),
-            last_checkin: self.db.get_i64("last_ok"),
+            last_checkin: self.license().last_ok,
             checkin_days: self.license().days,
             online: self.online.load(Ordering::SeqCst),
             used_bytes: self.used_bytes(),
@@ -428,14 +471,25 @@ impl Downloads {
         };
         let tier = self.settings().tier;
         let url = c.stream_url(id, tier).await.map_err(classify)?.url;
-        let mut resp = c.fetch_from(&url, have).await.map_err(classify)?;
-        if have > 0 && resp.status().as_u16() != 206 {
-            (w, have) = (Writer::create(&part, key).map_err(io)?, 0); // range ignored: start over
+        // Resume one byte early: a .part that already holds the whole track then still gets a
+        // 206 stating the size (asking from the very end would be answered 416).
+        let from = have.saturating_sub(1);
+        let mut skip = have - from;
+        let mut resp = match c.fetch_from(&url, from).await {
+            // Even that is past the end: the .part is not this track's (e.g. another tier).
+            Err(e) if from > 0 && e.status() == Some(416) => {
+                (w, have, skip) = (Writer::create(&part, key).map_err(io)?, 0, 0);
+                c.fetch_from(&url, 0).await.map_err(classify)?
+            }
+            r => r.map_err(classify)?,
+        };
+        if from > 0 && resp.status().as_u16() != 206 {
+            (w, have, skip) = (Writer::create(&part, key).map_err(io)?, 0, 0); // range ignored: start over
         }
         let header = |n: &str| resp.headers().get(n).and_then(|v| v.to_str().ok()).map(str::to_string);
         let total = header("content-range")
             .and_then(|r| r.rsplit('/').next()?.parse::<u64>().ok())
-            .or_else(|| resp.content_length().map(|l| l + have));
+            .or_else(|| resp.content_length().map(|l| l + have - skip));
         let mime = header("content-type").filter(|m| m.starts_with("audio/")).unwrap_or_else(|| "audio/mp4".into());
         let mut bytes = have;
         let mut last = Instant::now();
@@ -448,6 +502,9 @@ impl Downloads {
                 .map_err(|_| Fail::Retry("download stalled".into()))?
                 .map_err(|e| Fail::Retry(e.to_string()))?;
             let Some(chunk) = chunk else { break };
+            let drop = skip.min(chunk.len() as u64); // the overlapping byte we already have
+            skip -= drop;
+            let chunk = chunk.slice(drop as usize..);
             w.write(&chunk).map_err(io)?;
             bytes += chunk.len() as u64;
             if last.elapsed() > Duration::from_millis(300) {
@@ -597,7 +654,7 @@ mod tests {
 
     const DAY: i64 = 86_400;
     fn lic(last_ok: Option<i64>) -> License {
-        License { has_key: true, revoked: false, allowed: true, last_ok, days: 30 }
+        License { has_key: true, revoked: false, allowed: true, last_ok, days: 30, high_water: last_ok }
     }
 
     #[test]
@@ -612,6 +669,50 @@ mod tests {
         assert_eq!(lock_reason(&License { allowed: false, ..lic(Some(now)) }, now), Some("disabled"));
         assert_eq!(lock_reason(&License { revoked: true, ..lic(Some(now)) }, now), Some("revoked"));
         assert_eq!(lock_reason(&License { days: 7, ..lic(Some(now - 8 * DAY)) }, now), Some("checkin"));
+        // Checked in at `now`, used until now + 31 days (high-water mark), clock set back to `now`.
+        let rolled = License { high_water: Some(now + 31 * DAY), ..lic(Some(now)) };
+        assert_eq!(lock_reason(&rolled, now), Some("checkin"), "clock rolled back below the high-water mark");
+        assert_eq!(lock_reason(&License { high_water: Some(now + DAY), ..lic(Some(now)) }, now), None, "a day of slack");
+    }
+
+    #[test]
+    fn clock_rollback_and_edited_db_stay_locked() {
+        let dir = crate::mcache::tests::tmp("x").parent().unwrap().to_path_buf();
+        let d = Downloads::open(&dir, false).unwrap();
+        d.apply_checkin(&checkin("KEY", true));
+        let t = now();
+        assert_eq!(d.locked_at(t), None);
+        // Time passes (seen by the app), then the clock is set back to the check-in time.
+        assert_eq!(d.locked_at(t + 31 * DAY), Some("checkin"));
+        assert_eq!(d.locked_at(t), Some("checkin"), "rollback must not unlock");
+        assert_eq!(d.locked_at(t + 10 * DAY), Some("checkin"));
+        // A successful check-in vouches for the current time again.
+        d.apply_checkin(&checkin("KEY", true));
+        assert_eq!(d.locked(), None);
+
+        // Editing offline.db (fresh check-in date, downloads re-allowed) doesn't verify: locked.
+        d.apply_checkin(&checkin("KEY", false));
+        assert_eq!(d.locked(), Some("disabled"));
+        let body = d.db.get("license").unwrap().replace("\"allowed\":false", "\"allowed\":true");
+        d.db.set("license", body);
+        assert_eq!(d.locked(), Some("checkin"));
+        for k in ["license", "license_mac"] {
+            d.db.del(k);
+        }
+        d.db.set("last_ok", now());
+        assert_eq!(d.locked(), Some("checkin"), "plain values are not trusted");
+    }
+
+    /// A stale keychain-style key next to the server's latest: the latest (by fingerprint) is used.
+    #[test]
+    fn reopens_with_the_latest_key() {
+        let dir = crate::mcache::tests::tmp("x").parent().unwrap().to_path_buf();
+        let d = Downloads::open(&dir, false).unwrap();
+        d.apply_checkin(&checkin("K2", true));
+        drop(d);
+        let d = Downloads::open(&dir, false).unwrap();
+        assert_eq!(d.key.lock().unwrap().as_ref().unwrap().fingerprint, Key::from_download_key("K2").fingerprint);
+        assert_eq!(d.locked(), None);
     }
 
     #[test]
@@ -683,17 +784,15 @@ mod tests {
         assert_eq!((p[1].1.as_str(), p[1].2["liked"].as_bool()), ("like", Some(false)));
     }
 
-    /// An interrupted download resumes with a Range request and ends up byte-identical.
-    #[tokio::test]
-    async fn resumes_interrupted_download_with_range() {
+    /// Stream server for track 5 with Range support (416 past the end, like the real one).
+    /// Answers `n` requests and returns the Range starts it saw.
+    async fn track_server(body: Vec<u8>, n: usize) -> (std::net::SocketAddr, tokio::task::JoinHandle<Vec<usize>>) {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
-        let data = crate::mcache::tests::sample(3 * crate::mcache::CHUNK + 1234);
         let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = l.local_addr().unwrap();
-        let body = data.clone();
         let srv = tokio::spawn(async move {
             let mut ranges = vec![];
-            for _ in 0..2 {
+            for _ in 0..n {
                 let (mut s, _) = l.accept().await.unwrap();
                 let mut buf = vec![0; 4096];
                 let n = s.read(&mut buf).await.unwrap();
@@ -704,7 +803,11 @@ mod tests {
                 } else {
                     let from: usize = req.split("range: bytes=").nth(1).and_then(|r| r.split('-').next()?.parse().ok()).unwrap_or(0);
                     ranges.push(from);
-                    (format!("206 Partial Content\r\ncontent-type: audio/mp4\r\ncontent-range: bytes {from}-{}/{}", body.len() - 1, body.len()), body[from..].to_vec())
+                    if from >= body.len() {
+                        (format!("416 Range Not Satisfiable\r\ncontent-range: bytes */{}", body.len()), vec![])
+                    } else {
+                        (format!("206 Partial Content\r\ncontent-type: audio/mp4\r\ncontent-range: bytes {from}-{}/{}", body.len() - 1, body.len()), body[from..].to_vec())
+                    }
                 };
                 let resp = format!("HTTP/1.1 {head}\r\ncontent-length: {}\r\nconnection: close\r\n\r\n", out.len());
                 s.write_all(resp.as_bytes()).await.unwrap();
@@ -712,16 +815,20 @@ mod tests {
             }
             ranges
         });
+        (addr, srv)
+    }
 
+    /// A previous run left `stored` bytes of track 5 in a .part file; downloads it to the end.
+    async fn resume(data: &[u8], stored: usize, requests: usize) -> (Vec<usize>, Result<Vec<u8>, String>) {
+        let (addr, srv) = track_server(data.to_vec(), requests).await;
         let dir = crate::mcache::tests::tmp("x").parent().unwrap().to_path_buf();
         let d = Downloads::open(&dir, false).unwrap();
         d.apply_checkin(&checkin("KEY", true));
         let key = d.key.lock().unwrap().clone().unwrap();
         d.add(&[track(5)], "manual");
-        // A previous run stored two chunks and a bit before being killed.
         let name = "resume.mcache";
         let mut w = Writer::create(&dir.join("downloads").join(format!("{name}.part")), &key).unwrap();
-        w.write(&data[..2 * crate::mcache::CHUNK + 999]).unwrap();
+        w.write(&data[..stored]).unwrap();
         drop(w);
         d.db.start(5, name, &key.fingerprint);
         d.db.requeue(5);
@@ -730,11 +837,37 @@ mod tests {
         let c = Client::new(&format!("http://{addr}"), Some(serde_json::from_str(pair).unwrap())).unwrap();
         let job = d.db.next_job(now()).unwrap();
         assert_eq!(job.file.as_deref(), Some(name));
-        let Ok((n, size, mime)) = d.download(&c, &job, &key).await else { panic!("download failed") };
-        assert_eq!((n.as_str(), mime.as_str()), (name, "audio/mp4"));
-        assert!(size > data.len() as u64);
-        assert_eq!(srv.await.unwrap(), vec![2 * crate::mcache::CHUNK]);
-        let mut r = Reader::open(&dir.join("downloads").join(name), &key).unwrap();
-        assert_eq!(r.range(0, u64::MAX).unwrap(), data);
+        let out = match d.download(&c, &job, &key).await {
+            Ok((n, size, mime)) => {
+                assert_eq!((n.as_str(), mime.as_str()), (name, "audio/mp4"));
+                assert!(size > data.len() as u64);
+                Ok(Reader::open(&dir.join("downloads").join(name), &key).unwrap().range(0, u64::MAX).unwrap())
+            }
+            Err(Fail::Retry(e) | Fail::Fatal(e)) => Err(e),
+            Err(Fail::Cancelled) => Err("cancelled".into()),
+        };
+        (srv.await.unwrap(), out)
+    }
+
+    /// An interrupted download resumes with a Range request and ends up byte-identical.
+    #[tokio::test]
+    async fn resumes_interrupted_download_with_range() {
+        use crate::mcache::CHUNK;
+        let data = crate::mcache::tests::sample(3 * CHUNK + 1234);
+        // Two chunks and a bit were stored; only the sealed chunks count.
+        let (ranges, out) = resume(&data, 2 * CHUNK + 999, 2).await;
+        assert_eq!(ranges, vec![2 * CHUNK - 1], "resumes one byte early");
+        assert!(out.unwrap() == data);
+    }
+
+    /// Interrupted after the last full chunk of a track whose size is a multiple of the chunk
+    /// size: the .part already holds everything, and the resume must finish it (not loop on 416).
+    #[tokio::test]
+    async fn resume_with_the_whole_track_stored_finishes() {
+        use crate::mcache::CHUNK;
+        let data = crate::mcache::tests::sample(2 * CHUNK);
+        let (ranges, out) = resume(&data, 2 * CHUNK, 2).await;
+        assert_eq!(ranges, vec![2 * CHUNK - 1]);
+        assert!(out.unwrap() == data);
     }
 }

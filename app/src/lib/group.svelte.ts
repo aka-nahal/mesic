@@ -14,10 +14,11 @@ import { driftStep, initialDrift } from './drift';
 import { endedText, skipMode } from './groupqueue';
 import { settings } from './settings.svelte';
 import { rest } from './rest';
+import { api } from './api';
 import { toast, toastError } from './toast.svelte';
-import { getTrack, stubTrack } from './tracks';
+import { getSessionTrack, getTrack, stubTrack } from './tracks';
 import { load, save } from './store';
-import type { ClientMsg, GroupMode, GroupPermissions, GroupRecap, GroupState, Id, PermissionPreset, QueueItem, Track } from './types';
+import type { ClientMsg, GroupMode, GroupPermissions, GroupRecap, GroupState, Id, PermissionPreset, QueueItem, StreamUrl, Tier, Track } from './types';
 
 export const REACTIONS = ['🔥', '❤️', '😂', '🙌', '💃', '🤯'];
 /** Start preloading the next item this long before the current one ends. */
@@ -48,11 +49,13 @@ class Group {
 	now = $state(Date.now());
 	/** Last measured drift (ms), for the session screen. */
 	drift = $state<number | null>(null);
+	/** The sleep timer silenced this device; the session goes on (Play rejoins). */
+	localPaused = $state(false);
 
 	me = $derived(this.st?.members.find((m) => m.id === this.memberId));
 	isHost = $derived(!!this.me?.is_host);
-	/** This device plays audio: everyone in Listen together, only the host in a Jam. Guests can't stream. */
-	audible = $derived(!!this.st && !this.guest && (this.st.mode === 'listen_together' || this.isHost));
+	/** This device plays audio: everyone in Listen together (guests too), only the host in a Jam. */
+	audible = $derived(!!this.st && !this.localPaused && (this.st.mode === 'listen_together' || this.isHost));
 	active = $derived(!!this.code && !this.ended);
 	nowTrack = $derived(this.st?.now_playing ? this.trackOf(this.st.now_playing) : undefined);
 
@@ -145,6 +148,7 @@ class Group {
 		this.vote = null;
 		this.loadedItem = null;
 		this.anchor = '';
+		this.localPaused = false;
 		if (!guest) save('mesic.group', { code: r.code });
 		connect.suspended = true;
 		await playback.setPlaying(false);
@@ -157,11 +161,32 @@ class Group {
 
 	private onState(st: GroupState) {
 		this.st = st;
-		if (!this.guest) {
-			const ids = [st.now_playing, ...st.queue].filter((i): i is QueueItem => !!i).map((i) => i.track_id);
-			for (const id of ids)
-				if (!this.tracks[id]) void getTrack(id).then((t) => t && (this.tracks[id] = t));
-		}
+		const ids = [st.now_playing, ...st.queue].filter((i): i is QueueItem => !!i).map((i) => i.track_id);
+		for (const id of ids)
+			if (!this.tracks[id]) void this.track(id).then((t) => t && (this.tracks[id] = t));
+		this.reconcile();
+	}
+
+	/** Metadata of a session track (the session endpoints accept the guest pass too). */
+	private track(id: Id) {
+		return getSessionTrack(this.code ?? '', id, this.guest);
+	}
+
+	/** Stream URL of a session track; members fall back to their own access on older servers. */
+	streamUrl(id: Id, tier: Tier): Promise<StreamUrl> {
+		const p = api.groupStreamUrl(this.code ?? '', id, tier, this.guest);
+		return this.guest ? p : p.catch(() => api.streamUrl(id, tier));
+	}
+
+	/** Sleep timer: stop this device's audio only. */
+	pauseLocal() {
+		this.localPaused = true;
+		this.reconcile();
+	}
+	/** Back in sync after pauseLocal. */
+	resumeLocal() {
+		this.localPaused = false;
+		this.anchor = '';
 		this.reconcile();
 	}
 
@@ -277,7 +302,7 @@ class Group {
 		const key = `${np.item_id}|${st.state}|${st.state === 'playing' ? st.position_ms - st.server_time_ms : st.position_ms}`;
 		if (key === this.anchor) return;
 		this.anchor = key;
-		const track = this.tracks[np.track_id] ?? (await getTrack(np.track_id)) ?? stubTrack(np.track_id, np.duration_ms);
+		const track = this.tracks[np.track_id] ?? (await this.track(np.track_id)) ?? stubTrack(np.track_id, np.duration_ms);
 		const L = settings.latencyMs;
 		const fresh = np.item_id !== this.loadedItem;
 		this.loadedItem = np.item_id;
@@ -342,7 +367,7 @@ const groupRemote: Remote = {
 		return group.nowTrack;
 	},
 	get playing() {
-		return group.st?.state === 'playing';
+		return !group.localPaused && group.st?.state === 'playing';
 	},
 	get positionMs() {
 		return group.audible ? playback.positionMs : group.positionNow();
@@ -350,7 +375,8 @@ const groupRemote: Remote = {
 	get label() {
 		return `Group session ${group.code ?? ''}`;
 	},
-	toggle: () => group.togglePlay(),
+	// After the sleep timer silenced this device, Play rejoins the session instead of pausing it.
+	toggle: () => (group.localPaused ? group.resumeLocal() : group.togglePlay()),
 	next: () => group.skip(),
 	prev: () => group.act({ type: 'group_seek', position_ms: 0 }),
 	seek: (ms) => group.act({ type: 'group_seek', position_ms: Math.max(0, Math.round(ms)) }),
@@ -367,7 +393,9 @@ const groupRemote: Remote = {
 	ended() {
 		const np = group.st?.now_playing;
 		if (np) group.act({ type: 'group_track_ended', item_id: np.item_id }, true);
-	}
+	},
+	sleep: () => group.pauseLocal(),
+	streamUrl: (id, tier) => group.streamUrl(id, tier)
 };
 
 export const initGroup = () => group.init();

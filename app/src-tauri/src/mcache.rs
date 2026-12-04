@@ -19,6 +19,7 @@ use aes_gcm::{
     aead::{rand_core::RngCore, Aead, KeyInit, OsRng, Payload},
     Aes256Gcm, Nonce,
 };
+use hmac::{Hmac, Mac};
 use sha2::{Digest, Sha256};
 
 pub const CHUNK: usize = 64 * 1024;
@@ -35,16 +36,38 @@ pub struct Key {
     cipher: Aes256Gcm,
     /// Short id of the key, stored next to each download to detect key changes.
     pub fingerprint: String,
+    /// HMAC key for the licence state in offline.db (see `Key::sign`).
+    mac: [u8; 32],
 }
 
 impl Key {
     pub fn from_download_key(k: &str) -> Self {
         let aes = Sha256::new().chain_update(b"mesic-mcache-v1\0").chain_update(k.as_bytes()).finalize();
         let fp = Sha256::new().chain_update(b"mesic-key-id\0").chain_update(k.as_bytes()).finalize();
+        let mac = Sha256::new().chain_update(b"mesic-license-mac-v1\0").chain_update(k.as_bytes()).finalize();
         Key {
             cipher: Aes256Gcm::new_from_slice(&aes).expect("32-byte key"),
             fingerprint: fp[..8].iter().map(|b| format!("{b:02x}")).collect(),
+            mac: mac.into(),
         }
+    }
+
+    fn hmac(&self, data: &[u8]) -> Hmac<Sha256> {
+        let mut m = <Hmac<Sha256> as Mac>::new_from_slice(&self.mac).expect("any key length");
+        m.update(data);
+        m
+    }
+
+    /// HMAC-SHA256 of `data` (hex), so local state can't be edited without the download key.
+    pub fn sign(&self, data: &[u8]) -> String {
+        self.hmac(data).finalize().into_bytes().iter().map(|b| format!("{b:02x}")).collect()
+    }
+
+    /// Constant-time check of a `sign` tag.
+    pub fn verify(&self, data: &[u8], tag: &str) -> bool {
+        let bytes: Option<Vec<u8>> =
+            (0..tag.len()).step_by(2).map(|i| tag.get(i..i + 2).and_then(|h| u8::from_str_radix(h, 16).ok())).collect();
+        bytes.is_some_and(|b| self.hmac(data).verify_slice(&b).is_ok())
     }
 }
 

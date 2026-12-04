@@ -188,8 +188,8 @@
 		<p class="mt-2 text-center text-xs text-neutral-500">
 			{#if group.audible}
 				{st.mode === 'jam' ? 'Playing out loud on this device' : `Playing in sync on this device${group.drift !== null ? ` · ${Math.abs(group.drift)} ms off` : ''}${settings.latencyMs ? ` · latency ${settings.latencyMs} ms` : ''}`}
-			{:else if group.guest && st.mode === 'listen_together'}
-				Guests follow along here; sign in to hear the music on this device
+			{:else if group.localPaused}
+				Sleep timer stopped the music on this device; the session goes on · Play rejoins
 			{:else}
 				Playing on {st.members.find((m) => m.is_host)?.name ?? 'the host'}'s device
 			{/if}

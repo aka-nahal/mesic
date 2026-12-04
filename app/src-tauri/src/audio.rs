@@ -334,6 +334,23 @@ struct Ctl {
     next: Option<String>,
     /// URL the deck switched to by itself; the frontend's load() of it is then a no-op.
     handoff: Option<String>,
+    /// Token of the newest load request (the frontend numbers them); older ones are dropped.
+    load_token: u64,
+}
+
+impl Ctl {
+    /// Registers load request `token`; false when a newer one was already requested.
+    fn claim_load(&mut self, token: Option<u64>) -> bool {
+        let Some(t) = token else { return true };
+        if t < self.load_token { return false }
+        self.load_token = t;
+        true
+    }
+
+    /// Whether load request `token` is still the newest (checked again after the slow open).
+    fn is_latest_load(&self, token: Option<u64>) -> bool {
+        token.is_none_or(|t| t == self.load_token)
+    }
 }
 
 pub struct Engine {
@@ -600,12 +617,13 @@ fn set_playback(app: &AppHandle, playing: bool) {
 
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
-pub async fn player_load(app: AppHandle, engine: State<'_, Engine>, url: String, start_ms: u64, gain_db: Option<f32>, title: String, artist: String, album: String) -> Res<()> {
-    controls(&app, move |c| {
-        let _ = c.set_metadata(MediaMetadata { title: Some(&title), artist: Some(&artist), album: Some(&album), ..Default::default() });
-    });
+pub async fn player_load(app: AppHandle, engine: State<'_, Engine>, url: String, start_ms: u64, gain_db: Option<f32>, title: String, artist: String, album: String, token: Option<u64>) -> Res<()> {
     {
         let mut c = engine.ctl.lock().unwrap();
+        if !c.claim_load(token) { return Ok(()) } // superseded before it started
+        controls(&app, move |c| {
+            let _ = c.set_metadata(MediaMetadata { title: Some(&title), artist: Some(&artist), album: Some(&album), ..Default::default() });
+        });
         let handoff = c.handoff.take();
         if handoff.as_deref() == Some(url.as_str()) && start_ms == 0 { return Ok(()) } // already playing (gapless/crossfade)
         if c.next.as_deref() == Some(url.as_str()) {
@@ -622,6 +640,8 @@ pub async fn player_load(app: AppHandle, engine: State<'_, Engine>, url: String,
     }
     let track = engine.open(url, start_ms, gain_db).await?;
     let mut c = engine.ctl.lock().unwrap();
+    // A newer load was requested while this one was opening (opens finish in any order).
+    if !c.is_latest_load(token) { return Ok(()) }
     c.next = None; // a fresh load drops the preloaded track; the frontend preloads again
     let seq = engine.send(&mut c, Cmd::Load(track));
     c.load_seq = seq;
@@ -735,6 +755,19 @@ mod tests {
             }
         });
         format!("http://{addr}/x")
+    }
+
+    /// Two loads in flight (B requested first, C second): whichever open finishes last, only C
+    /// is applied, and a request that arrives after a newer one is dropped up front.
+    #[test]
+    fn only_the_newest_load_wins() {
+        let mut c = Ctl::default();
+        assert!(c.claim_load(Some(1))); // B starts opening (slow network stream)
+        assert!(c.claim_load(Some(2))); // C starts opening (local download)
+        assert!(c.is_latest_load(Some(2))); // C finishes first: applied
+        assert!(!c.is_latest_load(Some(1))); // B finishes later: dropped
+        assert!(!c.claim_load(Some(1)), "a stale request is refused before opening");
+        assert!(c.claim_load(None) && c.is_latest_load(None), "untokened loads keep working");
     }
 
     #[test]

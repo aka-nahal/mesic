@@ -86,11 +86,14 @@
 
 <section class="mb-6 space-y-2">
 	<h2 class="font-semibold">Sleep timer</h2>
+	{#if !playback.sleepAvailable}
+		<p class="text-sm text-neutral-400">Music is playing on another device; set the sleep timer there.</p>
+	{/if}
 	<div class="flex flex-wrap gap-2">
 		{#each sleepOptions as m (m)}
-			<button onclick={() => playback.setSleep(m)} class="rounded-full bg-neutral-800 px-3 py-1 text-sm">{m} min</button>
+			<button onclick={() => playback.setSleep(m)} disabled={!playback.sleepAvailable} class="rounded-full bg-neutral-800 px-3 py-1 text-sm disabled:opacity-50">{m} min</button>
 		{/each}
-		<button onclick={() => playback.setSleep('track')} aria-pressed={playback.sleep === 'track'} class="rounded-full px-3 py-1 text-sm {playback.sleep === 'track' ? 'bg-lime-400 text-black' : 'bg-neutral-800'}">End of track</button>
+		<button onclick={() => playback.setSleep('track')} disabled={!playback.sleepAvailable} aria-pressed={playback.sleep === 'track'} class="rounded-full px-3 py-1 text-sm {playback.sleep === 'track' ? 'bg-lime-400 text-black' : 'bg-neutral-800'} disabled:opacity-50">End of track</button>
 		{#if playback.sleep !== null}<button onclick={() => playback.setSleep(null)} class="rounded-full bg-neutral-800 px-3 py-1 text-sm">Off</button>{/if}
 	</div>
 	{#if typeof playback.sleep === 'number'}
