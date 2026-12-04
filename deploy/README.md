@@ -1,6 +1,6 @@
 # Deploying Mesic
 
-One container: the `mesic-server` binary plus a static ffmpeg on a distroless
+One container: the `mesic-server` binary plus a small audio-only ffmpeg (built from source) on a distroless
 (`cc-debian12`) base, running as uid/gid 65532. Image built by
 `.github/workflows/image.yml` and published as `ghcr.io/aka-nahal/mesic`.
 
@@ -46,7 +46,7 @@ Coolify uses it automatically. Set the domain to port 8080.
 | `MUSIC_DIR` | `/music` | |
 | `DATA_DIR` | `/data` | |
 | `PORT` | `8080` | |
-| `FFMPEG_PATH` | `/usr/local/bin/ffmpeg` | Static ffmpeg build included in the image. |
+| `FFMPEG_PATH` | `/usr/local/bin/ffmpeg` | Audio-only ffmpeg built into the image. |
 | `TRANSCODE_WORKERS` | `1` | Background pre-build workers. |
 | `PREBUILD_TIERS` | `normal` | Comma list of `low`, `normal`, `high`. |
 | `RUST_LOG` | `info` | |

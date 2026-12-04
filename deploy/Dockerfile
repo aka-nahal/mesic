@@ -5,7 +5,7 @@
 # RUNTIME_TAG: "debug-nonroot" (default) adds a ~2 MB busybox shell so Coolify
 # scheduled tasks (run via `sh -c`) work for backups; "nonroot" has no shell.
 ARG RUNTIME_TAG=debug-nonroot
-ARG FFMPEG_VERSION=7.0.2
+ARG FFMPEG_VERSION=7.1.1
 ARG CHEF_IMAGE=lukemathwalker/cargo-chef:0.1.78-rust-1-bookworm
 
 # ---------------------------------------------------------------------------
@@ -32,27 +32,31 @@ RUN cargo build --release --locked -p mesic-server \
  && install -D -m 0755 target/release/mesic-server /out/mesic-server
 
 # ---------------------------------------------------------------------------
-# Pinned static ffmpeg (johnvansickle.com, GPLv3), checksum verified
 # ---------------------------------------------------------------------------
-# Runs on the build platform (no emulation); the chef image already has curl/xz.
-FROM --platform=$BUILDPLATFORM ${CHEF_IMAGE} AS ffmpeg
-ARG TARGETARCH
+# Minimal audio-only ffmpeg built from source (~2.5 MB, links only libc/libm,
+# which distroless/cc provides). Covers the decoders the scanner accepts and
+# the AAC/MP4 encoder the transcoder uses.
+FROM ${CHEF_IMAGE} AS ffmpeg
 ARG FFMPEG_VERSION
-ARG FFMPEG_SHA256_amd64=abda8d77ce8309141f83ab8edf0596834087c52467f6badf376a6a2a4c87cf67
-ARG FFMPEG_SHA256_arm64=f4149bb2b0784e30e99bdda85471c9b5930d3402014e934a5098b41d0f7201b1
+ARG FFMPEG_SHA256=733984395e0dbbe5c046abda2dc49a5544e7e0e1e2366bba849222ae9e3a03b1
 WORKDIR /tmp/ffmpeg
+RUN apt-get update && apt-get install -y --no-install-recommends nasm && rm -rf /var/lib/apt/lists/*
 RUN set -eu; \
-    case "$TARGETARCH" in \
-      amd64) sum="$FFMPEG_SHA256_amd64" ;; \
-      arm64) sum="$FFMPEG_SHA256_arm64" ;; \
-      *) echo "unsupported TARGETARCH: $TARGETARCH" >&2; exit 1 ;; \
-    esac; \
-    f="ffmpeg-${FFMPEG_VERSION}-${TARGETARCH}-static.tar.xz"; \
-    # Current release lives in releases/, superseded ones move to old-releases/.
-    curl -fsSL --retry 3 -o "$f" "https://johnvansickle.com/ffmpeg/releases/$f" \
-      || curl -fsSL --retry 3 -o "$f" "https://johnvansickle.com/ffmpeg/old-releases/$f"; \
-    echo "$sum  $f" | sha256sum -c -; \
-    tar -xJf "$f" --strip-components=1 --wildcards '*/ffmpeg'; \
+    f="ffmpeg-${FFMPEG_VERSION}.tar.xz"; \
+    curl -fsSL --retry 3 -o "$f" "https://ffmpeg.org/releases/$f"; \
+    echo "$FFMPEG_SHA256  $f" | sha256sum -c -; \
+    tar -xJf "$f" --strip-components=1; \
+    ./configure --disable-everything --disable-autodetect --disable-doc --disable-debug \
+      --disable-ffplay --disable-ffprobe --disable-avdevice --disable-swscale --disable-network \
+      --enable-small --enable-swresample \
+      --enable-protocol=file,pipe \
+      --enable-demuxer=mp3,flac,mov,ogg,wav,aac,aiff,matroska,w64,caf \
+      --enable-decoder=mp3,mp3float,flac,aac,aac_fixed,alac,vorbis,opus,pcm_s16le,pcm_s24le,pcm_s32le,pcm_f32le,pcm_s16be,pcm_s24be,pcm_u8 \
+      --enable-parser=mpegaudio,flac,aac,vorbis,opus \
+      --enable-encoder=aac --enable-muxer=mp4,ipod \
+      --enable-filter=abuffer,abuffersink,aresample,aformat,anull; \
+    make -j"$(nproc)"; \
+    strip ffmpeg; \
     install -D -m 0755 ffmpeg /out/ffmpeg
 
 # Empty volume mount points owned by the distroless nonroot user.
@@ -74,7 +78,9 @@ ENV MUSIC_DIR=/music \
     FFMPEG_PATH=/usr/local/bin/ffmpeg \
     TRANSCODE_WORKERS=1 \
     PREBUILD_TIERS=normal \
-    RUST_LOG=info
+    RUST_LOG=info \
+    # Two malloc arenas keep idle RSS ~15 MB instead of ~60 MB after scans.
+    MALLOC_ARENA_MAX=2
 
 USER 65532:65532
 WORKDIR /data
