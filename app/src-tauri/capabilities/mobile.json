@@ -1,0 +1,7 @@
+{
+  "identifier": "mobile-audio",
+  "description": "Native mobile audio playback",
+  "windows": ["main"],
+  "platforms": ["android", "iOS"],
+  "permissions": ["native-audio:default"]
+}

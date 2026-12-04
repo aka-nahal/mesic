@@ -1,0 +1,60 @@
+<script lang="ts">
+	import { api, fmtTime } from '$lib/api';
+	import { playback } from '$lib/playback.svelte';
+	import type { Playlist, Track } from '$lib/types';
+	import Icon from './Icon.svelte';
+
+	let { tracks, onremove }: { tracks: Track[]; onremove?: (position: number) => void } = $props();
+	let menu = $state<number | null>(null);
+	let liked = $state<Record<number, boolean>>({});
+	let lists = $state<Playlist[] | null>(null);
+	const isLiked = (t: Track) => liked[t.id] ?? t.liked;
+
+	async function like(t: Track) {
+		const v = !isLiked(t);
+		liked[t.id] = v;
+		await api.setLiked(t.id, v).catch(() => (liked[t.id] = !v));
+	}
+	function close() {
+		menu = null;
+		lists = null;
+	}
+</script>
+
+<ul>
+	{#each tracks as t, i (t.id + ':' + i)}
+		<li class="flex items-center gap-2 rounded px-1 py-2 hover:bg-neutral-900">
+			<button class="min-w-0 flex-1 text-left" onclick={() => playback.playTracks(tracks, i)} aria-label="Play {t.title}">
+				<div class="truncate {playback.current?.id === t.id ? 'text-lime-400' : ''}">{t.title}</div>
+				<div class="truncate text-xs text-neutral-400">{t.artist} · {fmtTime(t.duration_ms)}</div>
+			</button>
+			<button onclick={() => like(t)} aria-label={isLiked(t) ? 'Unlike' : 'Like'} aria-pressed={isLiked(t)} class="p-2 {isLiked(t) ? 'text-lime-400' : 'text-neutral-500'}">
+				<Icon name="heart" size={20} />
+			</button>
+			<div class="relative">
+				<button onclick={() => (menu === i ? close() : (menu = i))} aria-label="More options for {t.title}" aria-expanded={menu === i} class="p-2 text-neutral-400">
+					<Icon name="more" size={20} />
+				</button>
+				{#if menu === i}
+					<div class="absolute right-0 z-20 max-h-72 w-48 overflow-y-auto rounded bg-neutral-800 py-1 text-sm shadow-lg">
+						{#if lists}
+							{#each lists as p (p.id)}
+								<button class="block w-full px-3 py-2 text-left hover:bg-neutral-700" onclick={() => { api.playlistAdd(p.id, [t.id]); close(); }}>{p.name}</button>
+							{:else}
+								<p class="px-3 py-2 text-neutral-400">No playlists</p>
+							{/each}
+						{:else}
+							<button class="block w-full px-3 py-2 text-left hover:bg-neutral-700" onclick={() => { playback.playNext([t]); close(); }}>Play next</button>
+							<button class="block w-full px-3 py-2 text-left hover:bg-neutral-700" onclick={() => { playback.enqueue([t]); close(); }}>Add to queue</button>
+							<button class="block w-full px-3 py-2 text-left hover:bg-neutral-700" onclick={async () => (lists = await api.playlists())}>Add to playlist…</button>
+							<a class="block px-3 py-2 hover:bg-neutral-700" href="/album/{t.album_id}">Go to album</a>
+							{#if onremove}
+								<button class="block w-full px-3 py-2 text-left hover:bg-neutral-700" onclick={() => { onremove(i); close(); }}>Remove from playlist</button>
+							{/if}
+						{/if}
+					</div>
+				{/if}
+			</div>
+		</li>
+	{/each}
+</ul>

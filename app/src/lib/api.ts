@@ -1,0 +1,46 @@
+// All server calls go through Rust (tokens never reach the webview).
+import { invoke } from '@tauri-apps/api/core';
+import type { Album, Artist, HomeSection, Id, Lyrics, PlayReport, Playlist, SearchResults, Session, StreamUrl, Tier, Track, User } from './types';
+
+export const api = {
+	session: () => invoke<Session | null>('session'),
+	login: (server: string, username: string, password: string) => invoke<User>('login', { server, username, password }),
+	logout: () => invoke<void>('logout'),
+	home: () => invoke<HomeSection[]>('home'),
+	artists: () => invoke<Artist[]>('artists'),
+	artist: (id: Id) => invoke<{ artist: Artist; albums: Album[] }>('artist', { id }),
+	albums: (sort: 'newest' | 'name' = 'name') => invoke<Album[]>('albums', { sort }),
+	album: (id: Id) => invoke<{ album: Album; tracks: Track[] }>('album', { id }),
+	search: (q: string) => invoke<SearchResults>('search', { q }),
+	recentSearches: () => invoke<string[]>('recent_searches'),
+	setLiked: (id: Id, liked: boolean) => invoke<void>('set_liked', { id, liked }),
+	liked: () => invoke<Track[]>('liked'),
+	playlists: () => invoke<Playlist[]>('playlists'),
+	playlist: (id: Id) => invoke<{ playlist: Playlist; tracks: Track[] }>('playlist', { id }),
+	createPlaylist: (name: string) => invoke<Playlist>('create_playlist', { name }),
+	playlistAdd: (id: Id, trackIds: Id[]) => invoke<void>('playlist_add', { id, trackIds }),
+	playlistRemove: (id: Id, positions: number[]) => invoke<void>('playlist_remove', { id, positions }),
+	reportPlay: (report: PlayReport) => invoke<void>('report_play', { report }),
+	streamUrl: (id: Id, tier: Tier) => invoke<StreamUrl>('stream_url', { id, tier }),
+	lyrics: (id: Id) => invoke<Lyrics>('lyrics', { id }),
+	platform: () => invoke<string>('platform')
+};
+
+const covers = new Map<string, Promise<string>>();
+/** Cover art as an in-memory blob URL (the endpoint needs the Bearer token). */
+export function coverUrl(coverId: string | null | undefined, size = 300): Promise<string> | null {
+	if (!coverId) return null;
+	const key = `${coverId}@${size}`;
+	let p = covers.get(key);
+	if (!p) {
+		p = invoke<ArrayBuffer>('cover', { coverId, size }).then((b) => URL.createObjectURL(new Blob([b])));
+		p.catch(() => covers.delete(key));
+		covers.set(key, p);
+	}
+	return p;
+}
+
+export const fmtTime = (ms: number) => {
+	const s = Math.max(0, Math.floor(ms / 1000));
+	return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+};

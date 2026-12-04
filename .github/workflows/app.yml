@@ -114,7 +114,7 @@ jobs:
         working-directory: app
       - name: Generate Android project
         working-directory: app
-        run: npx tauri android init --ci
+        run: npx tauri android init --ci && bash src-tauri/mobile/android/patch.sh
       - name: Build debug APK
         if: github.event_name == 'workflow_dispatch'
         working-directory: app

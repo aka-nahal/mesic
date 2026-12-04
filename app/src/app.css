@@ -1,0 +1,6 @@
+@import 'tailwindcss';
+
+:root { color-scheme: dark; }
+html, body { background: #0a0a0a; color: #e5e5e5; overscroll-behavior: none; }
+body { padding-top: env(safe-area-inset-top); -webkit-tap-highlight-color: transparent; }
+:focus-visible { outline: 2px solid #a3e635; outline-offset: 2px; }
