@@ -29,7 +29,7 @@ For options 1 and 3, add the volumes under **Persistent Storage**:
 
 | Container path | Purpose |
 |---|---|
-| `/music` | Music library. A host directory, which can be read-only unless you use admin uploads. |
+| `/music` | Music library, mounted read-write so the admin file manager and tag editor can change it. Add `:ro` to lock it. |
 | `/data` | SQLite DBs, transcodes, cover cache, backups. A named volume. |
 
 The image has its own `HEALTHCHECK` (`mesic-server healthcheck`, which calls `GET /health`).

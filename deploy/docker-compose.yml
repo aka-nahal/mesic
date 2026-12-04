@@ -12,7 +12,7 @@ services:
     ports:
       - "${HOST_PORT:-8080}:8080"   # on Coolify you can drop this and just set the domain to port 8080
     volumes:
-      - ${MUSIC_HOST_DIR:-./music}:/music:ro
+      - ${MUSIC_HOST_DIR:-./music}:/music
       - mesic-data:/data
     environment:
       MUSIC_DIR: /music
