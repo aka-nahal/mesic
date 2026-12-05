@@ -2722,7 +2722,7 @@ dependencies = [
 
 [[package]]
 name = "mesic-api-client"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "mesic-core",
  "reqwest 0.12.28",
@@ -2734,7 +2734,7 @@ dependencies = [
 
 [[package]]
 name = "mesic-app"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "aes-gcm",
  "futures-util",
@@ -2766,7 +2766,7 @@ dependencies = [
 
 [[package]]
 name = "mesic-core"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "serde",
  "serde_json",
