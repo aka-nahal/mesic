@@ -501,8 +501,9 @@ main, .foot { position: relative; z-index: 2; }
 .foot-bottom { margin-top: 46px; padding: 40px 0 72px; border-top: 1px solid var(--tint); display: flex; align-items: center; justify-content: space-between; gap: 24px 40px; flex-wrap: wrap; }
 .foot-bottom p { font-size: 16px; color: var(--muted); }
 .foot-bottom nav { display: flex; gap: 28px; }
+.foot-bottom p a { color: var(--pink-text); }
 .foot-bottom nav a { font-size: 13px; color: var(--pink-text); }
-.foot-bottom nav a:hover { text-decoration: underline; }
+.foot-bottom a:hover { text-decoration: underline; }
 
 /* =====================================================================
    MOTION LAYOUT (desktop, JS + libraries loaded, motion allowed)
