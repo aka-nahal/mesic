@@ -9,6 +9,16 @@ ARG FFMPEG_VERSION=7.1.1
 ARG CHEF_IMAGE=lukemathwalker/cargo-chef:0.1.78-rust-1-bookworm
 
 # ---------------------------------------------------------------------------
+# Web player: the SvelteKit app (app/) built for the browser, embedded in the server binary
+# ---------------------------------------------------------------------------
+FROM --platform=$BUILDPLATFORM node:22-bookworm-slim AS web
+WORKDIR /app
+COPY app/package.json app/package-lock.json ./
+RUN npm ci --no-audit --no-fund
+COPY app/ ./
+RUN npm run build
+
+# ---------------------------------------------------------------------------
 # Rust build with cargo-chef dependency caching
 # ---------------------------------------------------------------------------
 FROM ${CHEF_IMAGE} AS chef
@@ -28,6 +38,7 @@ FROM chef AS builder
 COPY --from=planner /src/recipe.json recipe.json
 RUN cargo chef cook --release --locked -p mesic-server --recipe-path recipe.json
 COPY . .
+COPY --from=web /app/build app/build
 # Commit shown by GET /api/v1/version (optional; empty = unknown).
 ARG GIT_SHA=""
 RUN cargo build --release --locked -p mesic-server \

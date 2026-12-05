@@ -1,5 +1,5 @@
 //! Authentication: argon2 passwords, JWT access + rotated refresh tokens (apps),
-//! cookie sessions (admin panel), login rate limiting and axum extractors.
+//! cookie sessions (admin panel and web player), login rate limiting and axum extractors.
 use crate::db::now;
 use crate::error::{AppError, AppResult};
 use crate::state::AppState;
@@ -23,6 +23,9 @@ pub const ACCESS_TTL: i64 = 15 * 60;
 pub const REFRESH_TTL: i64 = 30 * 24 * 3600;
 pub const SESSION_TTL: i64 = 7 * 24 * 3600;
 pub const SESSION_COOKIE: &str = "mesic_session";
+/// Web player session cookie (a `sessions` row of kind 'player'; never valid for the admin panel).
+pub const PLAYER_COOKIE: &str = "mesic_player";
+pub const PLAYER_SESSION_TTL: i64 = 30 * 24 * 3600;
 const LOGIN_LIMIT_PER_MIN: u32 = 10;
 
 /// Random URL-safe token with `bytes` bytes of entropy.
@@ -445,6 +448,8 @@ pub struct AuthUser {
     pub device_id: Option<String>,
     /// Token generation the access token was issued for.
     pub token_gen: i64,
+    /// Authenticated by the web player cookie (not a Bearer token).
+    pub via_cookie: bool,
 }
 
 impl AuthUser {
@@ -477,6 +482,7 @@ pub async fn user_from_claims(state: &AppState, c: Claims) -> AppResult<AuthUser
         role: parse_role(&role),
         device_id: c.did,
         token_gen: c.gen,
+        via_cookie: false,
     })
 }
 
@@ -499,7 +505,14 @@ pub async fn still_valid(state: &AppState, u: &AuthUser) -> bool {
 
 impl FromRequestParts<AppState> for AuthUser {
     type Rejection = AppError;
+    /// `Authorization: Bearer <jwt>`, else the web player cookie. A request that carries an
+    /// Authorization header is never authenticated by the cookie.
     async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, AppError> {
+        if !parts.headers.contains_key(header::AUTHORIZATION) {
+            if let Some(token) = cookie_value(&parts.headers, PLAYER_COOKIE) {
+                return player_session_user(state, parts, &token).await;
+            }
+        }
         let token = parts
             .headers
             .get(header::AUTHORIZATION)
@@ -511,7 +524,33 @@ impl FromRequestParts<AppState> for AuthUser {
     }
 }
 
-/// Authenticated admin (Bearer JWT). 401 when not logged in, 403 when not admin.
+/// Web player cookie login. State-changing requests must come from this origin (CSRF defence on
+/// top of SameSite=Strict); 403 otherwise.
+async fn player_session_user(state: &AppState, parts: &Parts, token: &str) -> AppResult<AuthUser> {
+    let row: Option<(Id, String, String, i64)> = sqlx::query_as(
+        "SELECT u.id, u.username, u.role, u.token_gen FROM sessions s JOIN users u ON u.id = s.user_id \
+         WHERE s.token_hash = ? AND s.kind = 'player' AND s.expires_at > ? AND u.disabled = 0",
+    )
+    .bind(sha256_hex(token))
+    .bind(now())
+    .fetch_optional(&state.db)
+    .await?;
+    let (id, username, role, token_gen) = row.ok_or(AppError::Unauthorized)?;
+    if crate::admin::check_origin(parts, state).is_err() {
+        return Err(AppError::Forbidden);
+    }
+    Ok(AuthUser {
+        id,
+        username,
+        role: parse_role(&role),
+        device_id: None,
+        token_gen,
+        via_cookie: true,
+    })
+}
+
+/// Authenticated admin (Bearer JWT only: the web player cookie is refused with 403). 401 when
+/// not logged in, 403 when not admin.
 #[derive(Debug, Clone)]
 pub struct AdminUser(pub AuthUser);
 
@@ -519,14 +558,14 @@ impl FromRequestParts<AppState> for AdminUser {
     type Rejection = AppError;
     async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, AppError> {
         let u = AuthUser::from_request_parts(parts, state).await?;
-        if u.role != Role::Admin {
+        if u.role != Role::Admin || u.via_cookie {
             return Err(AppError::Forbidden);
         }
         Ok(AdminUser(u))
     }
 }
 
-// ---------- Admin panel cookie sessions ----------
+// ---------- Cookie sessions (admin panel, web player) ----------
 
 /// Whether the admin cookie gets `Secure`: PUBLIC_URL is https, or the request reached the
 /// reverse proxy over HTTPS (`X-Forwarded-Proto: https`). Trusting the header is safe here: a
@@ -540,22 +579,69 @@ fn secure_cookie(state: &AppState, headers: &HeaderMap) -> bool {
             .is_some_and(|v| v.trim().eq_ignore_ascii_case("https"))
 }
 
-fn cookie(state: &AppState, headers: &HeaderMap, value: &str, max_age: i64) -> HeaderValue {
+/// The two cookie session kinds (`sessions.kind`), each with its own cookie.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SessionKind {
+    /// Admin panel (`mesic_session`, admins only).
+    Admin,
+    /// Web player (`mesic_player`, any user; /api/v1 only).
+    Player,
+}
+
+impl SessionKind {
+    fn cookie(self) -> &'static str {
+        match self {
+            SessionKind::Admin => SESSION_COOKIE,
+            SessionKind::Player => PLAYER_COOKIE,
+        }
+    }
+    fn db(self) -> &'static str {
+        match self {
+            SessionKind::Admin => "admin",
+            SessionKind::Player => "player",
+        }
+    }
+    fn ttl(self) -> i64 {
+        match self {
+            SessionKind::Admin => SESSION_TTL,
+            SessionKind::Player => PLAYER_SESSION_TTL,
+        }
+    }
+}
+
+fn cookie(
+    state: &AppState,
+    headers: &HeaderMap,
+    kind: SessionKind,
+    value: &str,
+    max_age: i64,
+) -> HeaderValue {
     let secure = if secure_cookie(state, headers) {
         "; Secure"
     } else {
         ""
     };
     HeaderValue::from_str(&format!(
-        "{SESSION_COOKIE}={value}; Path=/; HttpOnly; SameSite=Strict; Max-Age={max_age}{secure}"
+        "{}={value}; Path=/; HttpOnly; SameSite=Strict; Max-Age={max_age}{secure}",
+        kind.cookie()
     ))
     .expect("valid cookie")
 }
 
-/// Creates a session for `user_id`; returns the `Set-Cookie` header value to send
+/// Creates an admin panel session for `user_id`; returns the `Set-Cookie` header value to send
 /// (`headers`: the login request's, for `X-Forwarded-Proto`).
 pub async fn create_session(
     state: &AppState,
+    user_id: Id,
+    headers: &HeaderMap,
+) -> AppResult<HeaderValue> {
+    create_session_of(state, SessionKind::Admin, user_id, headers).await
+}
+
+/// Creates a session of `kind`; returns the `Set-Cookie` header value to send.
+pub async fn create_session_of(
+    state: &AppState,
+    kind: SessionKind,
     user_id: Id,
     headers: &HeaderMap,
 ) -> AppResult<HeaderValue> {
@@ -565,30 +651,46 @@ pub async fn create_session(
         .execute(&state.db)
         .await?;
     sqlx::query(
-        "INSERT INTO sessions(token_hash, user_id, expires_at, created_at) VALUES (?, ?, ?, ?)",
+        "INSERT INTO sessions(token_hash, user_id, expires_at, created_at, kind) VALUES (?, ?, ?, ?, ?)",
     )
     .bind(sha256_hex(&token))
     .bind(user_id)
-    .bind(now() + SESSION_TTL)
+    .bind(now() + kind.ttl())
     .bind(now())
+    .bind(kind.db())
     .execute(&state.db)
     .await?;
-    Ok(cookie(state, headers, &token, SESSION_TTL))
+    Ok(cookie(state, headers, kind, &token, kind.ttl()))
 }
 
-/// Deletes the request's session; returns the `Set-Cookie` value that clears the cookie.
+/// Deletes the request's admin session; returns the `Set-Cookie` value that clears the cookie.
 pub async fn destroy_session(state: &AppState, headers: &HeaderMap) -> AppResult<HeaderValue> {
-    if let Some(t) = session_token(headers) {
-        sqlx::query("DELETE FROM sessions WHERE token_hash = ?")
+    destroy_session_of(state, SessionKind::Admin, headers).await
+}
+
+/// Deletes the request's session of `kind`; returns the `Set-Cookie` value that clears it.
+pub async fn destroy_session_of(
+    state: &AppState,
+    kind: SessionKind,
+    headers: &HeaderMap,
+) -> AppResult<HeaderValue> {
+    if let Some(t) = cookie_value(headers, kind.cookie()) {
+        sqlx::query("DELETE FROM sessions WHERE token_hash = ? AND kind = ?")
             .bind(sha256_hex(&t))
+            .bind(kind.db())
             .execute(&state.db)
             .await?;
     }
-    Ok(cookie(state, headers, "", 0))
+    Ok(cookie(state, headers, kind, "", 0))
 }
 
-/// Value of the session cookie, if present.
+/// Value of the admin session cookie, if present.
 pub fn session_token(headers: &HeaderMap) -> Option<String> {
+    cookie_value(headers, SESSION_COOKIE)
+}
+
+/// Value of cookie `name`, if present and not empty.
+pub fn cookie_value(headers: &HeaderMap, name: &str) -> Option<String> {
     headers
         .get_all(header::COOKIE)
         .iter()
@@ -596,7 +698,7 @@ pub fn session_token(headers: &HeaderMap) -> Option<String> {
         .flat_map(|v| v.split(';'))
         .find_map(|c| {
             c.trim()
-                .strip_prefix(SESSION_COOKIE)?
+                .strip_prefix(name)?
                 .strip_prefix('=')
                 .map(String::from)
         })
@@ -619,7 +721,7 @@ impl FromRequestParts<AppState> for AdminSession {
         };
         let row: Option<(Id, String, String)> = sqlx::query_as(
             "SELECT u.id, u.username, u.role FROM sessions s JOIN users u ON u.id = s.user_id \
-             WHERE s.token_hash = ? AND s.expires_at > ? AND u.disabled = 0",
+             WHERE s.token_hash = ? AND s.kind = 'admin' AND s.expires_at > ? AND u.disabled = 0",
         )
         .bind(sha256_hex(&token))
         .bind(now())

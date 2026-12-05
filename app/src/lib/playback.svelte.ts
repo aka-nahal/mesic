@@ -5,7 +5,8 @@ import { listen } from '@tauri-apps/api/event';
 import { api } from './api';
 import { autoplayAfter } from './discovery';
 import { downloads } from './downloads.svelte';
-import { createPlayer, eqGains, nextLoadToken, type Player, type PlayerCaps } from './player';
+import { createPlayer, eqGains, nextLoadToken, type MediaKey, type Player, type PlayerCaps } from './player';
+import { isTauri } from './platform';
 import { preloadKey } from './player/gapless';
 import * as Q from './queue';
 import { settings, streamTier } from './settings.svelte';
@@ -97,13 +98,14 @@ class Playback {
 		await p.setVolume(settings.volume);
 		this.caps = p.capabilities();
 		await this.applyAudio();
-		void listen<string>('media-key', (e) => {
-			const k = e.payload;
-			if (k === 'toggle') this.toggle();
-			else if (k === 'play' && !this.playing) this.toggle();
-			else if (k === 'pause' && this.playing) this.toggle();
-			else if (k === 'next') this.next();
-			else if (k === 'previous') this.prev();
+		// OS media controls: Rust sends them as events in the app, the browser engine reports
+		// its Media Session actions itself.
+		if (isTauri) void listen<string>('media-key', (e) => this.mediaKey({ key: e.payload } as MediaKey));
+		p.onMediaKey?.((k) => this.mediaKey(k));
+		p.onPausedExternally?.(() => {
+			if (!this.playing) return;
+			this.playing = false;
+			this.changes++;
 		});
 		// Resume where we left off (paused).
 		const r = load('mesic.resume', { tracks: [] as Track[], index: -1, pos: 0, repeat: 'off' as Q.Repeat });
@@ -112,6 +114,15 @@ class Playback {
 			this.q.repeat = r.repeat;
 			await this.loadCurrent(r.pos, false).catch(() => {});
 		}
+	}
+
+	private mediaKey(k: MediaKey) {
+		if (k.key === 'toggle') void this.toggle();
+		else if (k.key === 'play' && !this.playing) void this.toggle();
+		else if (k.key === 'pause' && this.playing) void this.toggle();
+		else if (k.key === 'next') this.next();
+		else if (k.key === 'previous') this.prev();
+		else if (k.key === 'seek') void this.seek(k.ms);
 	}
 
 	/** The engine (group sync drives it directly). */
@@ -237,7 +248,7 @@ class Playback {
 		try {
 			const url = await this.url(t);
 			if (seq !== this.loadSeq) return; // superseded while loading
-			await this.player.load(url, startMs, { title: t.title, artist: t.artist, album: t.album, gainDb: t.gain_db }, seq);
+			await this.player.load(url, startMs, { title: t.title, artist: t.artist, album: t.album, gainDb: t.gain_db, coverId: t.cover_id }, seq);
 			if (seq !== this.loadSeq || this.ext !== t) return;
 			if (start === 'play') {
 				await this.player.play();
@@ -364,7 +375,7 @@ class Playback {
 		try {
 			const url = await this.url(t);
 			if (seq !== this.loadSeq) return;
-			await this.player.load(url, startMs, { title: t.title, artist: t.artist, album: t.album, gainDb: t.gain_db }, seq);
+			await this.player.load(url, startMs, { title: t.title, artist: t.artist, album: t.album, gainDb: t.gain_db, coverId: t.cover_id }, seq);
 			if (seq !== this.loadSeq) return;
 			if (this.rate !== 1) await this.player.setRate(this.rate);
 			if (autoplay) await this.player.play();

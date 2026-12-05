@@ -21,11 +21,13 @@ use utoipa_axum::{router::OpenApiRouter, routes};
     info(title = "Mesic API", description = "Mesic music server JSON API"),
     security(("bearer" = [])),
     modifiers(&BearerAuth),
-    // Routed outside the OpenAPI router (per-route body limit), documented here.
+    // Routed outside the OpenAPI router (per-route body limit, web player), documented here.
     paths(
         crate::social::cover::get_cover,
         crate::social::cover::upload_cover,
-        crate::social::cover::delete_cover
+        crate::social::cover::delete_cover,
+        crate::web::web_login,
+        crate::web::web_logout
     )
 )]
 struct ApiDoc;

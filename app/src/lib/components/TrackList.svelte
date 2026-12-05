@@ -8,6 +8,7 @@
 	import { ui } from '$lib/ui.svelte';
 	import { toast } from '$lib/toast.svelte';
 	import Icon from './Icon.svelte';
+	import { isTauri } from '$lib/platform';
 
 	let { tracks, onremove, recommended }: { tracks: Track[]; onremove?: (position: number) => void; recommended?: boolean[] } = $props();
 
@@ -63,9 +64,11 @@
 							<button class="block w-full px-3 py-2 text-left hover:bg-neutral-700" onclick={() => { playback.enqueue([t]); close(); }}>Add to queue</button>
 							<button class="block w-full px-3 py-2 text-left hover:bg-neutral-700" onclick={async () => (lists = await api.playlists())}>Add to playlist…</button>
 							<button class="block w-full px-3 py-2 text-left hover:bg-neutral-700" onclick={() => { void startRadio(t); close(); }}>Start radio</button>
-							<button class="block w-full px-3 py-2 text-left hover:bg-neutral-700" onclick={() => { ui.startGroup = { trackIds: [t.id], title: t.title }; close(); }}>Start group session</button>
+							{#if isTauri}<button class="block w-full px-3 py-2 text-left hover:bg-neutral-700" onclick={() => { ui.startGroup = { trackIds: [t.id], title: t.title }; close(); }}>Start group session</button>{/if}
 							<button class="block w-full px-3 py-2 text-left hover:bg-neutral-700" onclick={() => { void share('track', t.id); close(); }}>Share</button>
-							{#if downloads.byId.has(t.id)}
+							{#if !isTauri}
+								<!-- Downloads need the app. -->
+							{:else if downloads.byId.has(t.id)}
 								<button class="block w-full px-3 py-2 text-left hover:bg-neutral-700" onclick={() => { downloads.remove([t.id]); close(); }}>Remove download</button>
 							{:else}
 								<button class="block w-full px-3 py-2 text-left hover:bg-neutral-700" onclick={() => { downloads.add([t]); close(); }}>Download</button>

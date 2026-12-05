@@ -1,12 +1,12 @@
-// Generic /api/v1 calls for endpoints without a typed command. They still go through Rust
-// (src-tauri/src/rest.rs), which adds the Bearer token, so tokens never reach the webview.
+// Generic /api/v1 calls for endpoints without a typed command. In the app they still go through
+// Rust (src-tauri/src/rest.rs), which adds the Bearer token, so tokens never reach the webview;
+// in the browser they are same-origin fetches with the httpOnly session cookie.
 import { invoke } from '@tauri-apps/api/core';
+import { ApiError } from './apierror';
+import { isTauri } from './platform';
+import { webBytes, webCall } from './web/http';
 
-export class ApiError extends Error {
-	constructor(public status: number | null, public code: string, message: string) {
-		super(message);
-	}
-}
+export { ApiError };
 
 interface RawError { status: number | null; code: string; message: string }
 
@@ -25,6 +25,7 @@ type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 
 /** `method /api/v1/<path>`; `guest` uses the group guest pass instead of the account token. */
 export async function rest<T>(method: Method, path: string, body?: unknown, guest = false): Promise<T> {
+	if (!isTauri) return webCall<T>(method, path, body);
 	try {
 		return await invoke<T>('api_call', { method, path, body: body ?? null, guest });
 	} catch (e) {
@@ -47,7 +48,7 @@ const blobs = new Map<string, Promise<string | null>>();
 export function imageUrl(path: string): Promise<string | null> {
 	let p = blobs.get(path);
 	if (!p) {
-		p = invoke<ArrayBuffer>('api_bytes', { path })
+		p = (isTauri ? invoke<ArrayBuffer>('api_bytes', { path }) : webBytes(path))
 			.then((b) => (b.byteLength ? URL.createObjectURL(new Blob([b])) : null))
 			.catch(() => null);
 		blobs.set(path, p);

@@ -1,7 +1,7 @@
 # Mesic
 
 Self-hosted music streaming, written in Rust. One small server binary scans your
-library, streams it, and serves an admin panel. One Tauri app runs on Windows,
+library, streams it, and serves an admin panel and a browser web player. One Tauri app runs on Windows,
 macOS, Linux, Android and iOS. Existing Subsonic apps (Symfonium, Feishin, Tempo)
 work too.
 
@@ -26,7 +26,7 @@ work too.
 - Library scan: incremental (mtime + size), live file watcher, covers (embedded or `cover.jpg`), loudness (ReplayGain tags, else EBU R128).
 - Streaming: AAC tiers Low 96 / Normal 160 / High 256 kbps, pre-built in a low-priority background job, built on first play when missing. Range requests, ETag, signed short-lived URLs. Optional original-file tier.
 - APIs: JSON API at `/api/v1` (OpenAPI at `/api/docs`), OpenSubsonic API at `/rest`.
-- Auth: argon2 passwords, JWT access + refresh tokens for apps, cookie sessions for the admin panel, admin/user roles, login rate limit.
+- Auth: argon2 passwords, JWT access + refresh tokens for apps, cookie sessions for the admin panel and the web player (separate, never interchangeable), admin/user roles, login rate limit.
 - Search: SQLite FTS5 trigram (typo-tolerant), grouped results, recent searches.
 - Synced lyrics: embedded → `.lrc` file → LRCLIB lookup, cached.
 - Home feed, liked songs, saved albums, followed artists, playlists.
@@ -44,6 +44,7 @@ work too.
 | Server core, streaming, transcoding, lyrics | Done, tested |
 | OpenSubsonic `/rest` | Done, tested with a third-party client library |
 | Admin panel | Done, tested in a browser |
+| Web player at `/` (browse, search, play; no downloads, Connect or group play) | Done, tested in Chrome (desktop and phone-sized) |
 | Connect + group play (Jam, listen together) | Done; server tested with scripted clients, sync simulated within ~60 ms |
 | Radio, autoplay, daily mixes, Discover Weekly | Done, tested on a 120-track library |
 | Smart/collaborative playlists, share links, scrobbling, Wrapped | Done, tested |
@@ -60,7 +61,7 @@ ADMIN_USER=admin ADMIN_PASSWORD=change-me docker compose up -d
 ```
 
 Put music in `deploy/music` (mounted read-write at `/music`, so the file manager and tag editor can change it; add `:ro` to lock it). Open
-`http://localhost:8080/admin` to manage it. Data (database, covers, transcodes)
+`http://localhost:8080/admin` to manage it, or `http://localhost:8080/` to listen in a browser. Data (database, covers, transcodes)
 lives in the `mesic-data` volume at `/data`.
 
 Prebuilt images: `ghcr.io/aka-nahal/mesic:stable` (newest release) or `:latest` (`main`).

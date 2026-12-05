@@ -1,8 +1,12 @@
-// All server calls go through Rust (tokens never reach the webview).
+// In the app all server calls go through Rust (tokens never reach the webview). In a browser
+// (the web player served by the server) the same calls are same-origin fetches with an httpOnly
+// session cookie (see web/api.ts).
 import { invoke } from '@tauri-apps/api/core';
+import { isTauri } from './platform';
+import { webApi, webCoverUrl } from './web/api';
 import type { Album, Artist, DlItem, DlSettings, DlStatus, HomeSection, Id, Lyrics, PlayReport, Playlist, SearchResults, Session, StreamUrl, Tier, Track, User } from './types';
 
-export const api = {
+const tauriApi = {
 	session: () => invoke<Session | null>('session'),
 	login: (server: string, username: string, password: string) => invoke<User>('login', { server, username, password }),
 	logout: () => invoke<void>('logout'),
@@ -38,10 +42,13 @@ export const api = {
 	dlLocalUrl: (id: Id) => invoke<string | null>('dl_local_url', { id })
 };
 
+export const api: typeof tauriApi = isTauri ? tauriApi : webApi;
+
 const covers = new Map<string, Promise<string>>();
-/** Cover art as an in-memory blob URL (the endpoint needs the Bearer token). */
+/** Cover art: an in-memory blob URL in the app (fetched through Rust), the plain URL in a browser. */
 export function coverUrl(coverId: string | null | undefined, size = 300): Promise<string> | null {
 	if (!coverId) return null;
+	if (!isTauri) return Promise.resolve(webCoverUrl(coverId, size));
 	const key = `${coverId}@${size}`;
 	let p = covers.get(key);
 	if (!p) {

@@ -11,6 +11,7 @@
 	import { toast } from '$lib/toast.svelte';
 	import { ui } from '$lib/ui.svelte';
 	import type { Album, Track } from '$lib/types';
+	import { isTauri } from '$lib/platform';
 
 	async function startRadio(album: Album, tracks: Track[]) {
 		const more = await radio({ album: album.id }, tracks.map((t) => t.id));
@@ -28,11 +29,11 @@
 		<div class="flex gap-2">
 			<button onclick={() => playback.playTracks(tracks)} class="rounded-full bg-lime-400 px-6 py-2 font-semibold text-black">Play</button>
 			<button onclick={() => playback.playTracks(tracks, Math.floor(Math.random() * tracks.length), true)} class="rounded-full bg-neutral-800 px-6 py-2">Shuffle</button>
-			<DownloadButton {tracks} />
+			{#if isTauri}<DownloadButton {tracks} />{/if}
 		</div>
 		<div class="flex gap-2 text-sm">
 			<button onclick={() => startRadio(album, tracks)} class="flex items-center gap-1 rounded-full bg-neutral-800 px-3 py-1.5"><Icon name="radio" size={16} />Radio</button>
-			<button onclick={() => (ui.startGroup = { trackIds: tracks.map((t) => t.id), title: album.title })} class="flex items-center gap-1 rounded-full bg-neutral-800 px-3 py-1.5"><Icon name="group" size={16} />Group session</button>
+			{#if isTauri}<button onclick={() => (ui.startGroup = { trackIds: tracks.map((t) => t.id), title: album.title })} class="flex items-center gap-1 rounded-full bg-neutral-800 px-3 py-1.5"><Icon name="group" size={16} />Group session</button>{/if}
 			<button onclick={() => share('album', album.id)} class="flex items-center gap-1 rounded-full bg-neutral-800 px-3 py-1.5"><Icon name="share" size={16} />Share</button>
 		</div>
 	</div>

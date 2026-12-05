@@ -7,6 +7,7 @@
 	import Mosaic from '$lib/components/Mosaic.svelte';
 	import TrackList from '$lib/components/TrackList.svelte';
 	import DownloadButton from '$lib/components/DownloadButton.svelte';
+	import { isTauri } from '$lib/platform';
 
 	const id = $derived(page.params.id ?? '');
 </script>
@@ -23,8 +24,10 @@
 			<div class="flex flex-wrap justify-center gap-2">
 				<button onclick={() => playback.playTracks(m.tracks)} class="rounded-full bg-lime-400 px-6 py-2 font-semibold text-black">Play</button>
 				<button onclick={() => playback.playTracks(m.tracks, 0, true)} class="rounded-full bg-neutral-800 px-6 py-2">Shuffle</button>
-				<button onclick={() => (ui.startGroup = { trackIds: m.tracks.map((t) => t.id), title: m.title })} class="rounded-full bg-neutral-800 px-4 py-2">Group session</button>
-				<DownloadButton tracks={m.tracks} />
+				{#if isTauri}
+					<button onclick={() => (ui.startGroup = { trackIds: m.tracks.map((t) => t.id), title: m.title })} class="rounded-full bg-neutral-800 px-4 py-2">Group session</button>
+					<DownloadButton tracks={m.tracks} />
+				{/if}
 			</div>
 		</div>
 		<TrackList tracks={m.tracks} />

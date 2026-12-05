@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
+vi.mock('./platform', () => ({ isTauri: true }));
 vi.mock('@tauri-apps/api/core', () => ({ invoke: async () => ({ autoplay_default: false }) }));
 const { applyServerDefaults, loadServerDefaults, settings } = await import('./settings.svelte');
 

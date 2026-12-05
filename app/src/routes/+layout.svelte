@@ -16,6 +16,8 @@
 	import StartGroup from '$lib/components/StartGroup.svelte';
 	import UpdateBanner from '$lib/components/UpdateBanner.svelte';
 	import { initUpdates } from '$lib/updates.svelte';
+	import { isTauri } from '$lib/platform';
+	import { onUnauthorized } from '$lib/web/http';
 
 	let { children } = $props();
 	let ready = $state(false);
@@ -24,21 +26,38 @@
 	/** Pages a guest (no account) may see: group invites and the session itself. */
 	const guestPage = (p: string) => p.startsWith('/join') || p === '/group';
 
+	// In a browser (the web player) there are no downloads, Connect, group play, deep links or
+	// app updates: those need the Mesic app.
 	$effect(() => {
-		api.session().then(async (s) => {
+		if (isTauri) return;
+		onUnauthorized(() => {
+			signedIn = false;
+			if (page.url.pathname !== '/login') void goto('/login');
+		});
+	});
+
+	$effect(() => {
+		api.session().catch(() => null).then(async (s) => {
 			signedIn = !!s;
 			if (!s) {
-				if (!guestPage(page.url.pathname)) await goto('/login');
-				await playback.init().catch(() => {});
-				initGroup().catch(() => {});
+				if (!isTauri) {
+					if (page.url.pathname !== '/login') await goto('/login');
+				} else {
+					if (!guestPage(page.url.pathname)) await goto('/login');
+					await playback.init().catch(() => {});
+					initGroup().catch(() => {});
+				}
 			} else {
 				await playback.init().catch((e) => (playback.error = String(e)));
-				initConnect().catch(() => {});
-				initGroup().catch(() => {});
-				downloads.init().catch(() => {});
+				if (isTauri) {
+					initConnect().catch(() => {});
+					initGroup().catch(() => {});
+					downloads.init().catch(() => {});
+				}
 				void loadServerDefaults();
 			}
 			ready = true;
+			if (!isTauri) return;
 			void initDeepLinks((p) => void goto(p));
 			api.platform().then((os) => initUpdates(os)).catch(() => {});
 		});
@@ -54,7 +73,7 @@
 </script>
 
 <div class="mx-auto flex h-dvh max-w-3xl flex-col">
-	{#if chrome && downloads.offline}
+	{#if chrome && isTauri && downloads.offline}
 		<div role="status"><a href="/downloads" class="flex items-center justify-center gap-2 bg-neutral-800 py-1 text-xs text-neutral-300">
 			<Icon name="offline" size={14} />Offline: playing downloads; likes and plays sync later{downloads.lockMessage ? ` · ${downloads.lockMessage}` : ''}
 		</a></div>
@@ -65,7 +84,7 @@
 		{#if ready}{@render children()}{/if}
 	</main>
 	{#if chrome}
-		<UpdateBanner />
+		{#if isTauri}<UpdateBanner />{/if}
 		{#if connect.resumeOffer}
 			<div class="flex items-center gap-2 bg-lime-400/10 px-3 py-2 text-sm" role="status">
 				<span class="min-w-0 flex-1 truncate">Resume <b>{connect.resumeOffer.track.title}</b> from {connect.resumeOffer.device}?</span>
@@ -89,5 +108,7 @@
 	{/if}
 </div>
 <Toasts />
-<DevicePicker />
-<StartGroup />
+{#if isTauri}
+	<DevicePicker />
+	<StartGroup />
+{/if}

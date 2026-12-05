@@ -8,6 +8,7 @@
 	import SmartRulesEditor from '$lib/components/SmartRulesEditor.svelte';
 	import { rest } from '$lib/rest';
 	import { toastError } from '$lib/toast.svelte';
+	import { isTauri } from '$lib/platform';
 
 	const tabs = ['Playlists', 'Artists', 'Albums', 'Liked'] as const;
 	let tab = $state<(typeof tabs)[number]>('Playlists');
@@ -41,7 +42,7 @@
 	<div class="flex gap-1">
 		<a href="/history" class="flex items-center gap-1 rounded-full bg-neutral-800 px-3 py-1 text-sm"><Icon name="history" size={16} />History</a>
 		<a href="/wrapped" class="flex items-center gap-1 rounded-full bg-neutral-800 px-3 py-1 text-sm"><Icon name="chart" size={16} />Wrapped</a>
-		<a href="/downloads" class="flex items-center gap-1 rounded-full bg-neutral-800 px-3 py-1 text-sm"><Icon name="download" size={16} /><span class="sr-only sm:not-sr-only">Downloads</span></a>
+		{#if isTauri}<a href="/downloads" class="flex items-center gap-1 rounded-full bg-neutral-800 px-3 py-1 text-sm"><Icon name="download" size={16} /><span class="sr-only sm:not-sr-only">Downloads</span></a>{/if}
 	</div>
 </div>
 <div class="mb-4 flex gap-2" role="tablist">

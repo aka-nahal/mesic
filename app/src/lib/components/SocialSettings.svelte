@@ -8,6 +8,7 @@
 	import { LATENCY_MAX, LATENCY_MIN } from '$lib/tap';
 	import { toast, toastError } from '$lib/toast.svelte';
 	import type { ScrobbleStatus } from '$lib/types';
+	import { isTauri } from '$lib/platform';
 
 	let status = $state<ScrobbleStatus | null>(null);
 	let shareActivity = $state<boolean | null>(null);
@@ -81,14 +82,14 @@
 	</label>
 </section>
 
-<section class="mb-6 space-y-3">
+{#if isTauri}<section class="mb-6 space-y-3">
 	<h2 class="font-semibold">Group play</h2>
 	<label class="flex items-center justify-between gap-4">
 		<span>Latency offset: {settings.latencyMs} ms<span class="block text-xs text-neutral-500">Plays this much earlier to stay in sync in Listen together</span></span>
 		<input type="range" min={LATENCY_MIN} max={LATENCY_MAX} step="5" value={settings.latencyMs} onchange={(e) => setLatency(Number(e.currentTarget.value))} class="w-40" />
 	</label>
 	<a href="/settings/calibrate" class="inline-block rounded-full bg-neutral-800 px-4 py-2 text-sm">Calibrate: tap on the beat</a>
-</section>
+</section>{/if}
 
 <section class="mb-6 space-y-3">
 	<h2 class="font-semibold">Listening</h2>
@@ -118,7 +119,7 @@
 			<span>Last.fm <span class="text-xs {status.lastfm ? 'text-lime-400' : 'text-neutral-500'}">{status.lastfm ? 'Linked' : status.lastfm_available ? 'Not linked' : 'Not available on this server'}</span></span>
 			{#if status.lastfm}
 				<button onclick={disconnectLastfm} class="rounded-full bg-neutral-800 px-4 py-2">Disconnect</button>
-			{:else if status.lastfm_available}
+			{:else if status.lastfm_available && isTauri}
 				<button onclick={connectLastfm} class="rounded-full bg-neutral-800 px-4 py-2">Connect</button>
 			{/if}
 		</div>

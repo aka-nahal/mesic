@@ -9,6 +9,7 @@
 	import { fmtBytes, pickEvictions } from '$lib/dl';
 	import { checkForUpdates, kindFor, openApk, persistUpdatePrefs, updatePrefs, updates } from '$lib/updates.svelte';
 	import { toast } from '$lib/toast.svelte';
+	import { isTauri } from '$lib/platform';
 
 	const tiers = ['low', 'normal', 'high', 'original'] as const;
 	const qualities = [
@@ -23,8 +24,8 @@
 	const sleepOptions = [15, 30, 45, 60];
 
 	async function logout() {
-		await playback.toggle().catch(() => {});
-		await api.logout();
+		if (isTauri || playback.playing) await playback.toggle().catch(() => {});
+		await api.logout().catch(() => {});
 		localStorage.removeItem('mesic.resume'); // downloads and the download key are wiped in Rust
 		location.href = '/login';
 	}

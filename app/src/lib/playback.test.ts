@@ -5,6 +5,8 @@ import type { Track } from './types';
 const calls: string[] = [];
 let ended = () => {};
 let time = (_ms: number) => {};
+let mediaKey = (_k: unknown) => {};
+let pausedExternally = () => {};
 const loadGate = new Map<string, Promise<void>>();
 const engine = {
 	load: vi.fn(async (url: string, _start?: number, _meta?: unknown, _token?: number) => {
@@ -24,7 +26,10 @@ const engine = {
 	onEnded: (cb: () => void) => void (ended = cb),
 	onTimeUpdate: (cb: (ms: number) => void) => void (time = cb),
 	onError: () => {},
-	scheduleStart: () => {}
+	scheduleStart: () => {},
+	// Browser engine extras (Media Session, interruptions).
+	onMediaKey: (cb: (k: unknown) => void) => void (mediaKey = cb),
+	onPausedExternally: (cb: () => void) => void (pausedExternally = cb)
 };
 const urlGate = new Map<number, Promise<void>>();
 const api = {
@@ -210,5 +215,46 @@ describe('sleep timer', () => {
 		await flush();
 		expect(calls).toEqual(['pause']);
 		expect(playback.playing).toBe(false);
+	});
+});
+
+describe('browser engine hooks', () => {
+	it('lock-screen controls drive the queue', async () => {
+		await playback.playTracks([t(1), t(2)]);
+		calls.length = 0;
+		mediaKey({ key: 'next' });
+		await flush();
+		expect(calls).toEqual(['load net:2', 'play']);
+		mediaKey({ key: 'pause' });
+		await flush();
+		expect(playback.playing).toBe(false);
+		mediaKey({ key: 'seek', ms: 42_000 });
+		await flush();
+		expect(engine.seek).toHaveBeenCalledWith(42_000);
+		mediaKey({ key: 'play' });
+		await flush();
+		expect(playback.playing).toBe(true);
+	});
+
+	it('an interruption shows as paused and Play resumes', async () => {
+		await playback.playTracks([t(1)]);
+		pausedExternally();
+		expect(playback.playing).toBe(false);
+		calls.length = 0;
+		await playback.toggle();
+		expect(calls).toEqual(['play']);
+	});
+
+	it('advances at the end with the stream URL fetched ahead (no request at the switch)', async () => {
+		await playback.playTracks([t(1), t(2)]);
+		time(185_000); // < 20 s left: the next URL is fetched now
+		await flush();
+		expect(api.streamUrl).toHaveBeenCalledWith(2, expect.anything());
+		api.streamUrl.mockClear();
+		calls.length = 0;
+		ended();
+		await flush();
+		expect(calls).toEqual(['load net:2', 'play']);
+		expect(api.streamUrl).not.toHaveBeenCalled();
 	});
 });

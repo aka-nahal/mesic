@@ -1,4 +1,5 @@
-//! Mesic server library: scans a music library, streams audio and serves the APIs and admin panel.
+//! Mesic server library: scans a music library, streams audio and serves the APIs, the admin
+//! panel and the browser web player.
 pub mod admin;
 pub mod api;
 pub mod auth;
@@ -17,6 +18,9 @@ pub mod subsonic;
 mod tests;
 pub mod transcode;
 pub mod update;
+pub mod web;
+#[cfg(test)]
+mod web_tests;
 pub mod ws;
 
 use axum::Router;
@@ -31,5 +35,7 @@ pub fn app(state: AppState) -> Router {
         .merge(admin::router())
         .merge(ws::router())
         .merge(social::router())
+        // Last: the web player and its fallback for unmatched paths.
+        .merge(web::router())
         .with_state(state)
 }

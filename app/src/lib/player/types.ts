@@ -1,5 +1,8 @@
 /** One playback interface; the UI never knows which engine runs. */
-export interface TrackMeta { title: string; artist: string; album: string; gainDb?: number | null }
+export interface TrackMeta { title: string; artist: string; album: string; gainDb?: number | null; coverId?: string | null }
+
+/** A transport control pressed outside the UI (lock screen, headset, media keys). */
+export type MediaKey = { key: 'play' | 'pause' | 'toggle' | 'next' | 'previous' } | { key: 'seek'; ms: number };
 
 /** What an engine can really do, so the UI can hide or label the rest. */
 export interface PlayerCaps {
@@ -45,6 +48,10 @@ export interface Player {
 	onError(cb: (msg: string) => void): void;
 	/** Start playback when the local clock (Date.now()) reads `atLocalMs` (group play). */
 	scheduleStart(atLocalMs: number): void;
+	/** Engines that own the OS media controls themselves (browser Media Session) report presses here. */
+	onMediaKey?(cb: (k: MediaKey) => void): void;
+	/** Playback stopped by something else (OS audio interruption, headphones unplugged). */
+	onPausedExternally?(cb: () => void): void;
 }
 
 export function scheduleAt(atLocalMs: number, fn: () => void) {

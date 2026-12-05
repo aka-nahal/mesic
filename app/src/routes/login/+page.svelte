@@ -1,6 +1,8 @@
 <script lang="ts">
 	import { api } from '$lib/api';
 	import { page } from '$app/state';
+	import { isTauri } from '$lib/platform';
+	import { errorText } from '$lib/toast.svelte';
 
 	let server = $state(''), username = $state(''), password = $state(''), error = $state(''), busy = $state(false);
 
@@ -14,7 +16,7 @@
 			// Full reload so the root layout starts every service for the new session.
 			location.replace(next?.startsWith('/') && !next.startsWith('//') ? next : '/');
 		} catch (err) {
-			error = String(err);
+			error = errorText(err);
 		} finally {
 			busy = false;
 		}
@@ -23,9 +25,11 @@
 
 <form onsubmit={submit} class="mx-auto mt-16 flex max-w-sm flex-col gap-3">
 	<h1 class="mb-4 text-3xl font-bold">Mesic</h1>
-	<label class="flex flex-col gap-1 text-sm">Server URL
-		<input bind:value={server} type="url" required placeholder="https://music.example.com" autocapitalize="off" class="rounded bg-neutral-900 px-3 py-2" />
-	</label>
+	{#if isTauri}
+		<label class="flex flex-col gap-1 text-sm">Server URL
+			<input bind:value={server} type="url" required placeholder="https://music.example.com" autocapitalize="off" class="rounded bg-neutral-900 px-3 py-2" />
+		</label>
+	{/if}
 	<label class="flex flex-col gap-1 text-sm">Username
 		<input bind:value={username} required autocomplete="username" autocapitalize="off" class="rounded bg-neutral-900 px-3 py-2" />
 	</label>

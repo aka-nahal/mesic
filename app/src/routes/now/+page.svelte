@@ -10,6 +10,7 @@
 	import { group, REACTIONS } from '$lib/group.svelte';
 	import { share } from '$lib/social';
 	import { ui } from '$lib/ui.svelte';
+	import { isTauri } from '$lib/platform';
 
 	const t = $derived(playback.current);
 	let bg = $state('rgb(23,23,23)');
@@ -93,7 +94,7 @@
 			</button>
 		</div>
 		<div class="mt-3 flex items-center justify-between">
-			<button onclick={() => (ui.devicePicker = true)} aria-label="Devices" class="flex items-center gap-1 p-2 text-sm {playback.remote && !group.active ? 'text-lime-400' : 'text-neutral-400'}"><Icon name="devices" size={20} /></button>
+			{#if isTauri}<button onclick={() => (ui.devicePicker = true)} aria-label="Devices" class="flex items-center gap-1 p-2 text-sm {playback.remote && !group.active ? 'text-lime-400' : 'text-neutral-400'}"><Icon name="devices" size={20} /></button>{:else}<span></span>{/if}
 			{#if group.active}
 				<div class="flex" role="group" aria-label="Reactions">
 					{#each REACTIONS as e (e)}<button onclick={() => group.act({ type: 'group_react', emoji: e })} class="p-1.5 text-xl" aria-label="React {e}">{e}</button>{/each}

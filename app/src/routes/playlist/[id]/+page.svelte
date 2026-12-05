@@ -9,6 +9,7 @@
 	import { toast, toastError } from '$lib/toast.svelte';
 	import { ui } from '$lib/ui.svelte';
 	import type { Playlist, ShuffleItem, Track } from '$lib/types';
+	import { isTauri } from '$lib/platform';
 	import PlaylistCover from '$lib/components/PlaylistCover.svelte';
 	import TrackList from '$lib/components/TrackList.svelte';
 	import DownloadButton from '$lib/components/DownloadButton.svelte';
@@ -88,13 +89,13 @@
 			<div class="flex flex-wrap justify-center gap-2">
 				<button onclick={() => playback.playTracks(list)} class="rounded-full bg-lime-400 px-6 py-2 font-semibold text-black">Play</button>
 				<button onclick={() => playShuffle(tracks)} class="rounded-full bg-neutral-800 px-6 py-2">Shuffle</button>
-				<DownloadButton {tracks} />
+				{#if isTauri}<DownloadButton {tracks} />{/if}
 			</div>
 			<div class="flex flex-wrap justify-center gap-2 text-sm">
 				<button onclick={() => setSmart(!smartOn)} aria-pressed={smartOn} class="flex items-center gap-1 rounded-full px-3 py-1.5 {smartOn ? 'bg-lime-400/15 text-lime-300 ring-1 ring-lime-400' : 'bg-neutral-800'}">
 					<Icon name="shuffle" size={16} />Smart shuffle
 				</button>
-				<button onclick={() => (ui.startGroup = { trackIds: list.map((t) => t.id), title: playlist.name })} class="flex items-center gap-1 rounded-full bg-neutral-800 px-3 py-1.5"><Icon name="group" size={16} />Group session</button>
+				{#if isTauri}<button onclick={() => (ui.startGroup = { trackIds: list.map((t) => t.id), title: playlist.name })} class="flex items-center gap-1 rounded-full bg-neutral-800 px-3 py-1.5"><Icon name="group" size={16} />Group session</button>{/if}
 				<button onclick={() => share('playlist', playlist.id)} class="flex items-center gap-1 rounded-full bg-neutral-800 px-3 py-1.5"><Icon name="share" size={16} />Share</button>
 				{#if owner && smart}<button onclick={() => (panel = panel === 'rules' ? 'none' : 'rules')} aria-expanded={panel === 'rules'} class="rounded-full bg-neutral-800 px-3 py-1.5">Edit rules</button>{/if}
 				{#if owner && !smart}<button onclick={() => (panel = panel === 'people' ? 'none' : 'people')} aria-expanded={panel === 'people'} class="rounded-full bg-neutral-800 px-3 py-1.5">Collaborators</button>{/if}

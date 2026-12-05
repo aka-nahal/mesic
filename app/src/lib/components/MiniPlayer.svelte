@@ -4,6 +4,7 @@
 	import { ui } from '$lib/ui.svelte';
 	import Cover from './Cover.svelte';
 	import Icon from './Icon.svelte';
+	import { isTauri } from '$lib/platform';
 	const t = $derived(playback.current);
 </script>
 
@@ -18,7 +19,7 @@
 					<div class="truncate text-xs text-neutral-400">{t.artist}</div>
 				</div>
 			</a>
-			<button onclick={() => (ui.devicePicker = true)} aria-label="Devices" class="p-2 {connect.isRemote ? 'text-lime-400' : 'text-neutral-400'}"><Icon name="devices" size={20} /></button>
+			{#if isTauri}<button onclick={() => (ui.devicePicker = true)} aria-label="Devices" class="p-2 {connect.isRemote ? 'text-lime-400' : 'text-neutral-400'}"><Icon name="devices" size={20} /></button>{/if}
 			<button onclick={() => playback.toggle()} aria-label={playback.isPlaying ? 'Pause' : 'Play'} class="p-2"><Icon name={playback.isPlaying ? 'pause' : 'play'} /></button>
 			<button onclick={() => playback.next()} aria-label="Next track" class="p-2"><Icon name="next" /></button>
 		</div>

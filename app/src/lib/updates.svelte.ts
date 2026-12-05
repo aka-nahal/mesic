@@ -56,7 +56,7 @@ export function isNewer(candidate: string, current: string): boolean {
 
 export function kindFor(os: string): Kind {
 	if (os === 'android') return 'android';
-	if (os === 'ios') return 'none';
+	if (os === 'ios' || os === 'web') return 'none'; // web: the server serves the current player
 	return 'desktop';
 }
 
