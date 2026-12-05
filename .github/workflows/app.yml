@@ -121,6 +121,8 @@ jobs:
           distribution: temurin
           java-version: 17
       - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools # the default also asks for 'tools', which new cmdline-tools no longer have
       - name: Install NDK
         run: |
           sdkmanager --install "ndk;${NDK_VERSION}"
