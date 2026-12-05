@@ -49,6 +49,14 @@
   tabs($$('.panel-tab'), $$('.panel-card'));
   tabs($$('.price-tab'), $$('.glass-pane'));
 
+  /* ------------------------------------------------------------------ credits dialog (always on) */
+  var credits = $('#credits');
+  var creditsBtn = $('.foot-credits');
+  if (credits && creditsBtn && credits.showModal) {
+    creditsBtn.addEventListener('click', function () { credits.showModal(); });
+    credits.addEventListener('click', function (e) { if (e.target === credits) credits.close(); }); // backdrop click
+  }
+
   /* ------------------------------------------------------------------ rail + header state */
   var nav = $('#nav');
   var rail = $('#rail');
