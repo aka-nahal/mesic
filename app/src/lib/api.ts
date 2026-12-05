@@ -4,6 +4,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import { isTauri } from './platform';
 import { webApi, webCoverUrl } from './web/api';
+import { BlobCache, type Lease } from './blobcache';
 import type { Album, Artist, DlItem, DlSettings, DlStatus, HomeSection, Id, Lyrics, PlayReport, Playlist, SearchResults, Session, StreamUrl, Tier, Track, User } from './types';
 
 const tauriApi = {
@@ -44,22 +45,19 @@ const tauriApi = {
 
 export const api: typeof tauriApi = isTauri ? tauriApi : webApi;
 
-const covers = new Map<string, Promise<string>>();
-/** Cover art: an in-memory blob URL in the app (fetched through Rust), the plain URL in a browser. */
-export function coverUrl(coverId: string | null | undefined, size = 300): Promise<string> | null {
+/** Cover art blob URLs in the app (fetched through Rust), at most ~150, leased by <Cover>. */
+const covers = new BlobCache((coverId, size) => invoke<ArrayBuffer>('cover', { coverId, size }).then((b) => URL.createObjectURL(new Blob([b]))), 150);
+const noop = () => {};
+
+/** Cover art: a cached blob URL in the app, the plain URL in a browser. Release it when done. */
+export function acquireCover(coverId: string | null | undefined, size = 300): Lease | null {
 	if (!coverId) return null;
-	if (!isTauri) return Promise.resolve(webCoverUrl(coverId, size));
-	const key = `${coverId}@${size}`;
-	let p = covers.get(key);
-	if (!p) {
-		p = invoke<ArrayBuffer>('cover', { coverId, size }).then((b) => URL.createObjectURL(new Blob([b])));
-		p.catch(() => covers.delete(key));
-		covers.set(key, p);
-	}
-	return p;
+	if (!isTauri) return { url: Promise.resolve(webCoverUrl(coverId, size)), release: noop };
+	return covers.acquire(coverId, size);
 }
 
-export const fmtTime = (ms: number) => {
-	const s = Math.max(0, Math.floor(ms / 1000));
+export const fmtTime = (ms: number | null | undefined) => {
+	if (!Number.isFinite(ms)) return '–:––';
+	const s = Math.max(0, Math.floor((ms as number) / 1000));
 	return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 };

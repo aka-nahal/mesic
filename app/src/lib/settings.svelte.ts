@@ -12,7 +12,9 @@ const defaults = {
 	latencyMs: 0,
 	/** Equalizer preset name (see player/eq.ts) and the 'custom' band gains in dB. */
 	eqPreset: 'flat' as string,
-	eqCustom: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0] as number[]
+	eqCustom: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0] as number[],
+	/** First-run quick setup was shown (or skipped) on this device; signed-in upgrades count as done. */
+	onboarded: false
 };
 
 export const settings = $state(load('mesic.settings', defaults));

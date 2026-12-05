@@ -5,7 +5,7 @@
 	import { tick } from 'svelte';
 	import { page } from '$app/state';
 	import { goto } from '$app/navigation';
-	import { api, coverUrl } from '$lib/api';
+	import { acquireCover, api } from '$lib/api';
 	import { dominantColor } from '$lib/color';
 	import { lineAt } from '$lib/lyrics';
 	import { playback } from '$lib/playback.svelte';
@@ -18,6 +18,7 @@
 	import { share } from '$lib/social';
 	import { closeSheet, ui, type SheetTab } from '$lib/ui.svelte';
 	import { isTauri } from '$lib/platform';
+	import { confirmState } from '$lib/confirm.svelte';
 
 	const open = $derived(!!page.state.sheet);
 	const t = $derived(playback.current);
@@ -42,10 +43,14 @@
 		if (!shown || cover === tintFor) return;
 		tintFor = cover;
 		tint = null;
-		coverUrl(cover, 600)
-			?.then(dominantColor)
+		// The smallest size works for a 32x32 sample; the cache hands back a larger copy it already
+		// has (the mini player's or the sheet's own artwork) instead of fetching again.
+		const lease = acquireCover(cover, 96);
+		lease?.url
+			.then((u) => (u ? dominantColor(u) : Promise.reject()))
 			.then((c) => cover === t?.cover_id && (tint = normalize(c)))
-			.catch(() => {});
+			.catch(() => {})
+			.finally(() => lease.release());
 	});
 	const glow = $derived(tint ?? 'var(--color-hot)');
 	const wash = $derived(`color-mix(in srgb, ${glow} 22%, var(--color-frost))`);
@@ -140,7 +145,7 @@
 	}
 
 	function onkeydown(e: KeyboardEvent) {
-		if (e.key === 'Escape' && open && !ui.devicePicker && !ui.startGroup) {
+		if (e.key === 'Escape' && open && !ui.devicePicker && !ui.startGroup && !confirmState.open) {
 			e.preventDefault();
 			close();
 		}

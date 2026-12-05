@@ -40,6 +40,7 @@
 <div class="mt-6 mb-5 flex flex-wrap items-end justify-between gap-3">
 	<h1 class="h-display text-4xl lg:text-5xl">Library</h1>
 	<div class="flex gap-1">
+		<a href="/friends" class="flex items-center gap-1 rounded-full bg-mist px-3 py-1 text-sm font-semibold text-pink-text transition-colors hover:bg-tint"><Icon name="friends" size={16} />Friends</a>
 		<a href="/history" class="flex items-center gap-1 rounded-full bg-mist px-3 py-1 text-sm font-semibold text-pink-text transition-colors hover:bg-tint"><Icon name="history" size={16} />History</a>
 		<a href="/wrapped" class="flex items-center gap-1 rounded-full bg-mist px-3 py-1 text-sm font-semibold text-pink-text transition-colors hover:bg-tint"><Icon name="chart" size={16} />Wrapped</a>
 		{#if isTauri}<a href="/downloads" class="flex items-center gap-1 rounded-full bg-mist px-3 py-1 text-sm font-semibold text-pink-text transition-colors hover:bg-tint"><Icon name="download" size={16} /><span class="sr-only sm:not-sr-only">Downloads</span></a>{/if}

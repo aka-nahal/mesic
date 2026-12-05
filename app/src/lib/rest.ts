@@ -3,6 +3,7 @@
 // in the browser they are same-origin fetches with the httpOnly session cookie.
 import { invoke } from '@tauri-apps/api/core';
 import { ApiError } from './apierror';
+import { BlobCache, type Lease } from './blobcache';
 import { isTauri } from './platform';
 import { webBytes, webCall } from './web/http';
 
@@ -43,19 +44,16 @@ export async function restOr<T>(fallback: T, method: Method, path: string, body?
 	}
 }
 
-/** Image bytes from an authenticated endpoint as a blob URL (null when there is none). */
-const blobs = new Map<string, Promise<string | null>>();
-export function imageUrl(path: string): Promise<string | null> {
-	let p = blobs.get(path);
-	if (!p) {
-		p = (isTauri ? invoke<ArrayBuffer>('api_bytes', { path }) : webBytes(path))
+/** Image bytes from an authenticated endpoint as a leased blob URL (null when there is none). */
+const images = new BlobCache(
+	(path) =>
+		(isTauri ? invoke<ArrayBuffer>('api_bytes', { path }) : webBytes(path))
 			.then((b) => (b.byteLength ? URL.createObjectURL(new Blob([b])) : null))
-			.catch(() => null);
-		blobs.set(path, p);
-	}
-	return p;
-}
-export const forgetImage = (path: string) => blobs.delete(path);
+			.catch(() => null),
+	40
+);
+export const acquireImage = (path: string): Lease => images.acquire(path);
+export const forgetImage = (path: string) => images.forget(path);
 
 export const qs = (params: Record<string, string | number | boolean | null | undefined>) => {
 	const s = new URLSearchParams();

@@ -28,7 +28,7 @@
 <h1 class="h-display mt-6 mb-4 text-4xl lg:text-5xl">Search</h1>
 <div class="relative mb-6">
 	<Icon name="search" size={22} class="pointer-events-none absolute top-1/2 left-4 -translate-y-1/2 text-pink-text" />
-	<input bind:value={q} oninput={input} type="search" placeholder="Songs, artists, albums, playlists" aria-label="Search" class="w-full rounded-full bg-white py-3 pr-4 pl-12 text-base shadow-pink" />
+	<input id="search-input" bind:value={q} oninput={input} type="search" placeholder="Songs, artists, albums, playlists" aria-label="Search" class="w-full rounded-full bg-white py-3 pr-4 pl-12 text-base shadow-pink" />
 </div>
 
 {#if res}

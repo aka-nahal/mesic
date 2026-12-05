@@ -89,7 +89,7 @@
 
 <div class="flex h-full flex-col px-2 pt-[env(safe-area-inset-top)]">
 	<div class="flex items-center gap-2 py-3">
-		<button onclick={() => history.back()} aria-label="Back" class="p-2"><Icon name="close" /></button>
+		<button onclick={() => history.back()} aria-label="Back" class="grid h-10 w-10 place-items-center rounded-full text-pink-text transition-colors hover:bg-mist"><Icon name="back" /></button>
 		<h1 class="h-display text-3xl">Tap on the beat</h1>
 	</div>
 	<p class="mb-4 text-sm text-muted">

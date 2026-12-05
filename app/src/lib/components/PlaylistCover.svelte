@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { imageUrl } from '$lib/rest';
+	import { acquireImage } from '$lib/rest';
 	import type { Playlist } from '$lib/types';
 	import Cover from './Cover.svelte';
 	// The playlist cover endpoint (custom upload or 2x2 mosaic), else the playlist's cover id.
@@ -10,10 +10,17 @@
 	$effect(() => {
 		src = null;
 		tried = false;
-		imageUrl(`playlists/${playlist.id}/cover${bust ? `?v=${bust}` : ''}`).then((u) => {
+		const lease = acquireImage(`playlists/${playlist.id}/cover${bust ? `?v=${bust}` : ''}`);
+		let live = true;
+		lease.url.then((u) => {
+			if (!live) return;
 			src = u;
 			tried = true;
 		});
+		return () => {
+			live = false;
+			lease.release();
+		};
 	});
 </script>
 

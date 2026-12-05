@@ -1,51 +1,145 @@
 <script lang="ts">
-	import { api } from '$lib/api';
+	// First run, signed out. The app: Welcome → Server → Sign in; the web player (served by the
+	// server itself): Sign in. A new sign-in then goes to the one-time quick setup (/setup).
+	import { tick } from 'svelte';
 	import { page } from '$app/state';
+	import { invoke } from '@tauri-apps/api/core';
+	import { api } from '$lib/api';
 	import { isTauri } from '$lib/platform';
-	import { errorText } from '$lib/toast.svelte';
+	import { friendlyError, MESSAGES, type FriendlyError } from '$lib/errors';
+	import { hostOf, resolveServer, type Probe } from '$lib/serverurl';
+	import { settings } from '$lib/settings.svelte';
+	import { load, save } from '$lib/store';
+	import Shell from '$lib/components/onboarding/Shell.svelte';
+	import Art from '$lib/components/onboarding/Art.svelte';
+	import ErrorBox from '$lib/components/onboarding/ErrorBox.svelte';
+	import Icon from '$lib/components/Icon.svelte';
 
-	let server = $state(''), username = $state(''), password = $state(''), error = $state(''), busy = $state(false);
+	type Step = 'welcome' | 'server' | 'signin';
+	const nextParam = page.url.searchParams.get('next');
+	const next = nextParam?.startsWith('/') && !nextParam.startsWith('//') ? nextParam : null;
+	const remembered = load('mesic.onboarding', { server: '' }).server;
+	const given = page.url.searchParams.get('server');
 
-	async function submit(e: SubmitEvent) {
+	// An invite (?next=/join/…) or a remembered server skips the welcome.
+	let step = $state<Step>(!isTauri ? 'signin' : next || given ? 'server' : 'welcome');
+	let serverInput = $state(given ?? remembered);
+	let server = $state(''); // the checked address
+	let username = $state(''), password = $state('');
+	let error = $state<FriendlyError | null>(null);
+	let busy = $state(false);
+
+	const order: Step[] = isTauri ? ['welcome', 'server', 'signin'] : ['signin'];
+	const total = isTauri ? 5 : 3; // + quick setup and done
+	const index = $derived(order.indexOf(step));
+
+	async function go(s: Step) {
+		error = null;
+		step = s;
+		await tick();
+		document.querySelector<HTMLInputElement>('[data-autofocus]')?.focus();
+	}
+	const back = $derived(index > 0 ? () => void go(order[index - 1]) : undefined);
+
+	/** Asks the address for an invite code that can't exist: any HTTP answer means a server is there. */
+	const probe: Probe = async (url) => {
+		try {
+			await invoke('group_lookup', { server: url, code: 'MESIC0' });
+			return 'ok';
+		} catch (e) {
+			const x = (e ?? {}) as { status?: number | null; code?: string };
+			if (typeof x.status === 'number') return 'ok';
+			return x.code === 'bad_server' ? 'invalid' : 'unreachable';
+		}
+	};
+
+	async function checkServer(e: SubmitEvent) {
 		e.preventDefault();
 		busy = true;
-		error = '';
+		error = null;
 		try {
-			await api.login(server, username, password);
-			const next = page.url.searchParams.get('next');
-			// Full reload so the root layout starts every service for the new session.
-			location.replace(next?.startsWith('/') && !next.startsWith('//') ? next : '/');
-		} catch (err) {
-			error = errorText(err);
+			const r = await resolveServer(serverInput, probe);
+			if (r.ok) {
+				server = r.url;
+				save('mesic.onboarding', { server: r.url });
+				await go('signin');
+			} else {
+				error = { title: r.reason === 'invalid' ? MESSAGES.url : MESSAGES.network, details: null };
+			}
 		} finally {
 			busy = false;
 		}
 	}
+
+	async function signIn(e: SubmitEvent) {
+		e.preventDefault();
+		busy = true;
+		error = null;
+		try {
+			await api.login(server, username.trim(), password);
+			const dest = next ?? '/';
+			// Full reload so the root layout starts every service for the new session.
+			location.replace(settings.onboarded ? dest : `/setup${next ? `?next=${encodeURIComponent(next)}` : ''}`);
+		} catch (err) {
+			error = friendlyError(err);
+			busy = false;
+		}
+	}
+	const field = 'w-full rounded-2xl bg-white px-4 py-3 text-base font-normal';
 </script>
 
-<div class="pointer-events-none fixed inset-0 z-0 overflow-hidden" aria-hidden="true">
-	<span class="absolute -top-24 -right-40 h-[28rem] w-[28rem] rounded-full border-[18px] border-tint opacity-70"></span>
-	<span class="absolute -bottom-32 -left-28 h-80 w-80 rounded-full bg-tint opacity-60"></span>
-	<span class="absolute top-1/3 left-[12%] h-24 w-24 rounded-full bg-peach-2"></span>
-</div>
+<svelte:head><title>Mesic · Sign in</title></svelte:head>
 
-<form onsubmit={submit} class="relative z-10 mx-auto mt-[12vh] flex max-w-sm flex-col gap-4 rounded-[28px] border border-line bg-white/90 p-7 shadow-pink-lg backdrop-blur sm:p-8">
-	<div class="mb-2 flex flex-col items-center text-center">
-		<svg class="mb-4 h-14 w-14 text-primary drop-shadow-[0_12px_24px_rgba(212,42,108,0.35)]" viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="16" fill="currentColor" /><rect x="15" y="22" width="8" height="24" rx="4" fill="#fff" /><rect x="28" y="12" width="8" height="40" rx="4" fill="#fff" /><rect x="41" y="25" width="8" height="15" rx="4" class="fill-peach" /></svg>
-		<h1 class="h-display text-5xl">Mesic</h1>
-		<p class="mt-2 text-sm text-muted">Your music, from your own server.</p>
-	</div>
-	{#if isTauri}
-		<label class="flex flex-col gap-1.5 text-sm font-semibold">Server URL
-			<input bind:value={server} type="url" required placeholder="https://music.example.com" autocapitalize="off" class="rounded-2xl bg-white px-4 py-2.5 font-normal" />
-		</label>
+<Shell step={index} {total} {back} pitch={step === 'server' ? 'Mesic talks only to your server. Nothing goes anywhere else.' : 'Your music, streamed from your own server.'}>
+	{#if step === 'welcome'}
+		<div class="flex flex-1 flex-col">
+			<Art class="mx-auto -mt-2 mb-2 w-56 md:hidden" />
+			<p class="eyebrow">Welcome to Mesic</p>
+			<h1 class="h-display mt-2 text-5xl sm:text-6xl">Your music, your server.</h1>
+			<p class="mt-4 text-lg text-muted">Stream the library on your own Mesic server to this computer and your phone. Light on memory, no ads, and nobody else in between.</p>
+			<ul class="mt-6 space-y-2 text-sm font-semibold text-ink">
+				<li class="flex items-center gap-2"><span class="grid h-7 w-7 place-items-center rounded-full bg-tint text-sea"><Icon name="download" size={16} /></span>Downloads for offline listening</li>
+				<li class="flex items-center gap-2"><span class="grid h-7 w-7 place-items-center rounded-full bg-tint text-sea"><Icon name="group" size={16} /></span>Group sessions with friends, in sync</li>
+				<li class="flex items-center gap-2"><span class="grid h-7 w-7 place-items-center rounded-full bg-tint text-sea"><Icon name="devices" size={16} /></span>Pick up on another device where you left off</li>
+			</ul>
+			<div class="mt-auto pt-8">
+				<button type="button" onclick={() => go('server')} class="pill pill-primary w-full py-3.5 text-lg shadow-pink">Get started</button>
+			</div>
+		</div>
+	{:else if step === 'server'}
+		<form onsubmit={checkServer} class="flex flex-1 flex-col" novalidate>
+			<p class="eyebrow">Step 1 · Your server</p>
+			<h1 class="h-display mt-2 text-4xl sm:text-5xl">Where's your music?</h1>
+			<p class="mt-3 text-muted">Enter the address of your Mesic server, the same one you'd open in a browser.</p>
+			<label for="ob-server" class="mt-6 mb-1.5 block text-sm font-bold">Server address</label>
+			<input id="ob-server" data-autofocus bind:value={serverInput} type="url" inputmode="url" required placeholder="music.example.com" autocapitalize="off" autocomplete="url" spellcheck="false" class={field} aria-describedby="ob-server-hint" />
+			<p id="ob-server-hint" class="mt-2 text-xs text-muted">https:// is added if you leave it out (http:// for servers on your home network). Your admin can tell you the address.</p>
+			{#if error}<div class="mt-4"><ErrorBox {error} /></div>{/if}
+			<div class="mt-auto pt-8">
+				<button disabled={busy || !serverInput.trim()} class="pill pill-primary w-full py-3.5 text-lg shadow-pink disabled:opacity-50">{busy ? 'Checking…' : 'Continue'}</button>
+			</div>
+		</form>
+	{:else}
+		<form onsubmit={signIn} class="flex flex-1 flex-col">
+			<p class="eyebrow">{isTauri ? 'Step 2 · Sign in' : 'Welcome back'}</p>
+			<h1 class="h-display mt-2 text-4xl sm:text-5xl">{isTauri ? 'Sign in' : 'Sign in to Mesic'}</h1>
+			{#if isTauri}
+				<p class="mt-3 flex flex-wrap items-center gap-x-2 text-muted">
+					<span class="inline-flex items-center gap-1 font-semibold text-ink"><Icon name="server" size={16} class="text-pink-text" />{hostOf(server)}</span>
+					<button type="button" onclick={() => go('server')} class="text-sm font-bold text-pink-text hover:text-sea">Change</button>
+				</p>
+			{:else}
+				<p class="mt-3 text-muted">Your music, from your own server.</p>
+			{/if}
+			<label for="ob-user" class="mt-6 mb-1.5 block text-sm font-bold">Username</label>
+			<input id="ob-user" data-autofocus bind:value={username} required autocomplete="username" autocapitalize="off" spellcheck="false" class={field} />
+			<label for="ob-pass" class="mt-4 mb-1.5 block text-sm font-bold">Password</label>
+			<input id="ob-pass" bind:value={password} type="password" required autocomplete="current-password" class={field} />
+			<p class="mt-3 flex items-start gap-2 rounded-2xl bg-frost px-3 py-2.5 text-xs text-muted"><Icon name="info" size={16} class="mt-px shrink-0 text-pink-text" />No account yet? Ask your server's admin for one; Mesic servers have no public sign-up.</p>
+			{#if error}<div class="mt-4"><ErrorBox {error} /></div>{/if}
+			<div class="mt-auto pt-8">
+				<button disabled={busy || !username.trim() || !password} class="pill pill-primary w-full py-3.5 text-lg shadow-pink disabled:opacity-50">{busy ? 'Signing in…' : 'Sign in'}</button>
+			</div>
+		</form>
 	{/if}
-	<label class="flex flex-col gap-1.5 text-sm font-semibold">Username
-		<input bind:value={username} required autocomplete="username" autocapitalize="off" class="rounded-2xl bg-white px-4 py-2.5 font-normal" />
-	</label>
-	<label class="flex flex-col gap-1.5 text-sm font-semibold">Password
-		<input bind:value={password} type="password" required autocomplete="current-password" class="rounded-2xl bg-white px-4 py-2.5 font-normal" />
-	</label>
-	{#if error}<p class="rounded-2xl bg-bad-soft px-4 py-2 text-sm font-semibold text-bad" role="alert">{error}</p>{/if}
-	<button disabled={busy} class="mt-2 rounded-full bg-primary py-3 font-bold text-white shadow-pink transition-colors hover:bg-sea disabled:opacity-50">{busy ? 'Signing in…' : 'Sign in'}</button>
-</form>
+</Shell>

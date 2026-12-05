@@ -67,7 +67,8 @@ class Connect {
 				void playback.setPlaying(false);
 				playback.remote = remote;
 				clearInterval(this.ticker);
-				this.ticker = setInterval(() => (this.now = Date.now()), 500);
+				// Only drives the on-screen position: skipped while the window is hidden.
+				this.ticker = setInterval(() => !document.hidden && (this.now = Date.now()), 500);
 			}
 		} else if (playback.remote === remote) {
 			playback.remote = null;
@@ -229,7 +230,8 @@ const remote: Remote = {
 	get positionMs() {
 		const s = connect.state;
 		if (!s) return 0;
-		const p = expectedPosition(s.state, s.position_ms, s.server_time_ms, connect.now + ws.offsetMs);
+		void connect.now; // re-read on every tick; the clock itself is read now (the ticker pauses while hidden)
+		const p = expectedPosition(s.state, s.position_ms, s.server_time_ms, Date.now() + ws.offsetMs);
 		const d = connect.remoteTrack?.duration_ms;
 		return d ? Math.min(p, d) : p;
 	},

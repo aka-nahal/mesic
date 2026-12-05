@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { coverUrl } from '$lib/api';
+	import { acquireCover } from '$lib/api';
 	let { id, size = 300, class: cls = '' }: { id: string | null | undefined; size?: number; class?: string } = $props();
 	let src = $state<string | null>(null);
 	let el = $state<HTMLElement>();
@@ -11,9 +11,18 @@
 		io.observe(el);
 		return () => io.disconnect();
 	});
+	// Hold the cached URL while this image shows it (the cache only revokes URLs nobody holds).
 	$effect(() => {
 		src = null;
-		if (seen) coverUrl(id, size)?.then((u) => (src = u)).catch(() => {});
+		if (!seen) return;
+		const lease = acquireCover(id, size);
+		if (!lease) return;
+		let live = true;
+		lease.url.then((u) => live && (src = u)).catch(() => {});
+		return () => {
+			live = false;
+			lease.release();
+		};
 	});
 	// Callers that pass their own radius (rounded-full for artists, rounded-none in mosaics) win.
 	const radius = $derived(/(^|\s)rounded/.test(cls) ? '' : 'rounded-xl');

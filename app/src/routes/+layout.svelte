@@ -1,5 +1,6 @@
 <script lang="ts">
 	import '../app.css';
+	import { tick } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { api } from '$lib/api';
@@ -8,7 +9,7 @@
 	import { group, initGroup } from '$lib/group.svelte';
 	import { downloads } from '$lib/downloads.svelte';
 	import { initDeepLinks } from '$lib/deeplink';
-	import { loadServerDefaults } from '$lib/settings.svelte';
+	import { loadServerDefaults, persistSettings, settings } from '$lib/settings.svelte';
 	import MiniPlayer from '$lib/components/MiniPlayer.svelte';
 	import PlayerBar from '$lib/components/PlayerBar.svelte';
 	import PlayerSheet from '$lib/components/PlayerSheet.svelte';
@@ -17,8 +18,11 @@
 	import DevicePicker from '$lib/components/DevicePicker.svelte';
 	import StartGroup from '$lib/components/StartGroup.svelte';
 	import UpdateBanner from '$lib/components/UpdateBanner.svelte';
+	import ConfirmDialog from '$lib/components/ConfirmDialog.svelte';
+	import { confirmState } from '$lib/confirm.svelte';
+	import { SEEK_STEP_MS, shortcutFor } from '$lib/shortcuts';
 	import { initUpdates, updates } from '$lib/updates.svelte';
-	import { isTauri } from '$lib/platform';
+	import { isDesktopApp, isTauri } from '$lib/platform';
 	import { onUnauthorized } from '$lib/web/http';
 	import { ui } from '$lib/ui.svelte';
 
@@ -51,6 +55,11 @@
 					initGroup().catch(() => {});
 				}
 			} else {
+				// Already signed in (an upgrade, or a reload): the first-run quick setup is for new sign-ins only.
+				if (!settings.onboarded && page.url.pathname !== '/setup') {
+					settings.onboarded = true;
+					persistSettings();
+				}
 				await playback.init().catch((e) => (playback.error = String(e)));
 				if (isTauri) {
 					initConnect().catch(() => {});
@@ -72,6 +81,8 @@
 		{ href: '/library', label: 'Library', icon: 'library' },
 		{ href: '/settings', label: 'Settings', icon: 'settings' }
 	] as const;
+	/** The sidebar adds Friends; the narrow tab bar keeps four tabs (Friends is on Home and in Library). */
+	const sideTabs = [...tabs.slice(0, 3), { href: '/friends', label: 'Friends', icon: 'friends' }, tabs[3]] as const;
 	const more = [
 		{ href: '/queue', label: 'Queue', icon: 'queue', app: false },
 		{ href: '/history', label: 'History', icon: 'history', app: false },
@@ -79,10 +90,12 @@
 		{ href: '/downloads', label: 'Downloads', icon: 'download', app: true },
 		{ href: '/group', label: 'Group session', icon: 'group', app: true }
 	] as const;
-	const chrome = $derived(page.url.pathname !== '/login' && page.url.pathname !== '/now' && !page.url.pathname.startsWith('/settings/calibrate'));
+	const onboarding = (p: string) => p === '/login' || p === '/setup';
+	const chrome = $derived(!onboarding(page.url.pathname) && page.url.pathname !== '/now' && !page.url.pathname.startsWith('/settings/calibrate'));
 
-	// Wide (lg, 1024px+): sidebar and bottom player bar; narrower: tab bar and floating mini player.
-	const wideQuery = matchMedia('(min-width: 1024px)');
+	// Wide (1024px+, or 900px+ in the desktop app): sidebar and bottom player bar; narrower: tab
+	// bar and floating mini player.
+	const wideQuery = matchMedia(`(min-width: ${isDesktopApp ? 900 : 1024}px)`);
 	ui.wide = wideQuery.matches;
 	$effect(() => {
 		const on = (e: MediaQueryListEvent) => (ui.wide = e.matches);
@@ -96,6 +109,38 @@
 			!!connect.resumeOffer ||
 			(group.active && !playback.current && page.url.pathname !== '/group')
 	);
+	// ---------- desktop keyboard shortcuts ----------
+	async function onShortcut(e: KeyboardEvent) {
+		const p = page.url.pathname;
+		if (!ready || onboarding(p) || p.startsWith('/settings/calibrate') || confirmState.open || ui.startGroup || ui.devicePicker) return;
+		const s = shortcutFor(e);
+		if (!s) return;
+		const t = playback.current;
+		if (s === 'search' || s === 'settings') {
+			if (!signedIn) return;
+			e.preventDefault();
+			const to = s === 'search' ? '/search' : '/settings';
+			// From the player sheet, replace its history entry (like a link inside it does).
+			if (p !== to || page.state.sheet) await goto(to, { replaceState: !!page.state.sheet });
+			if (s === 'search') {
+				await tick();
+				const input = document.getElementById('search-input') as HTMLInputElement | null;
+				input?.focus();
+				input?.select();
+			}
+			return;
+		}
+		if (!t) return;
+		e.preventDefault();
+		if (s === 'toggle') void playback.toggle();
+		else if (s === 'next') playback.next();
+		else if (s === 'prev') playback.prev();
+		else {
+			const to = playback.pos + (s === 'forward' ? SEEK_STEP_MS : -SEEK_STEP_MS);
+			void playback.seek(Math.max(0, t.duration_ms ? Math.min(t.duration_ms - 500, to) : to));
+		}
+	}
+
 	/** Height of the bottom dock (banners, mini player or player bar, tab bar). */
 	let dockH = $state(0);
 	$effect(() => {
@@ -117,7 +162,9 @@
 	{/if}
 {/snippet}
 
-<div class="flex h-[calc(100dvh-env(safe-area-inset-top))] flex-col" inert={sheetOpen}>
+<svelte:window onkeydown={onShortcut} />
+
+<div class="flex h-[calc(100dvh-env(safe-area-inset-top))] flex-col" inert={sheetOpen || confirmState.open}>
 	<div class="flex min-h-0 flex-1">
 		{#if chrome && signedIn && ui.wide}
 			<aside class="flex w-60 shrink-0 flex-col overflow-y-auto border-r border-line bg-white/55 px-3 py-6 xl:w-64">
@@ -126,7 +173,7 @@
 					Mesic
 				</a>
 				<nav aria-label="Main" class="flex flex-col gap-1">
-					{#each tabs as t (t.href)}
+					{#each sideTabs as t (t.href)}
 						{@const on = page.url.pathname === t.href}
 						<a href={t.href} class="flex items-center gap-3 rounded-full px-4 py-2.5 font-bold transition-colors {on ? 'bg-primary text-white shadow-pink' : 'text-ink hover:bg-mist hover:text-sea'}" aria-current={on ? 'page' : undefined}>
 							<Icon name={t.icon} size={22} />{t.label}
@@ -188,6 +235,7 @@
 </div>
 <PlayerSheet />
 <Toasts />
+<ConfirmDialog />
 {#if isTauri}
 	<DevicePicker />
 	<StartGroup />

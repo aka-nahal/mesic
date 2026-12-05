@@ -19,6 +19,12 @@
 		{ v: 'host_controls', label: 'Host controls', text: 'Everyone adds; only you skip and reorder' }
 	] as const;
 
+	// A caller may pick the mode (Friends → Listen together).
+	$effect(() => {
+		const m = ui.startGroup?.mode;
+		if (m) mode = m;
+	});
+
 	async function start() {
 		const s = ui.startGroup;
 		if (!s) return;
@@ -64,7 +70,7 @@
 					</label>
 				{/each}
 			</fieldset>
-			<p class="mb-3 text-xs text-muted">Up to 5 people including you. You can change permissions, lock or end the session at any time.</p>
+			<p class="mb-3 text-xs text-muted">Share the invite link or QR code once it starts. You can change permissions, lock or end the session at any time.</p>
 			<button onclick={start} disabled={busy || group.active} class="w-full rounded-full bg-primary py-3 font-semibold text-white disabled:opacity-50 transition-colors hover:bg-sea">{busy ? 'Starting…' : 'Start session'}</button>
 		</div>
 	</div>
