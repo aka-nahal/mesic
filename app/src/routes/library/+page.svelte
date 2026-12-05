@@ -81,7 +81,7 @@
 							<div class="min-w-0">
 								<div class="truncate font-bold">{it.kind === 'album' ? it.title : 'name' in it ? it.name : ''}</div>
 								<div class="truncate text-xs text-muted">
-									{it.kind === 'album' ? `${it.artist}${it.year ? ' · ' + it.year : ''}` : it.kind === 'playlist' ? `${it.track_count} songs` : it.kind === 'artist' ? `${it.album_count} albums` : ''}
+									{it.kind === 'album' ? `${it.artist}${it.year ? ' · ' + it.year : ''}` : it.kind === 'playlist' ? `${it.track_count} songs` : it.kind === 'artist' ? `${it.album_count} ${it.album_count === 1 ? 'album' : 'albums'}` : ''}
 								</div>
 							</div>
 						</a>

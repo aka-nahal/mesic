@@ -212,7 +212,7 @@ class Playback {
 	}
 	prev() {
 		if (this.remote) return this.remote.prev();
-		if (this.positionMs > 3000 || this.q.index === 0) return this.seek(0);
+		if (this.positionMs > 3000 || (this.q.index === 0 && this.q.repeat !== 'all')) return this.seek(0);
 		this.report(false);
 		Q.back(this.q);
 		void this.loadCurrent(0, true);

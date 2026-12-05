@@ -4,6 +4,7 @@
 	// a drag down on its header all close it. /now opens it as a deep link.
 	import { tick } from 'svelte';
 	import { page } from '$app/state';
+	import { goto } from '$app/navigation';
 	import { api, coverUrl } from '$lib/api';
 	import { dominantColor } from '$lib/color';
 	import { lineAt } from '$lib/lyrics';
@@ -62,8 +63,21 @@
 	let lyricsEl = $state<HTMLElement>();
 	const active = $derived(lyrics?.synced ? lineAt(lyrics.lines, playback.pos) : -1);
 	const reduced = typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+	let userScrolled = 0;
+	const markScroll = () => (userScrolled = Date.now());
 	$effect(() => {
-		if (active >= 0) lyricsEl?.children[active]?.scrollIntoView({ block: 'center', behavior: reduced ? 'auto' : 'smooth' });
+		const el = lyricsEl;
+		if (!el) return;
+		const o = { passive: true };
+		el.addEventListener('wheel', markScroll, o);
+		el.addEventListener('touchmove', markScroll, o);
+		return () => {
+			el.removeEventListener('wheel', markScroll);
+			el.removeEventListener('touchmove', markScroll);
+		};
+	});
+	$effect(() => {
+		if (active >= 0 && Date.now() - userScrolled > 4000) lyricsEl?.children[active]?.scrollIntoView({ block: 'center', behavior: reduced ? 'auto' : 'smooth' });
 	});
 
 	/** What the stage (narrow) or side panel (wide) shows. */
@@ -88,6 +102,7 @@
 	let sheetEl = $state<HTMLElement>();
 	let closeBtn = $state<HTMLButtonElement>();
 	let returnFocus: HTMLElement | null = null;
+	let openedAt = '';
 	let wasOpen = false;
 	let closing = $state(false);
 	$effect(() => {
@@ -95,12 +110,13 @@
 		wasOpen = open;
 		if (open) {
 			returnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+			openedAt = page.url.pathname;
 			void tick().then(() => closeBtn?.focus({ preventScroll: true }));
 		} else {
 			closing = false;
 			dragY = null;
 			// after the layout drops `inert` from the page behind
-			const el = returnFocus;
+			const el = page.url.pathname === openedAt ? returnFocus : null;
 			returnFocus = null;
 			requestAnimationFrame(() => {
 				if (el?.isConnected && el !== document.body) el.focus({ preventScroll: true });
@@ -108,6 +124,15 @@
 			});
 		}
 	});
+
+	/** A link inside the sheet replaces the sheet's history entry, so Back skips the closed sheet. */
+	function onLinkClick(e: MouseEvent) {
+		if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+		const a = (e.target as Element | null)?.closest?.('a[href]') as HTMLAnchorElement | null;
+		if (!a || a.target || a.origin !== location.origin || !page.state.sheet) return;
+		e.preventDefault();
+		void goto(a.pathname + a.search + a.hash, { replaceState: true });
+	}
 
 	function close() {
 		closing = true;
@@ -197,6 +222,7 @@
 	tabindex="-1"
 	inert={!shown}
 	onkeydown={trap}
+	onclick={onLinkClick}
 	class="sheet fixed inset-0 z-30 overflow-hidden text-ink {dragging ? 'dragging' : ''} {shown ? 'shown' : ''}"
 	style="transform: {transform}"
 >
@@ -213,7 +239,7 @@
 				{#if playback.remote}
 					<a href={group.active ? '/group' : '/now'} onclick={(e) => !group.active && e.preventDefault()} class="min-w-0 truncate rounded-full bg-white/70 px-3 py-1 text-xs font-bold tracking-[0.14em] text-pink-text uppercase">{playback.remote.label}</a>
 				{:else}
-					<span class="text-xs font-bold tracking-[0.16em] text-pink-text uppercase">Now playing</span>
+					<span class="text-xs font-bold tracking-[0.16em] text-ink uppercase">Now playing</span>
 				{/if}
 				<a href={group.active ? '/group' : '/queue'} aria-label="Open queue" class="grid h-11 w-11 place-items-center rounded-full bg-white/60 transition-colors hover:bg-white"><Icon name="queue" /></a>
 			</div>
