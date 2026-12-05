@@ -12,7 +12,7 @@
 <td class="cb">{% if !r.pick.is_empty() %}<input type="checkbox" name="pick" value="{{ r.pick }}"{% if r.good %} checked{% endif %} aria-label="Apply to {{ r.title }}">{% endif %}</td>
 <td>{{ r.title }}<div class="muted small">{{ r.artist }} · {{ r.album }}</div></td>
 <td class="muted">→</td>
-<td>{% if r.pick.is_empty() %}<span class="muted">no match</span>{% else %}{{ r.new_title }}<div class="muted small">{{ r.new_artist }} · {{ r.new_album }}</div>{% endif %}</td>
+<td>{% if r.pick.is_empty() %}<span class="muted">no match</span>{% else %}{{ r.new_title }}<div class="muted small">{{ r.new_artist }} · {{ r.new_album }} · {{ r.source }}</div>{% endif %}</td>
 <td class="num">{{ r.new_year }}</td><td class="num">{{ r.score }}</td>
 <td class="actions"><a class="btn sm" href="/admin/meta/track/{{ r.track_id }}">Details</a></td>
 </tr>

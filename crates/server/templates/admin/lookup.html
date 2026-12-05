@@ -8,20 +8,20 @@
   <input type="text" name="title" value="{{ q_title }}" placeholder="Title" aria-label="Title" required>
   <input type="text" name="artist" value="{{ q_artist }}" placeholder="Artist" aria-label="Artist">
   <input type="text" name="album" value="{{ q_album }}" placeholder="Album" aria-label="Album">
-  <button type="submit">Search MusicBrainz</button>
+  <button type="submit">Search</button>
 </form>
 {% if let Some(e) = error %}<div class="flash err" role="status">{{ e }}</div>{% endif %}
 <div id="lookup">
 {% if !cands.is_empty() %}
 <h2>Candidates</h2>
 <table class="cands">
-<thead><tr><th></th><th>Title</th><th>Artist</th><th>Album</th><th class="num">Year</th><th class="num">#</th><th>Genre</th><th class="num">Length</th><th class="num">Score</th><th></th></tr></thead>
+<thead><tr><th></th><th>Title</th><th>Artist</th><th>Album</th><th class="num">Year</th><th class="num">#</th><th>Genre</th><th class="num">Length</th><th>Source</th><th class="num">Score</th><th></th></tr></thead>
 <tbody>
 {% for c in cands %}<tr{% if c.on %} class="sel"{% endif %}>
-<td>{% if !c.rel.is_empty() %}<img class="thumb" src="/admin/meta/cover?mbid={{ c.rel }}" alt="" loading="lazy">{% else %}<div class="thumb"></div>{% endif %}</td>
+<td>{% if !c.cover.is_empty() %}<img class="thumb" src="/admin/meta/cover?key={{ c.cover }}" alt="" loading="lazy">{% else %}<div class="thumb"></div>{% endif %}</td>
 <td>{{ c.title }}</td><td>{{ c.artist }}</td><td>{{ c.album }}</td>
 <td class="num">{{ c.year }}</td><td class="num">{{ c.no }}</td><td class="muted">{{ c.genre }}</td>
-<td class="num muted">{{ c.length }}</td><td class="num">{{ c.score }}</td>
+<td class="num muted">{{ c.length }}</td><td><span class="badge">{{ c.source }}</span></td><td class="num">{{ c.score }}</td>
 <td class="actions">{% if c.on %}<span class="badge ok">selected</span>{% else %}<a class="btn sm" href="{{ c.href }}" hx-get="{{ c.href }}" hx-target="#lookup" hx-select="#lookup" hx-swap="outerHTML" hx-push-url="true">Preview</a>{% endif %}</td>
 </tr>
 {% endfor %}
@@ -49,7 +49,7 @@
 <td class="muted">Cover</td>
 <td>{% if let Some(cv) = t.cover %}<img class="thumb lg" src="/api/v1/covers/{{ cv }}?size=128" alt="current cover">{% else %}<span class="muted">none</span>{% endif %}</td>
 <td class="muted">→</td>
-<td>{% if let Some(nc) = new_cover %}<img class="thumb lg" src="/admin/meta/cover?mbid={{ nc }}" alt="new cover">{% else %}<span class="muted">none</span>{% endif %}</td>
+<td>{% if let Some(nc) = new_cover %}<img class="thumb lg" src="/admin/meta/cover?key={{ nc }}" alt="new cover">{% else %}<span class="muted">none</span>{% endif %}</td>
 </tr>
 </tbody>
 </table>
@@ -58,5 +58,5 @@
 </form>
 {% endif %}
 </div>
-<p class="small muted mt">Data from <a href="https://musicbrainz.org" rel="noopener noreferrer">MusicBrainz</a> and the Cover Art Archive.</p>
+<p class="small muted mt">Data from <a href="https://musicbrainz.org" rel="noopener noreferrer">MusicBrainz</a>, the Cover Art Archive, the iTunes Search API and Deezer.</p>
 {% endblock %}
