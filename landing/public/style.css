@@ -158,52 +158,6 @@ code {
 .cta-row { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 28px; }
 .cta-row.center { justify-content: center; }
 
-/* mascot stage */
-.stage { position: relative; justify-self: end; width: min(560px, 100%); min-height: 600px; }
-.mascot {
-  position: absolute; z-index: 2; right: -30px; bottom: -20px; width: 72%; height: auto;
-  filter: drop-shadow(0 30px 40px rgba(214, 63, 132, .25));
-  animation: float 6s ease-in-out infinite;
-}
-.stage .player { position: absolute; z-index: 1; left: 0; top: 20px; width: min(330px, 62%); padding: 18px; }
-.deco { position: absolute; z-index: 2; pointer-events: none; font-weight: 900; line-height: 1; animation: drift 5s ease-in-out infinite; }
-.note { color: var(--brand); font-size: 44px; }
-.heart { color: var(--brand-2); font-size: 34px; }
-.spark { color: var(--pop-2); font-size: 28px; }
-.n1 { right: 4%; top: 2%; }
-.n2 { left: 18%; top: 4%; font-size: 34px; color: var(--pop-2); animation-delay: -1.6s; }
-.h1 { right: 2%; top: 46%; animation-delay: -3s; }
-.s1 { left: 8%; top: 30%; animation-delay: -.8s; }
-.s2 { right: 36%; top: -4%; font-size: 20px; color: var(--brand); animation-delay: -2.4s; }
-.faq-mascot { display: block; width: 120px; height: auto; margin: 0 auto 14px; }
-.cta-card > .deco { position: absolute; }
-.cta-card > .cta-mascot { position: absolute; z-index: 1; right: 4%; bottom: -70px; width: clamp(150px, 20vw, 280px); height: auto; transform: rotate(-8deg); animation: peek 4s ease-in-out infinite; }
-.h2 { left: 8%; top: 18%; color: #fff; font-size: 40px; }
-.s3 { right: 30%; top: 14%; color: #fff; font-size: 30px; animation-delay: -2s; }
-.nf-mascot { display: block; width: 200px; height: auto; margin: 0 auto 12px; animation: float 6s ease-in-out infinite; }
-@keyframes float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-14px); } }
-@keyframes drift { 0%, 100% { transform: translateY(0) rotate(-6deg); opacity: .9; } 50% { transform: translateY(-18px) rotate(8deg); opacity: 1; } }
-@keyframes peek { 0%, 100% { transform: rotate(-8deg) translateY(0); } 50% { transform: rotate(-5deg) translateY(-12px); } }
-
-/* stickers and friend */
-.sticker {
-  position: absolute; z-index: 0; width: clamp(84px, 10vw, 150px); height: auto;
-  filter: drop-shadow(0 14px 18px rgba(214, 63, 132, .22));
-  animation: wiggle 5s ease-in-out infinite;
-  transition: transform .35s var(--ease);
-}
-.intro > .sticker { position: absolute; }
-.st1 { left: 9%; top: 18%; --r: -10deg; }
-.st2 { right: 10%; top: 12%; --r: 8deg; animation-delay: -1.2s; }
-.st3 { left: 15%; bottom: 10%; --r: 6deg; animation-delay: -2.4s; }
-.st4 { right: 14%; bottom: 14%; --r: -6deg; animation-delay: -3.6s; }
-@keyframes wiggle { 0%, 100% { transform: rotate(var(--r)) translateY(0); } 50% { transform: rotate(calc(var(--r) * -1)) translateY(-10px); } }
-.friend {
-  position: absolute !important; z-index: 1 !important; left: 2%; bottom: -10px;
-  width: clamp(200px, 22vw, 330px); height: auto;
-  filter: drop-shadow(0 24px 30px rgba(58, 33, 64, .25));
-}
-
 /* illustrated player */
 .player {
   justify-self: end; width: min(420px, 100%);
@@ -472,11 +426,6 @@ details p { margin: 0; padding: 0 22px 22px; color: var(--navy-72); }
   .nav-links { display: none; }
   .hero-body, .panel-grid { grid-template-columns: 1fr; }
   .player { justify-self: center; transform: none; }
-  .stage { justify-self: center; min-height: 560px; }
-  .sticker { width: 74px; }
-  .st1 { left: 3%; top: 4%; } .st2 { right: 3%; top: 2%; } .st3 { left: 4%; bottom: 3%; } .st4 { right: 4%; bottom: 3%; }
-  .friend { position: relative !important; left: auto; bottom: auto; display: block; width: 180px; margin: -40px auto 20px; }
-  .cta-card > .cta-mascot { position: relative; right: auto; bottom: auto; display: block; margin: -30px auto 16px; width: 170px; }
   .js .player.reveal.in { transform: none; }
   .stats { grid-template-columns: repeat(2, 1fr); }
   .screens { grid-template-columns: 1fr 1fr; }
@@ -494,9 +443,6 @@ details p { margin: 0; padding: 0 22px 22px; color: var(--navy-72); }
   .plat-muted { grid-column: 1 / -1; }
   .screens { grid-template-columns: 1fr; }
   .screen-phone { width: 62%; justify-self: center; }
-  .stage { min-height: 500px; }
-  .mascot { width: 66%; right: -18px; bottom: -10px; }
-  .stage .player { width: 74%; top: 0; }
   .stat { padding: 18px; }
   .code pre { padding: 52px 18px 20px; font-size: 13px; }
   .tab-list { display: flex; width: 100%; }
