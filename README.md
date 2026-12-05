@@ -118,13 +118,17 @@ Trash is never scanned. If `/music` is mounted with `:ro`, the music folder show
 badge: you can browse it and copy files from it, but you can't change it.
 
 **Look up online** (on a track page, an album page, or selected tracks in the Library's
-*Missing metadata* filter) searches MusicBrainz for each track, using its tags or, for untagged
-files, a guess from the file name such as `Artist/Album/NN - Title.ext` or
-`Artist - Title.ext`. Candidates are ranked by how close their duration is to the file's. You
-see the changes field by field and choose which ones to apply. Tags and the Cover Art Archive
-cover are written into writable files. For read-only files they are stored in the library
-database. Requests go out at most once per second. The **Metadata** setting turns the feature
-off. `MUSICBRAINZ_URL` and `COVERART_URL` override the service URLs.
+*Missing metadata* filter) searches MusicBrainz, the iTunes Search API and Deezer for each
+track (no API keys), using its tags or, for untagged files, a guess from the file name such as
+`Artist/Album/NN - Title.ext` or `Artist - Title.ext`. Decorations like `(feat. X)`,
+`- Remastered 2011` or `(Official Video)` are left out of the search. Candidates from all three
+are ranked together, labelled by source, by title and artist match, how close their duration
+is to the file's, and official albums over compilations and bootlegs. You see the changes
+field by field and choose which ones to apply. Tags and the cover (Cover Art Archive first,
+else the official iTunes or Deezer artwork) are written into writable files. For read-only
+files they are stored in the library database. MusicBrainz gets at most one request per
+second, iTunes one per three seconds. The **Metadata** setting turns the feature off.
+`MUSICBRAINZ_URL`, `COVERART_URL`, `ITUNES_URL` and `DEEZER_URL` override the service URLs.
 
 ## Using Subsonic apps
 

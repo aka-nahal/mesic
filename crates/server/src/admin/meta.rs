@@ -1,10 +1,11 @@
-//! Online metadata lookup (MusicBrainz + Cover Art Archive) for tracks and albums: candidates,
-//! a per-field diff, and applying the chosen fields (into the file when writable, else as
-//! database overrides). Disabled with the `metadata_online` setting (routes answer 403).
+//! Online metadata lookup (MusicBrainz + Cover Art Archive, with iTunes and Deezer as extra
+//! sources) for tracks and albums: candidates, a per-field diff, and applying the chosen fields
+//! (into the file when writable, else as database overrides). Disabled with the
+//! `metadata_online` setting (routes answer 403).
 use super::library::{store_tags, TagForm};
 use super::{fmt_dur, render, Admin, Ctx, FlashQ, OrFail, PageResult};
 use crate::db::setting_bool;
-use crate::metadata::{self, Candidate, Query as MbQuery};
+use crate::metadata::{self, Candidate, Query as MbQuery, Source, StoreId};
 use crate::scanner;
 use crate::state::AppState;
 use askama::Template;
@@ -187,9 +188,10 @@ fn merged(t: &TrackInfo, c: &Candidate, fields: &[&str]) -> TagForm {
     }
 }
 
-/// Front cover of a release, cached in DATA_DIR/meta-covers (misses remembered for a day).
+/// Cover for a cover key (see [`metadata::is_cover_key`]), cached in DATA_DIR/meta-covers
+/// (misses remembered for a day).
 pub(crate) async fn cover_bytes(st: &AppState, mbid: &str) -> anyhow::Result<Option<Vec<u8>>> {
-    anyhow::ensure!(metadata::is_mbid(mbid), "invalid MusicBrainz id");
+    anyhow::ensure!(metadata::is_cover_key(mbid), "invalid cover id");
     let dir = st.config.data_dir.join("meta-covers");
     let file = dir.join(mbid);
     let none = dir.join(format!("{mbid}.none"));
@@ -218,6 +220,75 @@ pub(crate) async fn cover_bytes(st: &AppState, mbid: &str) -> anyhow::Result<Opt
     Ok(got)
 }
 
+async fn has_cover(st: &AppState, key: &str) -> bool {
+    match cover_bytes(st, key).await {
+        Ok(b) => b.is_some(),
+        Err(e) => {
+            tracing::warn!("cover art {key}: {e:#}");
+            false
+        }
+    }
+}
+
+/// Cover key for a candidate: its own cover (Cover Art Archive for MusicBrainz), else the
+/// official artwork of the same album on iTunes, then Deezer.
+pub(crate) async fn best_cover(st: &AppState, c: &Candidate) -> Option<String> {
+    if let Some(k) = c.cover_key() {
+        if has_cover(st, &k).await {
+            return Some(k);
+        }
+    }
+    for src in [Source::ITunes, Source::Deezer] {
+        if src == c.source {
+            continue;
+        }
+        match st.meta.store_cover(&st.http, c, src).await {
+            Ok(Some(k)) if has_cover(st, &k).await => return Some(k),
+            Ok(_) => {}
+            Err(e) => tracing::warn!("{} cover search: {e:#}", src.label()),
+        }
+    }
+    None
+}
+
+/// A candidate by its ids (as posted back by the forms): a recording on a MusicBrainz release,
+/// or an iTunes/Deezer track.
+pub(crate) async fn candidate_by_id(
+    st: &AppState,
+    rec: &str,
+    rel: &str,
+) -> anyhow::Result<Option<Candidate>> {
+    if metadata::is_mbid(rec) && metadata::is_mbid(rel) {
+        Ok(st.meta.release(&st.http, rel).await?.candidate_for(rec))
+    } else if matches!(
+        StoreId::parse(rec),
+        Some(StoreId::ITunes(_) | StoreId::Deezer(_))
+    ) {
+        st.meta.store_track(&st.http, rec).await
+    } else {
+        anyhow::bail!("choose a candidate first")
+    }
+}
+
+/// Exact data for a chosen search candidate: genres, track number and album artist from a
+/// MusicBrainz release lookup; track number and date from Deezer's track lookup. (iTunes
+/// search results are already complete.)
+async fn exact(st: &AppState, c: &Candidate) -> Candidate {
+    let found = match (c.source, &c.release_id) {
+        (Source::MusicBrainz, Some(r)) => candidate_by_id(st, &c.recording_id, r).await,
+        (Source::Deezer, _) => candidate_by_id(st, &c.recording_id, "").await,
+        _ => Ok(None),
+    };
+    match found {
+        Ok(Some(x)) => x,
+        Ok(None) => c.clone(),
+        Err(e) => {
+            tracing::warn!("{} lookup {}: {e:#}", c.source.label(), c.recording_id);
+            c.clone()
+        }
+    }
+}
+
 /// Applies the chosen fields (and cover) of `c` to the track; returns the user message.
 pub(crate) async fn apply_candidate(
     st: &AppState,
@@ -229,18 +300,20 @@ pub(crate) async fn apply_candidate(
         .validate()
         .map_err(|m| anyhow::anyhow!("{m}"))?;
     let mut note = "";
-    let cover = match (&c.release_id, fields.contains(&"cover")) {
-        (Some(r), true) => {
-            let b = cover_bytes(st, r).await.unwrap_or_else(|e| {
-                tracing::warn!("cover art for {r}: {e:#}");
+    let cover = if fields.contains(&"cover") {
+        let b = match best_cover(st, c).await {
+            Some(k) => cover_bytes(st, &k).await.unwrap_or_else(|e| {
+                tracing::warn!("cover art for {k}: {e:#}");
                 None
-            });
-            if b.is_none() {
-                note = " No cover art was found for this release.";
-            }
-            b
+            }),
+            None => None,
+        };
+        if b.is_none() {
+            note = " No cover art was found for this release.";
         }
-        _ => None,
+        b
+    } else {
+        None
     };
     let msg = store_tags(st, t.id, &tags, cover)
         .await?
@@ -287,7 +360,8 @@ pub(crate) struct CandRow {
     pub genre: String,
     pub length: String,
     pub score: String,
-    pub rel: String,
+    pub source: &'static str,
+    pub cover: String,
     pub href: String,
     pub on: bool,
 }
@@ -389,14 +463,11 @@ pub(crate) async fn track(
         error = Some("Nothing to search for: the track has no title.".to_string());
         Vec::new()
     } else {
-        match st.meta.search_recordings(&st.http, &mq).await {
-            Ok(c) => c,
-            Err(e) => {
-                tracing::warn!("musicbrainz search: {e:#}");
-                error = Some(format!("MusicBrainz lookup failed: {e}"));
-                Vec::new()
-            }
+        let (c, errors) = st.meta.search_all(&st.http, &mq).await;
+        if !errors.is_empty() {
+            error = Some(errors.join(" "));
         }
+        c
     };
     if error.is_none() && cands.is_empty() {
         error = Some("No matches found. Try editing the search below.".into());
@@ -404,21 +475,15 @@ pub(crate) async fn track(
     // Chosen candidate: from the query, else the best one.
     let pick = cands
         .iter()
-        .find(|c| c.recording_id == q.rec && c.release_id.as_deref() == Some(q.rel.as_str()))
+        .find(|c| c.recording_id == q.rec && c.release_id.as_deref().unwrap_or("") == q.rel)
         .or(cands.first())
         .cloned();
-    // Exact data (genres, track number, album artist) from a release lookup.
     let picked = match &pick {
-        Some(c) => match &c.release_id {
-            Some(r) => match st.meta.release(&st.http, r).await {
-                Ok(rel) => rel.candidate_for(&c.recording_id).or(pick.clone()),
-                Err(e) => {
-                    tracing::warn!("musicbrainz release {r}: {e:#}");
-                    pick.clone()
-                }
-            },
-            None => pick.clone(),
-        },
+        Some(c) => Some(exact(&st, c).await),
+        None => None,
+    };
+    let new_cover = match &picked {
+        Some(c) => best_cover(&st, c).await,
         None => None,
     };
     let base = format!(
@@ -437,8 +502,9 @@ pub(crate) async fn track(
             no: opt_num(c.track_no),
             genre: c.genre.clone().unwrap_or_default(),
             length: c.length_ms.map(fmt_dur).unwrap_or_default(),
-            score: format!("{}", c.score),
-            rel: c.release_id.clone().unwrap_or_default(),
+            score: format!("{:.0}", c.rank.clamp(0.0, 100.0)),
+            source: c.source.label(),
+            cover: c.cover_key().unwrap_or_default(),
             href: format!(
                 "{base}&rec={}&rel={}",
                 c.recording_id,
@@ -461,7 +527,7 @@ pub(crate) async fn track(
         q_album: mq.album.unwrap_or_default(),
         error,
         cands: cand_rows,
-        new_cover: picked.as_ref().and_then(|c| c.release_id.clone()),
+        new_cover,
         picked,
         rows,
         t,
@@ -487,18 +553,12 @@ pub(crate) async fn apply_track(
         .or_fail()?
         .ok_or_else(|| StatusCode::NOT_FOUND.into_response())?;
     let (rec, rel) = (get(&f, "rec"), get(&f, "rel"));
-    if !metadata::is_mbid(rec) || !metadata::is_mbid(rel) {
+    if !metadata::is_mbid(rec) && StoreId::parse(rec).is_none() {
         return Ok(super::flash(&st, &back, "!Choose a candidate first."));
     }
-    let cand = match st.meta.release(&st.http, rel).await {
-        Ok(r) => r.candidate_for(rec),
-        Err(e) => {
-            return Ok(super::flash(
-                &st,
-                &back,
-                &format!("!MusicBrainz lookup failed: {e}"),
-            ))
-        }
+    let cand = match candidate_by_id(&st, rec, rel).await {
+        Ok(c) => c,
+        Err(e) => return Ok(super::flash(&st, &back, &format!("!Lookup failed: {e}"))),
     };
     let Some(cand) = cand else {
         return Ok(super::flash(
@@ -512,7 +572,8 @@ pub(crate) async fn apply_track(
         Err(e) => return Ok(super::flash(&st, &back, &format!("!{e}"))),
     };
     tracing::info!(
-        "metadata of track {id} applied from MusicBrainz by {}",
+        "metadata of track {id} applied from {} by {}",
+        cand.source.label(),
         a.0.username
     );
     scanner::trigger_scan(&st).await;
@@ -789,6 +850,7 @@ pub(crate) struct BulkRow {
     pub new_album: String,
     pub new_year: String,
     pub score: String,
+    pub source: &'static str,
 }
 
 #[derive(Template)]
@@ -821,19 +883,27 @@ pub(crate) async fn tracks(
             continue;
         };
         let q = build_query(&st, &t);
-        let best = match st.meta.search_recordings(&st.http, &q).await {
-            Ok(c) => c.into_iter().find(|c| c.release_id.is_some()),
-            Err(e) => {
+        let mut found = st
+            .meta
+            .search_recordings(&st.http, &q)
+            .await
+            .unwrap_or_else(|e| {
                 tracing::warn!("musicbrainz search: {e:#}");
-                None
-            }
-        };
+                Vec::new()
+            });
+        // The stores (slower rate limits) only when MusicBrainz has no good match.
+        if found.first().is_none_or(|c| c.rank < metadata::GOOD_RANK) {
+            found.extend(st.meta.search_stores(&st.http, &q).await.0);
+            found = metadata::merge(found);
+        }
+        let best = found.into_iter().next();
         rows.push(BulkRow {
             track_id: t.id,
             title: t.title,
             artist: t.artist,
             album: t.album,
-            good: best.as_ref().is_some_and(|c| c.rank >= 80.0),
+            good: best.as_ref().is_some_and(|c| c.rank >= metadata::GOOD_RANK),
+            source: best.as_ref().map(|c| c.source.label()).unwrap_or_default(),
             pick: best
                 .as_ref()
                 .map(|c| {
@@ -854,7 +924,7 @@ pub(crate) async fn tracks(
             new_year: best.as_ref().map(|c| opt_num(c.year)).unwrap_or_default(),
             score: best
                 .as_ref()
-                .map(|c| format!("{:.0}", c.rank))
+                .map(|c| format!("{:.0}", c.rank.clamp(0.0, 100.0)))
                 .unwrap_or_default(),
         });
     }
@@ -890,11 +960,8 @@ pub(crate) async fn apply_tracks(
             let t = track_info(&st, tid)
                 .await?
                 .ok_or_else(|| anyhow::anyhow!("track not found"))?;
-            let c = st
-                .meta
-                .release(&st.http, rel)
+            let c = candidate_by_id(&st, rec, rel)
                 .await?
-                .candidate_for(rec)
                 .ok_or_else(|| anyhow::anyhow!("recording not on release"))?;
             apply_candidate(&st, &t, &c, &fields).await
         }
@@ -908,14 +975,14 @@ pub(crate) async fn apply_tracks(
         }
     }
     tracing::info!(
-        "metadata applied to {ok} tracks from MusicBrainz by {}",
+        "metadata applied to {ok} tracks from online lookups by {}",
         a.0.username
     );
     scanner::trigger_scan(&st).await;
     let msg = if failed > 0 {
         format!("!Updated {ok} tracks; {failed} could not be updated (see the logs).")
     } else {
-        format!("Updated {ok} tracks from MusicBrainz.")
+        format!("Updated {ok} tracks.")
     };
     Ok(super::flash(&st, back, &msg))
 }
@@ -928,12 +995,13 @@ stroke=\"#3a404b\" stroke-width=\"2\"/><circle cx=\"20\" cy=\"20\" r=\"2\" fill=
 
 #[derive(Deserialize)]
 pub(crate) struct CoverQ {
-    #[serde(default)]
-    mbid: String,
+    #[serde(default, alias = "mbid")]
+    key: String,
 }
 
-/// `GET /admin/meta/cover?mbid=<release id>`: the release's front cover, fetched server-side
-/// (the admin CSP only allows same-origin images) and cached in DATA_DIR/meta-covers.
+/// `GET /admin/meta/cover?key=<cover key>`: a release's front cover (Cover Art Archive) or
+/// iTunes/Deezer artwork, fetched server-side (the admin CSP only allows same-origin images)
+/// and cached in DATA_DIR/meta-covers. `mbid=` is accepted too.
 pub(crate) async fn cover(
     State(st): State<AppState>,
     _a: Admin,
@@ -942,10 +1010,10 @@ pub(crate) async fn cover(
     if let Err(r) = guard(&st).await {
         return r;
     }
-    if !metadata::is_mbid(&q.mbid) {
+    if !metadata::is_cover_key(&q.key) {
         return (StatusCode::BAD_REQUEST, "invalid id").into_response();
     }
-    match cover_bytes(&st, &q.mbid).await {
+    match cover_bytes(&st, &q.key).await {
         Ok(Some(b)) => {
             let ct = match image::guess_format(&b) {
                 Ok(image::ImageFormat::Png) => "image/png",
@@ -972,7 +1040,7 @@ pub(crate) async fn cover(
         )
             .into_response(),
         Err(e) => {
-            tracing::warn!("cover art {}: {e:#}", q.mbid);
+            tracing::warn!("cover art {}: {e:#}", q.key);
             StatusCode::BAD_GATEWAY.into_response()
         }
     }

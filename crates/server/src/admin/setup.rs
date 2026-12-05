@@ -46,7 +46,7 @@ const MAP: &[(&str, &str, &str)] = &[
     (
         "Metadata lookup",
         "/admin/library",
-        "On a track or album page: fill in missing tags and covers from MusicBrainz.",
+        "On a track or album page: fill in missing tags and covers from MusicBrainz, iTunes or Deezer.",
     ),
     (
         "Users",

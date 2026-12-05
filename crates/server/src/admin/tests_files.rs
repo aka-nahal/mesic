@@ -466,6 +466,8 @@ async fn trash_is_never_scanned() {
 const REC: &str = "aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa";
 const REC_LONG: &str = "bbbbbbbb-1111-4111-8111-bbbbbbbbbbbb";
 const REL: &str = "cccccccc-1111-4111-8111-cccccccccccc";
+/// A release the Cover Art Archive has no cover for.
+const REL_NOART: &str = "eeeeeeee-1111-4111-8111-eeeeeeeeeeee";
 
 struct Mock {
     seen: std::sync::Mutex<Vec<(std::time::Instant, String)>>,
@@ -493,6 +495,36 @@ async fn mock_mb() -> (std::sync::Arc<Mock>, String) {
             assert!(ua.starts_with("Mesic/") && ua.contains("github.com/aka-nahal/mesic"), "{ua}");
             let u = uri.to_string();
             m.seen.lock().unwrap().push((std::time::Instant::now(), u.clone()));
+            let host = h.get(header::HOST).and_then(|v| v.to_str().ok()).unwrap_or("").to_string();
+            let itunes_song = json!({
+                "wrapperType": "track", "kind": "song", "trackId": 1440818839u64,
+                "collectionId": 1440818585u64, "artistName": "Daft Punk",
+                "collectionName": "Discovery (Store Edition)",
+                "trackName": "Harder, Better, Faster, Stronger", "trackTimeMillis": 224693,
+                "releaseDate": "2001-03-07T08:00:00Z", "trackNumber": 4, "discNumber": 1,
+                "primaryGenreName": "Electronic",
+                "artworkUrl100": format!("http://{host}/img/art/100x100bb.jpg")
+            });
+            if u.starts_with("/itunes/search?") && u.contains("entity=album") {
+                return axum::Json(json!({"resultCount": 1, "results": [{
+                    "collectionId": 1440818585u64, "collectionName": "Discovery",
+                    "artistName": "Daft Punk",
+                    "artworkUrl100": format!("http://{host}/img/art/100x100bb.jpg")
+                }]})).into_response();
+            }
+            if u.starts_with("/itunes/search?") || u.starts_with("/itunes/lookup?id=1440818839") {
+                return axum::Json(json!({"resultCount": 1, "results": [itunes_song]})).into_response();
+            }
+            if u.starts_with("/deezer/search?") {
+                return axum::Json(json!({"total": 1, "data": [{
+                    "id": 3135556, "title": "Harder, Better, Faster, Stronger", "duration": 224,
+                    "artist": {"name": "Daft Punk"},
+                    "album": {"title": "Discovery", "cover_xl": format!("http://{host}/img/dz.jpg")}
+                }]})).into_response();
+            }
+            if u == "/img/art/1200x1200bb.jpg" {
+                return ([(header::CONTENT_TYPE, "image/jpeg")], jpeg()).into_response();
+            }
             let rec = |id: &str, len: i64, score: i64| json!({
                 "id": id, "score": score, "title": "Harder, Better, Faster, Stronger", "length": len,
                 "artist-credit": [{"name": "Daft Punk", "joinphrase": "", "artist": {"name": "Daft Punk"}}],
@@ -505,9 +537,12 @@ async fn mock_mb() -> (std::sync::Arc<Mock>, String) {
             if u.starts_with("/ws/2/recording") {
                 return axum::Json(json!({"recordings": [rec(REC_LONG, 600_000, 100), rec(REC, 1_000, 97)]})).into_response();
             }
-            if u.starts_with(&format!("/ws/2/release/{REL}")) {
+            let rel_id = [REL, REL_NOART]
+                .into_iter()
+                .find(|r| u.starts_with(&format!("/ws/2/release/{r}")));
+            if let Some(rel_id) = rel_id {
                 return axum::Json(json!({
-                    "id": REL, "title": "Discovery", "date": "2001-03-12",
+                    "id": rel_id, "title": "Discovery", "date": "2001-03-12",
                     "artist-credit": [{"name": "Daft Punk", "joinphrase": ""}],
                     "genres": [{"name": "french house", "count": 5}, {"name": "disco", "count": 1}],
                     "media": [{"position": 1, "tracks": [
@@ -538,7 +573,9 @@ async fn lookup_and_apply_on_untagged_upload() {
     let (mock, base) = mock_mb().await;
     st.meta.set_config(crate::metadata::MetaConfig {
         musicbrainz_url: base.clone(),
-        coverart_url: base,
+        coverart_url: base.clone(),
+        itunes_url: format!("{base}/itunes"),
+        deezer_url: format!("{base}/deezer"),
     });
     let dir = st.config.uploads_dir().join("Unknown Artist/Unknown Album");
     std::fs::create_dir_all(&dir).unwrap();
@@ -556,10 +593,21 @@ async fn lookup_and_apply_on_untagged_upload() {
 
     let (s, _, page) = call(&st, get(&format!("/admin/meta/track/{id}"), Some(&admin))).await;
     assert_eq!(s, StatusCode::OK, "{page}");
-    let seen = mock.seen.lock().unwrap().clone();
-    assert_eq!(seen.len(), 2, "{seen:?}");
+    let all_seen = mock.seen.lock().unwrap().clone();
+    let seen: Vec<_> = all_seen
+        .iter()
+        .filter(|s| s.1.starts_with("/ws/2/"))
+        .cloned()
+        .collect();
+    assert_eq!(seen.len(), 2, "{all_seen:?}");
     let q = &seen[0].1;
     assert!(q.contains("Daft") && q.contains("Harder"), "{q}");
+    // iTunes and Deezer were searched too (once each, with the cleaned terms).
+    for svc in ["/itunes/search?", "/deezer/search?"] {
+        let hits: Vec<_> = all_seen.iter().filter(|s| s.1.starts_with(svc)).collect();
+        assert_eq!(hits.len(), 1, "{svc} {all_seen:?}");
+        assert!(hits[0].1.contains("Daft+Punk+Harder"), "{hits:?}");
+    }
     // Two MusicBrainz calls at least a second apart (shared limiter).
     assert!(
         seen[1].0 - seen[0].0 >= std::time::Duration::from_millis(990),
@@ -572,7 +620,15 @@ async fn lookup_and_apply_on_untagged_upload() {
     );
     assert!(page.contains("Discovery") && page.contains("French House"));
     assert!(page.contains("Unknown Artist") && page.contains("→"));
-    assert!(page.contains(&format!("/admin/meta/cover?mbid={REL}")));
+    assert!(page.contains(&format!("/admin/meta/cover?key={REL}")));
+    // Store candidates are listed (ranked below the exact-length MusicBrainz one).
+    assert!(page.contains("iTunes") && page.contains("Deezer"), "{page}");
+    assert!(page.contains("/admin/meta/cover?key=itunes-1440818839"));
+    assert!(page.contains("/admin/meta/cover?key=deezer-3135556"));
+    assert!(
+        page.find(&format!("rec={REC}")) < page.find("rec=itunes-1440818839"),
+        "{page}"
+    );
 
     // Cover proxy (redirect followed on the server, cached).
     let (s, h, _) = call(
@@ -692,6 +748,74 @@ async fn lookup_and_apply_on_untagged_upload() {
     .await;
     assert_eq!(s, StatusCode::OK);
     assert!(page.contains(&format!("{id}:{REC}:{REL}")), "{page}");
+
+    // Applying an iTunes candidate: looked up by id, with the 1200 px store artwork.
+    let it_body = form(&[
+        ("rec", "itunes-1440818839"),
+        ("rel", ""),
+        ("field", "album"),
+        ("field", "genre"),
+        ("field", "cover"),
+    ]);
+    let (s, h, _) = call(
+        &st,
+        post_form(
+            &format!("/admin/meta/track/{id}/apply"),
+            Some(&admin),
+            &it_body,
+        ),
+    )
+    .await;
+    assert_eq!(s, StatusCode::SEE_OTHER);
+    let loc = h[header::LOCATION].to_str().unwrap();
+    assert!(
+        !loc.contains("No%20cover") && !loc.contains("msg=%21"),
+        "{loc}"
+    );
+    {
+        use lofty::prelude::*;
+        let f = lofty::read_from_path(&file).unwrap();
+        let t = f.primary_tag().unwrap();
+        assert_eq!(t.album().as_deref(), Some("Discovery (Store Edition)"));
+        assert_eq!(t.genre().as_deref(), Some("Electronic"));
+        assert_eq!(
+            t.title().as_deref(),
+            Some("Harder, Better, Faster, Stronger")
+        );
+    }
+    let seen = mock.seen.lock().unwrap().clone();
+    assert!(
+        seen.iter().any(|s| s.1 == "/img/art/1200x1200bb.jpg"),
+        "{seen:?}"
+    );
+    settle(&st).await;
+
+    // A MusicBrainz release without Cover Art Archive art gets the iTunes album artwork.
+    let body2 = form(&[("rec", REC), ("rel", REL_NOART), ("field", "cover")]);
+    let (s, h, _) = call(
+        &st,
+        post_form(
+            &format!("/admin/meta/track/{id}/apply"),
+            Some(&admin),
+            &body2,
+        ),
+    )
+    .await;
+    assert_eq!(s, StatusCode::SEE_OTHER);
+    let loc = h[header::LOCATION].to_str().unwrap();
+    assert!(!loc.contains("No%20cover"), "{loc}");
+    let seen = mock.seen.lock().unwrap().clone();
+    assert!(
+        seen.iter()
+            .any(|s| s.1 == format!("/release/{REL_NOART}/front-500")),
+        "{seen:?}"
+    );
+    assert!(
+        seen.iter()
+            .any(|s| s.1.starts_with("/itunes/search?") && s.1.contains("entity=album")),
+        "{seen:?}"
+    );
+    settle(&st).await;
 
     // Non-admins and cross-origin posts are refused.
     for uri in [
