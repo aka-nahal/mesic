@@ -6,6 +6,7 @@
 	let { playlist, class: cls = '', bust = 0 }: { playlist: Pick<Playlist, 'id' | 'cover_id'>; class?: string; bust?: number } = $props();
 	let src = $state<string | null>(null);
 	let tried = $state(false);
+	const radius = $derived(/(^|\s)rounded/.test(cls) ? '' : 'rounded-xl');
 	$effect(() => {
 		src = null;
 		tried = false;
@@ -17,9 +18,9 @@
 </script>
 
 {#if src}
-	<div class="overflow-hidden rounded bg-neutral-800 {cls}"><img {src} alt="" class="h-full w-full object-cover" /></div>
+	<div class="overflow-hidden bg-mist {radius} {cls}"><img {src} alt="" class="h-full w-full object-cover" /></div>
 {:else if tried}
 	<Cover id={playlist.cover_id} class={cls} />
 {:else}
-	<div class="rounded bg-neutral-800 {cls}"></div>
+	<div class="bg-mist {radius} {cls}"></div>
 {/if}

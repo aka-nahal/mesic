@@ -46,21 +46,21 @@
 	}
 </script>
 
-<div class="space-y-2 rounded-xl bg-neutral-900 p-3 text-sm">
+<div class="space-y-2 rounded-card bg-white p-3 text-sm shadow-pink">
 	<label class="flex items-center justify-between">Collaborative<span class="sr-only"> playlist</span>
-		<input type="checkbox" checked={collaborative} onchange={(e) => toggle(e.currentTarget.checked)} class="h-5 w-5 accent-lime-400" />
+		<input type="checkbox" checked={collaborative} onchange={(e) => toggle(e.currentTarget.checked)} class="h-5 w-5 accent-primary" />
 	</label>
-	<p class="text-xs text-neutral-500">Collaborators can add, remove and reorder songs.</p>
+	<p class="text-xs text-muted">Collaborators can add, remove and reorder songs.</p>
 	<ul>
 		{#each users as u (u.id)}
-			<li class="flex items-center justify-between py-1">{u.username}<button onclick={() => remove(u)} aria-label="Remove {u.username}" class="p-1 text-neutral-500"><Icon name="close" size={16} /></button></li>
+			<li class="flex items-center justify-between py-1">{u.username}<button onclick={() => remove(u)} aria-label="Remove {u.username}" class="p-1 text-muted"><Icon name="close" size={16} /></button></li>
 		{:else}
-			<li class="text-neutral-500">No collaborators yet.</li>
+			<li class="text-muted">No collaborators yet.</li>
 		{/each}
 	</ul>
 	<form onsubmit={add} class="flex gap-2">
 		<label class="sr-only" for="collab-name">Username</label>
-		<input id="collab-name" bind:value={name} placeholder="Username" autocapitalize="off" class="min-w-0 flex-1 rounded bg-neutral-800 px-3 py-1.5" />
-		<button disabled={!name.trim()} class="rounded-full bg-neutral-700 px-3 disabled:opacity-40">Add</button>
+		<input id="collab-name" bind:value={name} placeholder="Username" autocapitalize="off" class="min-w-0 flex-1 rounded-xl bg-white px-3 py-1.5" />
+		<button disabled={!name.trim()} class="rounded-full bg-tint px-3 disabled:opacity-40">Add</button>
 	</form>
 </div>

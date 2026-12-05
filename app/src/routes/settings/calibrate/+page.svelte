@@ -90,9 +90,9 @@
 <div class="flex h-full flex-col px-2 pt-[env(safe-area-inset-top)]">
 	<div class="flex items-center gap-2 py-3">
 		<button onclick={() => history.back()} aria-label="Back" class="p-2"><Icon name="close" /></button>
-		<h1 class="text-xl font-bold">Tap on the beat</h1>
+		<h1 class="h-display text-3xl">Tap on the beat</h1>
 	</div>
-	<p class="mb-4 text-sm text-neutral-400">
+	<p class="mb-4 text-sm text-muted">
 		Measures how late sound comes out of this device, so Listen together stays in sync. Use the speakers or headphones you'll listen with,
 		then tap the big button (or press Space) on every click after the four count-in clicks.
 	</p>
@@ -101,7 +101,7 @@
 		onpointerdown={tap}
 		disabled={phase !== 'running'}
 		class="mx-auto my-4 flex aspect-square w-64 max-w-full items-center justify-center rounded-full text-2xl font-bold transition-transform select-none
-			{phase === 'running' ? 'bg-lime-400 text-black active:scale-95' : 'bg-neutral-800 text-neutral-400'}"
+			{phase === 'running' ? 'bg-primary text-white shadow-pink-lg active:scale-95' : 'bg-mist text-muted'}"
 		aria-label="Tap"
 	>
 		{#if phase === 'running'}{beat < COUNT_IN ? `${COUNT_IN - Math.max(0, beat)}…` : 'Tap'}{:else}Tap{/if}
@@ -109,20 +109,20 @@
 
 	<div class="mb-4 flex justify-center gap-1" aria-hidden="true">
 		{#each Array(BEATS) as _, i (i)}
-			<span class="h-2 w-2 rounded-full {beat - COUNT_IN >= i ? 'bg-lime-400' : 'bg-neutral-700'}"></span>
+			<span class="h-2 w-2 rounded-full {beat - COUNT_IN >= i ? 'bg-primary' : 'bg-tint'}"></span>
 		{/each}
 	</div>
-	<p class="mb-4 text-center text-sm text-neutral-400" aria-live="polite">{phase === 'running' ? `${taps.length} taps` : ''}</p>
+	<p class="mb-4 text-center text-sm text-muted" aria-live="polite">{phase === 'running' ? `${taps.length} taps` : ''}</p>
 
 	{#if phase === 'done'}
 		{#if result === null}
-			<p class="mb-4 text-center text-amber-300" role="alert">Not enough taps landed near the clicks. Try again.</p>
+			<p class="mb-4 text-center text-warn" role="alert">Not enough taps landed near the clicks. Try again.</p>
 		{:else}
-			<p class="mb-1 text-center text-3xl font-bold">{result} ms</p>
-			<p class="mb-4 text-center text-sm text-neutral-400">{result >= 0 ? 'Sound arrives late on this device' : 'You tapped ahead of the clicks'} (median of {taps.length} taps)</p>
-			<button onclick={saveResult} class="mb-2 w-full rounded-full bg-lime-400 py-3 font-semibold text-black">Use {clampLatency(result)} ms</button>
+			<p class="mb-1 text-center text-4xl font-black tracking-tight text-primary">{result} ms</p>
+			<p class="mb-4 text-center text-sm text-muted">{result >= 0 ? 'Sound arrives late on this device' : 'You tapped ahead of the clicks'} (median of {taps.length} taps)</p>
+			<button onclick={saveResult} class="mb-2 w-full rounded-full bg-primary py-3 font-semibold text-white transition-colors hover:bg-sea">Use {clampLatency(result)} ms</button>
 		{/if}
 	{/if}
-	<button onclick={start} class="w-full rounded-full bg-neutral-800 py-3">{phase === 'idle' ? 'Start' : 'Try again'}</button>
-	<p class="mt-4 text-center text-xs text-neutral-500">Current offset: {settings.latencyMs} ms</p>
+	<button onclick={start} class="w-full rounded-full bg-mist py-3 font-semibold text-pink-text transition-colors hover:bg-tint">{phase === 'idle' ? 'Start' : 'Try again'}</button>
+	<p class="mt-4 text-center text-xs text-muted">Current offset: {settings.latencyMs} ms</p>
 </div>

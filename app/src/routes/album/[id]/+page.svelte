@@ -21,23 +21,26 @@
 </script>
 
 {#await api.album(Number(page.params.id)) then { album, tracks }}
-	<div class="my-4 flex flex-col items-center gap-2 text-center">
-		<Cover id={album.cover_id} size={600} class="aspect-square w-60" />
-		<h1 class="text-2xl font-bold">{album.title}</h1>
-		<a href="/artist/{album.artist_id}" class="text-neutral-300">{album.artist}</a>
-		<p class="text-xs text-neutral-400">{album.year ?? ''} · {album.track_count} songs · {fmtTime(album.duration_ms)}</p>
-		<div class="flex gap-2">
-			<button onclick={() => playback.playTracks(tracks)} class="rounded-full bg-lime-400 px-6 py-2 font-semibold text-black">Play</button>
-			<button onclick={() => playback.playTracks(tracks, Math.floor(Math.random() * tracks.length), true)} class="rounded-full bg-neutral-800 px-6 py-2">Shuffle</button>
-			{#if isTauri}<DownloadButton {tracks} />{/if}
-		</div>
-		<div class="flex gap-2 text-sm">
-			<button onclick={() => startRadio(album, tracks)} class="flex items-center gap-1 rounded-full bg-neutral-800 px-3 py-1.5"><Icon name="radio" size={16} />Radio</button>
-			{#if isTauri}<button onclick={() => (ui.startGroup = { trackIds: tracks.map((t) => t.id), title: album.title })} class="flex items-center gap-1 rounded-full bg-neutral-800 px-3 py-1.5"><Icon name="group" size={16} />Group session</button>{/if}
-			<button onclick={() => share('album', album.id)} class="flex items-center gap-1 rounded-full bg-neutral-800 px-3 py-1.5"><Icon name="share" size={16} />Share</button>
+	<div class="mt-6 mb-8 flex flex-col items-center gap-6 text-center md:flex-row md:items-end md:text-left">
+		<Cover id={album.cover_id} size={600} class="aspect-square w-56 shrink-0 rounded-[28px] shadow-pink-lg md:w-64" />
+		<div class="flex min-w-0 flex-col items-center gap-2 md:items-start">
+			<p class="text-xs font-bold tracking-[0.16em] text-pink-text uppercase">Album</p>
+			<h1 class="h-display text-4xl lg:text-5xl">{album.title}</h1>
+			<a href="/artist/{album.artist_id}" class="font-bold text-pink-text hover:text-sea">{album.artist}</a>
+			<p class="text-xs text-muted">{album.year ?? ''} · {album.track_count} songs · {fmtTime(album.duration_ms)}</p>
+			<div class="flex gap-2">
+				<button onclick={() => playback.playTracks(tracks)} class="rounded-full bg-primary px-7 py-2.5 font-bold shadow-pink text-white transition-colors hover:bg-sea">Play</button>
+				<button onclick={() => playback.playTracks(tracks, Math.floor(Math.random() * tracks.length), true)} class="rounded-full bg-mist px-7 py-2.5 font-bold text-pink-text transition-colors hover:bg-tint">Shuffle</button>
+				{#if isTauri}<DownloadButton {tracks} />{/if}
+			</div>
+			<div class="flex gap-2 text-sm">
+				<button onclick={() => startRadio(album, tracks)} class="flex items-center gap-1 rounded-full bg-mist px-3 py-1.5 font-semibold text-pink-text transition-colors hover:bg-tint"><Icon name="radio" size={16} />Radio</button>
+				{#if isTauri}<button onclick={() => (ui.startGroup = { trackIds: tracks.map((t) => t.id), title: album.title })} class="flex items-center gap-1 rounded-full bg-mist px-3 py-1.5 font-semibold text-pink-text transition-colors hover:bg-tint"><Icon name="group" size={16} />Group session</button>{/if}
+				<button onclick={() => share('album', album.id)} class="flex items-center gap-1 rounded-full bg-mist px-3 py-1.5 font-semibold text-pink-text transition-colors hover:bg-tint"><Icon name="share" size={16} />Share</button>
+			</div>
 		</div>
 	</div>
 	<TrackList {tracks} />
 {:catch e}
-	<p class="mt-4 text-red-400" role="alert">{e}</p>
+	<p class="mt-4 text-bad" role="alert">{e}</p>
 {/await}

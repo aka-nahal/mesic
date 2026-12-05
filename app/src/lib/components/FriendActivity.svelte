@@ -19,17 +19,17 @@
 
 {#if items.length}
 	<section class="mb-6" aria-labelledby="friends-title">
-		<h2 id="friends-title" class="mb-2 text-lg font-semibold">Friend activity</h2>
+		<h2 id="friends-title" class="mb-2 text-xl font-extrabold tracking-tight">Friend activity</h2>
 		<ul class="space-y-1">
 			{#each items as f (f.user_id)}
 				<li>
-					<button class="flex w-full items-center gap-3 rounded px-1 py-2 text-left hover:bg-neutral-900" onclick={() => playback.playTracks([f.track])} aria-label="Play {f.track.title}, {f.username} is listening">
+					<button class="flex w-full items-center gap-3 rounded-xl px-1 py-2 text-left hover:bg-mist" onclick={() => playback.playTracks([f.track])} aria-label="Play {f.track.title}, {f.username} is listening">
 						<Cover id={f.track.cover_id} size={96} class="h-10 w-10 shrink-0" />
 						<span class="min-w-0 flex-1">
 							<span class="block truncate text-sm"><span class="font-semibold">{f.username}</span> · {f.track.title}</span>
-							<span class="block truncate text-xs text-neutral-400">{f.track.artist}</span>
+							<span class="block truncate text-xs text-muted">{f.track.artist}</span>
 						</span>
-						<span class="shrink-0 text-xs {f.playing_now ? 'text-lime-400' : 'text-neutral-500'}">{f.playing_now ? '● Now' : ago(f.at)}</span>
+						<span class="shrink-0 text-xs {f.playing_now ? 'text-pink-text' : 'text-muted'}">{f.playing_now ? '● Now' : ago(f.at)}</span>
 					</button>
 				</li>
 			{/each}

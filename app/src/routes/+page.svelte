@@ -16,24 +16,24 @@
 	});
 </script>
 
-<div class="my-4 flex items-center justify-between">
-	<h1 class="text-2xl font-bold">Home</h1>
-	{#if isTauri}<a href="/group" class="rounded-full bg-neutral-800 px-3 py-1 text-sm">Join a session</a>{/if}
+<div class="mt-6 mb-5 flex flex-wrap items-end justify-between gap-3">
+	<h1 class="h-display text-4xl lg:text-5xl">Home</h1>
+	{#if isTauri}<a href="/group" class="rounded-full bg-mist px-3 py-1 text-sm font-semibold text-pink-text transition-colors hover:bg-tint">Join a session</a>{/if}
 </div>
 {#await feed}
-	<p class="text-neutral-400">Loading…</p>
+	<p class="text-muted">Loading…</p>
 {:then sections}
 	{#each sections as s (s.id)}
 		{#if s.items.length}
 			<section class="mb-6">
-				<h2 class="mb-2 text-lg font-semibold">{s.title}</h2>
+				<h2 class="mb-2 text-xl font-extrabold tracking-tight">{s.title}</h2>
 				<Tiles items={s.items} />
 			</section>
 		{/if}
 	{:else}
-		<p class="text-neutral-400">Nothing here yet.</p>
+		<p class="text-muted">Nothing here yet.</p>
 	{/each}
 	<FriendActivity />
 {:catch e}
-	<p class="text-red-400" role="alert">{e}</p>
+	<p class="text-bad" role="alert">{e}</p>
 {/await}

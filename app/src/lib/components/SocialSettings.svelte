@@ -74,55 +74,55 @@
 	}
 </script>
 
-<section class="mb-6 space-y-3">
-	<h2 class="font-semibold">Discovery</h2>
+<section class="mb-5 space-y-3 rounded-card bg-white p-5 shadow-pink">
+	<h2 class="text-xl font-extrabold tracking-tight">Discovery</h2>
 	<label class="flex items-center justify-between gap-4">
-		<span>Autoplay<span class="block text-xs text-neutral-500">Keep playing similar songs when the queue ends</span></span>
-		<input type="checkbox" checked={settings.autoplay} onchange={(e) => { settings.autoplay = e.currentTarget.checked; settings.autoplaySet = true; persistSettings(); }} class="h-5 w-5 accent-lime-400" />
+		<span>Autoplay<span class="block text-xs text-muted">Keep playing similar songs when the queue ends</span></span>
+		<input type="checkbox" checked={settings.autoplay} onchange={(e) => { settings.autoplay = e.currentTarget.checked; settings.autoplaySet = true; persistSettings(); }} class="h-5 w-5 accent-primary" />
 	</label>
 </section>
 
-{#if isTauri}<section class="mb-6 space-y-3">
-	<h2 class="font-semibold">Group play</h2>
+{#if isTauri}<section class="mb-5 space-y-3 rounded-card bg-white p-5 shadow-pink">
+	<h2 class="text-xl font-extrabold tracking-tight">Group play</h2>
 	<label class="flex items-center justify-between gap-4">
-		<span>Latency offset: {settings.latencyMs} ms<span class="block text-xs text-neutral-500">Plays this much earlier to stay in sync in Listen together</span></span>
+		<span>Latency offset: {settings.latencyMs} ms<span class="block text-xs text-muted">Plays this much earlier to stay in sync in Listen together</span></span>
 		<input type="range" min={LATENCY_MIN} max={LATENCY_MAX} step="5" value={settings.latencyMs} onchange={(e) => setLatency(Number(e.currentTarget.value))} class="w-40" />
 	</label>
-	<a href="/settings/calibrate" class="inline-block rounded-full bg-neutral-800 px-4 py-2 text-sm">Calibrate: tap on the beat</a>
+	<a href="/settings/calibrate" class="inline-block rounded-full bg-mist px-4 py-2 text-sm font-semibold text-pink-text transition-colors hover:bg-tint">Calibrate: tap on the beat</a>
 </section>{/if}
 
-<section class="mb-6 space-y-3">
-	<h2 class="font-semibold">Listening</h2>
+<section class="mb-5 space-y-3 rounded-card bg-white p-5 shadow-pink">
+	<h2 class="text-xl font-extrabold tracking-tight">Listening</h2>
 	<div class="flex gap-2">
-		<a href="/history" class="rounded-full bg-neutral-800 px-4 py-2 text-sm">History</a>
-		<a href="/wrapped" class="rounded-full bg-neutral-800 px-4 py-2 text-sm">Wrapped</a>
+		<a href="/history" class="rounded-full bg-mist px-4 py-2 text-sm font-semibold text-pink-text transition-colors hover:bg-tint">History</a>
+		<a href="/wrapped" class="rounded-full bg-mist px-4 py-2 text-sm font-semibold text-pink-text transition-colors hover:bg-tint">Wrapped</a>
 	</div>
 	{#if shareActivity !== null}
 		<label class="flex items-center justify-between gap-4">
-			<span>Share what I'm playing<span class="block text-xs text-neutral-500">Friends on this server see it in Friend activity</span></span>
-			<input type="checkbox" checked={shareActivity} onchange={(e) => toggleShare(e.currentTarget.checked)} class="h-5 w-5 accent-lime-400" />
+			<span>Share what I'm playing<span class="block text-xs text-muted">Friends on this server see it in Friend activity</span></span>
+			<input type="checkbox" checked={shareActivity} onchange={(e) => toggleShare(e.currentTarget.checked)} class="h-5 w-5 accent-primary" />
 		</label>
 	{/if}
 </section>
 
 {#if status}
-	<section class="mb-6 space-y-3">
-		<h2 class="font-semibold">Scrobbling</h2>
+	<section class="mb-5 space-y-3 rounded-card bg-white p-5 shadow-pink">
+		<h2 class="text-xl font-extrabold tracking-tight">Scrobbling</h2>
 		<form onsubmit={saveLb} class="space-y-1">
-			<label for="lb-token" class="flex items-center justify-between text-sm">ListenBrainz <span class="text-xs {status.listenbrainz ? 'text-lime-400' : 'text-neutral-500'}">{status.listenbrainz ? 'Linked' : 'Not linked'}</span></label>
+			<label for="lb-token" class="flex items-center justify-between text-sm">ListenBrainz <span class="text-xs {status.listenbrainz ? 'text-pink-text' : 'text-muted'}">{status.listenbrainz ? 'Linked' : 'Not linked'}</span></label>
 			<div class="flex gap-2">
-				<input id="lb-token" bind:value={lbToken} type="password" autocomplete="off" placeholder={status.listenbrainz ? 'New token (empty to unlink)' : 'User token'} class="min-w-0 flex-1 rounded bg-neutral-900 px-3 py-2 text-sm" />
-				<button disabled={busy || (!lbToken.trim() && !status.listenbrainz)} class="rounded-full bg-neutral-800 px-4 text-sm disabled:opacity-40">{lbToken.trim() || !status.listenbrainz ? 'Save' : 'Unlink'}</button>
+				<input id="lb-token" bind:value={lbToken} type="password" autocomplete="off" placeholder={status.listenbrainz ? 'New token (empty to unlink)' : 'User token'} class="min-w-0 flex-1 rounded-xl bg-white px-3 py-2 text-sm" />
+				<button disabled={busy || (!lbToken.trim() && !status.listenbrainz)} class="rounded-full bg-mist px-4 text-sm disabled:opacity-40 font-semibold text-pink-text transition-colors hover:bg-tint">{lbToken.trim() || !status.listenbrainz ? 'Save' : 'Unlink'}</button>
 			</div>
 		</form>
 		<div class="flex items-center justify-between text-sm">
-			<span>Last.fm <span class="text-xs {status.lastfm ? 'text-lime-400' : 'text-neutral-500'}">{status.lastfm ? 'Linked' : status.lastfm_available ? 'Not linked' : 'Not available on this server'}</span></span>
+			<span>Last.fm <span class="text-xs {status.lastfm ? 'text-pink-text' : 'text-muted'}">{status.lastfm ? 'Linked' : status.lastfm_available ? 'Not linked' : 'Not available on this server'}</span></span>
 			{#if status.lastfm}
-				<button onclick={disconnectLastfm} class="rounded-full bg-neutral-800 px-4 py-2">Disconnect</button>
+				<button onclick={disconnectLastfm} class="rounded-full bg-mist px-4 py-2 font-semibold text-pink-text transition-colors hover:bg-tint">Disconnect</button>
 			{:else if status.lastfm_available && isTauri}
-				<button onclick={connectLastfm} class="rounded-full bg-neutral-800 px-4 py-2">Connect</button>
+				<button onclick={connectLastfm} class="rounded-full bg-mist px-4 py-2 font-semibold text-pink-text transition-colors hover:bg-tint">Connect</button>
 			{/if}
 		</div>
-		{#if status.pending}<p class="text-xs text-neutral-500">{status.pending} scrobbles waiting to be sent</p>{/if}
+		{#if status.pending}<p class="text-xs text-muted">{status.pending} scrobbles waiting to be sent</p>{/if}
 	</section>
 {/if}

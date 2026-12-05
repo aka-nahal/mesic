@@ -29,30 +29,30 @@
 	const time = (ts: number) => new Date(ts * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 </script>
 
-<div class="my-4 flex items-center justify-between">
-	<h1 class="text-2xl font-bold">History</h1>
-	<a href="/wrapped" class="rounded-full bg-neutral-800 px-3 py-1 text-sm">Your Wrapped</a>
+<div class="mt-6 mb-5 flex flex-wrap items-end justify-between gap-3">
+	<h1 class="h-display text-4xl lg:text-5xl">History</h1>
+	<a href="/wrapped" class="rounded-full bg-mist px-3 py-1 text-sm font-semibold text-pink-text transition-colors hover:bg-tint">Your Wrapped</a>
 </div>
 <ul>
 	{#each items as h, i (h.id)}
 		{#if i === 0 || day(items[i - 1].played_at) !== day(h.played_at)}
-			<li class="mt-4 mb-1 text-xs font-semibold tracking-wide text-neutral-400 uppercase">{day(h.played_at)}</li>
+			<li class="mt-5 mb-1 px-1 text-xs font-bold tracking-[0.16em] text-pink-text uppercase">{day(h.played_at)}</li>
 		{/if}
 		<li>
-			<button class="flex w-full items-center gap-3 rounded px-1 py-2 text-left hover:bg-neutral-900" onclick={() => playback.playTracks([h.track])} aria-label="Play {h.track.title}">
-				<Cover id={h.track.cover_id} size={96} class="h-10 w-10 shrink-0" />
+			<button class="flex w-full items-center gap-3 rounded-2xl p-1.5 text-left transition-colors hover:bg-mist" onclick={() => playback.playTracks([h.track])} aria-label="Play {h.track.title}">
+				<Cover id={h.track.cover_id} size={96} class="h-11 w-11 shrink-0 shadow-pink" />
 				<span class="min-w-0 flex-1">
-					<span class="block truncate text-sm">{h.track.title}</span>
-					<span class="block truncate text-xs text-neutral-400">{h.track.artist}{h.device_name ? ` · ${h.device_name}` : ''}</span>
+					<span class="block truncate text-sm font-semibold">{h.track.title}</span>
+					<span class="block truncate text-xs text-muted">{h.track.artist}{h.device_name ? ` · ${h.device_name}` : ''}</span>
 				</span>
-				<span class="shrink-0 text-right text-xs text-neutral-500">{time(h.played_at)}<br />{h.skipped ? 'skipped' : fmtTime(h.listened_ms)}</span>
+				<span class="shrink-0 text-right text-xs text-muted">{time(h.played_at)}<br />{h.skipped ? 'skipped' : fmtTime(h.listened_ms)}</span>
 			</button>
 		</li>
 	{:else}
-		{#if !busy}<li class="text-neutral-400">Nothing played yet.</li>{/if}
+		{#if !busy}<li class="text-muted">Nothing played yet.</li>{/if}
 	{/each}
 </ul>
-{#if error}<p class="text-red-400" role="alert">{error}</p>{/if}
+{#if error}<p class="text-bad" role="alert">{error}</p>{/if}
 {#if !done && items.length}
-	<button onclick={more} disabled={busy} class="mt-4 w-full rounded-full bg-neutral-800 py-2 text-sm">{busy ? 'Loading…' : 'Show more'}</button>
+	<button onclick={more} disabled={busy} class="mt-4 w-full rounded-full bg-mist py-2 text-sm font-semibold text-pink-text transition-colors hover:bg-tint">{busy ? 'Loading…' : 'Show more'}</button>
 {/if}

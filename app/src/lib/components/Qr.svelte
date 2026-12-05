@@ -6,4 +6,4 @@
 	const src = $derived(`data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`);
 </script>
 
-<img {src} width={size} height={size} alt="QR code for {text}" class="rounded-lg bg-white" style="image-rendering: pixelated" />
+<img {src} width={size} height={size} alt="QR code for {text}" class="rounded-2xl bg-white" style="image-rendering: pixelated" />

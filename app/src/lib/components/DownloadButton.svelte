@@ -16,7 +16,7 @@
 	}
 </script>
 
-<button onclick={click} aria-pressed={status === 'done'} class="flex items-center gap-1 rounded-full bg-neutral-800 px-4 py-2 text-sm {status === 'done' ? 'text-lime-400' : ''}">
+<button onclick={click} aria-pressed={status === 'done'} class="flex items-center gap-1 rounded-full px-4 py-2 text-sm font-semibold transition-colors {status === 'done' ? 'bg-tint text-sea' : 'bg-mist text-pink-text hover:bg-tint'}">
 	<Icon name="download" size={18} />
 	{#if status === 'done'}Downloaded{:else if status === 'active'}Downloading {doneCount}/{ids.length}{:else}Download{/if}
 </button>

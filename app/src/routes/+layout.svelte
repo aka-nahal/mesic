@@ -10,14 +10,17 @@
 	import { initDeepLinks } from '$lib/deeplink';
 	import { loadServerDefaults } from '$lib/settings.svelte';
 	import MiniPlayer from '$lib/components/MiniPlayer.svelte';
+	import PlayerBar from '$lib/components/PlayerBar.svelte';
+	import PlayerSheet from '$lib/components/PlayerSheet.svelte';
 	import Icon from '$lib/components/Icon.svelte';
 	import Toasts from '$lib/components/Toasts.svelte';
 	import DevicePicker from '$lib/components/DevicePicker.svelte';
 	import StartGroup from '$lib/components/StartGroup.svelte';
 	import UpdateBanner from '$lib/components/UpdateBanner.svelte';
-	import { initUpdates } from '$lib/updates.svelte';
+	import { initUpdates, updates } from '$lib/updates.svelte';
 	import { isTauri } from '$lib/platform';
 	import { onUnauthorized } from '$lib/web/http';
+	import { ui } from '$lib/ui.svelte';
 
 	let { children } = $props();
 	let ready = $state(false);
@@ -69,44 +72,121 @@
 		{ href: '/library', label: 'Library', icon: 'library' },
 		{ href: '/settings', label: 'Settings', icon: 'settings' }
 	] as const;
+	const more = [
+		{ href: '/queue', label: 'Queue', icon: 'queue', app: false },
+		{ href: '/history', label: 'History', icon: 'history', app: false },
+		{ href: '/wrapped', label: 'Wrapped', icon: 'chart', app: false },
+		{ href: '/downloads', label: 'Downloads', icon: 'download', app: true },
+		{ href: '/group', label: 'Group session', icon: 'group', app: true }
+	] as const;
 	const chrome = $derived(page.url.pathname !== '/login' && page.url.pathname !== '/now' && !page.url.pathname.startsWith('/settings/calibrate'));
+
+	// Wide (lg, 1024px+): sidebar and bottom player bar; narrower: tab bar and floating mini player.
+	const wideQuery = matchMedia('(min-width: 1024px)');
+	ui.wide = wideQuery.matches;
+	$effect(() => {
+		const on = (e: MediaQueryListEvent) => (ui.wide = e.matches);
+		wideQuery.addEventListener('change', on);
+		return () => wideQuery.removeEventListener('change', on);
+	});
+
+	const sheetOpen = $derived(!!page.state.sheet);
+	const hasBanners = $derived(
+		(isTauri && !!updates.available && !updates.dismissed) ||
+			!!connect.resumeOffer ||
+			(group.active && !playback.current && page.url.pathname !== '/group')
+	);
+	/** Height of the bottom dock (banners, mini player or player bar, tab bar). */
+	let dockH = $state(0);
+	$effect(() => {
+		document.documentElement.style.setProperty('--dock-h', `${chrome ? dockH : 0}px`);
+	});
 </script>
 
-<div class="mx-auto flex h-dvh max-w-3xl flex-col">
-	{#if chrome && isTauri && downloads.offline}
-		<div role="status"><a href="/downloads" class="flex items-center justify-center gap-2 bg-neutral-800 py-1 text-xs text-neutral-300">
-			<Icon name="offline" size={14} />Offline: playing downloads; likes and plays sync later{downloads.lockMessage ? ` · ${downloads.lockMessage}` : ''}
-		</a></div>
-	{:else if chrome && downloads.lockMessage && downloads.items.some((i) => i.state === 'done')}
-		<div role="status"><a href="/downloads" class="block bg-amber-900/40 py-1 text-center text-xs text-amber-200">{downloads.lockMessage}</a></div>
+{#snippet banners()}
+	{#if isTauri}<UpdateBanner />{/if}
+	{#if connect.resumeOffer}
+		<div class="flex items-center gap-2 rounded-2xl border border-line bg-white/95 px-3 py-2 text-sm shadow-pink backdrop-blur" role="status">
+			<span class="min-w-0 flex-1 truncate">Resume <b>{connect.resumeOffer.track.title}</b> from {connect.resumeOffer.device}?</span>
+			<button onclick={() => connect.acceptResume()} class="rounded-full bg-primary px-3 py-1 font-bold text-white transition-colors hover:bg-sea">Resume</button>
+			<button onclick={() => (connect.resumeOffer = null)} aria-label="Dismiss" class="rounded-full p-1 text-muted hover:bg-mist"><Icon name="close" size={18} /></button>
+		</div>
 	{/if}
-	<main class="flex-1 overflow-y-auto px-4 pb-4">
-		{#if ready}{@render children()}{/if}
-	</main>
-	{#if chrome}
-		{#if isTauri}<UpdateBanner />{/if}
-		{#if connect.resumeOffer}
-			<div class="flex items-center gap-2 bg-lime-400/10 px-3 py-2 text-sm" role="status">
-				<span class="min-w-0 flex-1 truncate">Resume <b>{connect.resumeOffer.track.title}</b> from {connect.resumeOffer.device}?</span>
-				<button onclick={() => connect.acceptResume()} class="rounded-full bg-lime-400 px-3 py-1 font-semibold text-black">Resume</button>
-				<button onclick={() => (connect.resumeOffer = null)} aria-label="Dismiss" class="p-1 text-neutral-400"><Icon name="close" size={18} /></button>
-			</div>
+	{#if group.active && !playback.current && page.url.pathname !== '/group'}
+		<a href="/group" class="flex items-center gap-2 rounded-2xl border border-line bg-white/95 px-3 py-2 text-sm font-semibold text-pink-text shadow-pink backdrop-blur"><Icon name="group" size={18} />Group session {group.code}</a>
+	{/if}
+{/snippet}
+
+<div class="flex h-[calc(100dvh-env(safe-area-inset-top))] flex-col" inert={sheetOpen}>
+	<div class="flex min-h-0 flex-1">
+		{#if chrome && signedIn && ui.wide}
+			<aside class="flex w-60 shrink-0 flex-col overflow-y-auto border-r border-line bg-white/55 px-3 py-6 xl:w-64">
+				<a href="/" class="mb-7 flex items-center gap-2.5 rounded-xl px-3 text-2xl font-black tracking-[-0.04em] text-primary">
+					<svg class="h-8 w-8" viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="16" fill="currentColor" /><rect x="15" y="22" width="8" height="24" rx="4" fill="#fff" /><rect x="28" y="12" width="8" height="40" rx="4" fill="#fff" /><rect x="41" y="25" width="8" height="15" rx="4" class="fill-peach" /></svg>
+					Mesic
+				</a>
+				<nav aria-label="Main" class="flex flex-col gap-1">
+					{#each tabs as t (t.href)}
+						{@const on = page.url.pathname === t.href}
+						<a href={t.href} class="flex items-center gap-3 rounded-full px-4 py-2.5 font-bold transition-colors {on ? 'bg-primary text-white shadow-pink' : 'text-ink hover:bg-mist hover:text-sea'}" aria-current={on ? 'page' : undefined}>
+							<Icon name={t.icon} size={22} />{t.label}
+						</a>
+					{/each}
+				</nav>
+				<p class="mt-7 mb-2 px-4 text-xs font-bold tracking-[0.16em] text-pink-text uppercase">Your music</p>
+				<nav aria-label="More" class="flex flex-col gap-1">
+					{#each more as m (m.href)}
+						{#if !m.app || isTauri}
+							{@const on = page.url.pathname.startsWith(m.href)}
+							<a href={m.href} class="flex items-center gap-3 rounded-full px-4 py-2 text-sm font-semibold transition-colors {on ? 'bg-tint text-sea' : 'text-muted hover:bg-mist hover:text-sea'}" aria-current={on ? 'page' : undefined}>
+								<Icon name={m.icon} size={20} />{m.label}
+							</a>
+						{/if}
+					{/each}
+				</nav>
+			</aside>
 		{/if}
-		{#if group.active && !playback.current && page.url.pathname !== '/group'}
-			<a href="/group" class="flex items-center gap-2 bg-neutral-900 px-3 py-2 text-sm text-lime-300"><Icon name="group" size={18} />Group session {group.code}</a>
-		{/if}
-		<MiniPlayer />
-		{#if signedIn}
-			<nav class="flex justify-around border-t border-neutral-800 pb-[env(safe-area-inset-bottom)]" aria-label="Main">
-				{#each tabs as t (t.href)}
-					<a href={t.href} class="flex flex-col items-center px-4 py-2 text-xs {page.url.pathname === t.href ? 'text-white' : 'text-neutral-500'}" aria-current={page.url.pathname === t.href ? 'page' : undefined}>
-						<Icon name={t.icon} size={22} />{t.label}
-					</a>
-				{/each}
-			</nav>
-		{/if}
+
+		<div class="relative flex min-w-0 flex-1 flex-col">
+			{#if chrome && isTauri && downloads.offline}
+				<div role="status"><a href="/downloads" class="flex items-center justify-center gap-2 bg-mist py-1 text-xs font-semibold text-pink-text">
+					<Icon name="offline" size={14} />Offline: playing downloads; likes and plays sync later{downloads.lockMessage ? ` · ${downloads.lockMessage}` : ''}
+				</a></div>
+			{:else if chrome && downloads.lockMessage && downloads.items.some((i) => i.state === 'done')}
+				<div role="status"><a href="/downloads" class="block bg-warn-soft py-1 text-center text-xs font-semibold text-warn">{downloads.lockMessage}</a></div>
+			{/if}
+			<main class="flex-1 overflow-y-auto px-4 sm:px-6 lg:px-10" style="padding-bottom: {chrome && !ui.wide ? `calc(${dockH}px + 1.5rem)` : '2rem'}">
+				<div class="mx-auto w-full max-w-3xl lg:max-w-6xl">
+					{#if ready}{@render children()}{/if}
+				</div>
+			</main>
+			{#if chrome && !ui.wide}
+				<!-- narrow: floating dock over the content -->
+				<div bind:clientHeight={dockH} class="pointer-events-none absolute inset-x-0 bottom-0 z-20 bg-gradient-to-t from-frost via-frost/85 to-transparent pt-6 {signedIn ? '' : 'pb-[env(safe-area-inset-bottom)]'}">
+					{#if hasBanners}<div class="pointer-events-auto mx-auto flex w-full max-w-3xl flex-col gap-2 px-3 pb-2">{@render banners()}</div>{/if}
+					<div class="pointer-events-auto"><MiniPlayer /></div>
+					{#if signedIn}
+						<nav class="pointer-events-auto flex justify-around border-t border-line bg-white/90 pb-[env(safe-area-inset-bottom)] backdrop-blur-md" aria-label="Main">
+							{#each tabs as t (t.href)}
+								{@const on = page.url.pathname === t.href}
+								<a href={t.href} class="flex flex-col items-center gap-0.5 px-4 py-2 text-xs font-bold transition-colors {on ? 'text-pink-text' : 'text-muted hover:text-sea'}" aria-current={on ? 'page' : undefined}>
+									<span class="grid h-7 w-12 place-items-center rounded-full transition-colors {on ? 'bg-tint' : ''}"><Icon name={t.icon} size={22} /></span>{t.label}
+								</a>
+							{/each}
+						</nav>
+					{/if}
+				</div>
+			{/if}
+		</div>
+	</div>
+	{#if chrome && ui.wide}
+		<div bind:clientHeight={dockH}>
+			{#if hasBanners}<div class="flex flex-col gap-2 px-4 pb-2">{@render banners()}</div>{/if}
+			<PlayerBar />
+		</div>
 	{/if}
 </div>
+<PlayerSheet />
 <Toasts />
 {#if isTauri}
 	<DevicePicker />

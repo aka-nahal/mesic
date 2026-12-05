@@ -1,6 +1,190 @@
 @import 'tailwindcss';
 
-:root { color-scheme: dark; }
-html, body { background: #0a0a0a; color: #e5e5e5; overscroll-behavior: none; }
-body { padding-top: env(safe-area-inset-top); -webkit-tap-highlight-color: transparent; }
-:focus-visible { outline: 2px solid #a3e635; outline-offset: 2px; }
+/* Mesic's light pink look, shared with the landing page and the admin panel
+   (landing/public/style.css, crates/server/assets/admin.css).
+   Contrast: small pink text uses pink-text (never primary); white text only on primary or sea;
+   on tint use sea or ink. */
+@font-face {
+	font-family: 'Figtree';
+	src: url('/fonts/figtree-latin.woff2') format('woff2');
+	font-weight: 400 900;
+	font-style: normal;
+	font-display: swap;
+}
+
+@theme {
+	--font-sans: 'Figtree', -apple-system, 'Helvetica Neue', 'Segoe UI', system-ui, sans-serif;
+
+	--color-primary: #d42a6c;
+	--color-pink-text: #c0215e;
+	--color-sea: #b01e58;
+	--color-hot: #e0558a;
+	--color-tint: #fbd7e5;
+	--color-mist: #fdeaf2;
+	--color-frost: #fef3f7;
+	--color-peach: #ffd3bf;
+	--color-peach-2: #ffe6da;
+	--color-logo: #f28db5;
+	--color-ink: #33121f;
+	--color-muted: #6f5560;
+	--color-line: #f9dce8;
+	--color-field-line: #cf4f82;
+	--color-ok: #1f7a44;
+	--color-ok-soft: #e3f7ea;
+	--color-ok-dot: #2fbf6a;
+	--color-warn: #8a6400;
+	--color-warn-soft: #fff3c4;
+	--color-warn-dot: #f0b400;
+	--color-bad: #b3261e;
+	--color-bad-soft: #ffe5e8;
+	--color-bad-dot: #f0475b;
+
+	--radius-card: 20px;
+	--shadow-pink: 0 18px 40px -30px rgba(212, 42, 108, 0.5);
+	--shadow-pink-lg: 0 28px 56px -32px rgba(212, 42, 108, 0.65);
+	--ease-out-soft: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@layer base {
+	:root {
+		color-scheme: light;
+		/* Height of the narrow-screen dock (mini player + tab bar); the layout keeps it current. */
+		--dock-h: 0px;
+	}
+	html,
+	body {
+		background: var(--color-frost);
+		color: var(--color-ink);
+		overscroll-behavior: none;
+	}
+	body {
+		padding-top: env(safe-area-inset-top);
+		font-family: var(--font-sans);
+		-webkit-font-smoothing: antialiased;
+		-webkit-tap-highlight-color: transparent;
+	}
+	::selection {
+		background: var(--color-tint);
+		color: var(--color-ink);
+	}
+	::placeholder {
+		color: var(--color-muted);
+		opacity: 1;
+	}
+	:focus-visible {
+		outline: 3px solid var(--color-primary);
+		outline-offset: 2px;
+		border-radius: 6px;
+	}
+	button:focus-visible {
+		border-radius: 12px;
+	}
+
+	/* pink scrollbars */
+	* {
+		scrollbar-width: thin;
+		scrollbar-color: var(--color-tint) transparent;
+	}
+	::-webkit-scrollbar {
+		width: 10px;
+		height: 10px;
+	}
+	::-webkit-scrollbar-track {
+		background: transparent;
+	}
+	::-webkit-scrollbar-thumb {
+		background: var(--color-tint);
+		border: 3px solid transparent;
+		border-radius: 999px;
+		background-clip: padding-box;
+	}
+	::-webkit-scrollbar-thumb:hover {
+		background-color: var(--color-logo);
+	}
+
+	/* Inputs: the admin's field outline. */
+	input[type='text'],
+	input[type='search'],
+	input[type='password'],
+	input[type='url'],
+	input[type='number'],
+	input[type='email'],
+	input:not([type]),
+	select,
+	textarea {
+		border: 1.5px solid var(--color-line);
+		background-color: #fff;
+		color: var(--color-ink);
+		transition: border-color 0.2s;
+	}
+	input[type='text']:hover,
+	input[type='search']:hover,
+	input[type='password']:hover,
+	input[type='url']:hover,
+	input[type='number']:hover,
+	input[type='email']:hover,
+	input:not([type]):hover,
+	select:hover,
+	textarea:hover,
+	input[type='text']:focus,
+	input[type='search']:focus,
+	input[type='password']:focus,
+	input[type='url']:focus,
+	input[type='number']:focus,
+	input[type='email']:focus,
+	input:not([type]):focus,
+	select:focus,
+	textarea:focus {
+		border-color: var(--color-field-line);
+	}
+	input[type='range'],
+	input[type='checkbox'],
+	input[type='radio'] {
+		accent-color: var(--color-primary);
+	}
+}
+
+@layer components {
+	/* Display headings: the landing's heavy, tight type. */
+	.h-display {
+		color: var(--color-primary);
+		font-weight: 900;
+		letter-spacing: -0.04em;
+		line-height: 1;
+	}
+	.pill {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		gap: 0.375rem;
+		border-radius: 999px;
+		font-weight: 700;
+		transition:
+			background-color 0.24s,
+			color 0.24s,
+			transform 0.25s var(--ease-out-soft);
+	}
+	.pill-primary {
+		background: var(--color-primary);
+		color: #fff;
+	}
+	.pill-primary:hover:not(:disabled) {
+		background: var(--color-sea);
+	}
+	.pill-ghost {
+		background: var(--color-mist);
+		color: var(--color-pink-text);
+	}
+	.pill-ghost:hover:not(:disabled) {
+		background: var(--color-tint);
+		color: var(--color-sea);
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	*,
+	*::before,
+	*::after {
+		scroll-behavior: auto !important;
+	}
+}

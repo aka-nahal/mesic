@@ -42,13 +42,13 @@
 	}
 </script>
 
-<h1 class="my-4 text-2xl font-bold">Settings</h1>
+<h1 class="h-display mt-6 mb-5 text-4xl lg:text-5xl">Settings</h1>
 
-<section class="mb-6 space-y-3">
-	<h2 class="font-semibold">Quality</h2>
+<section class="mb-5 space-y-3 rounded-card bg-white p-5 shadow-pink">
+	<h2 class="text-xl font-extrabold tracking-tight">Quality</h2>
 	{#each qualities as q (q.key)}
 		<label class="flex items-center justify-between">{q.label}
-			<select bind:value={settings[q.key]} class="rounded bg-neutral-900 px-2 py-1">
+			<select bind:value={settings[q.key]} class="rounded-xl bg-white px-2 py-1">
 				{#each tiers as t (t)}<option value={t}>{t}</option>{/each}
 			</select>
 		</label>
@@ -56,39 +56,39 @@
 </section>
 
 {#if dl}
-	<section class="mb-6 space-y-3">
-		<h2 class="flex items-center justify-between font-semibold">Downloads <a href="/downloads" class="text-sm font-normal text-lime-400">Manage ({fmtBytes(downloads.status?.used_bytes ?? 0)})</a></h2>
+	<section class="mb-5 space-y-3 rounded-card bg-white p-5 shadow-pink">
+		<h2 class="flex items-center justify-between text-xl font-extrabold tracking-tight">Downloads <a href="/downloads" class="text-sm font-semibold text-pink-text hover:text-sea">Manage ({fmtBytes(downloads.status?.used_bytes ?? 0)})</a></h2>
 		<label class="flex items-center justify-between">Download quality
-			<select value={dl.tier} onchange={(e) => downloads.setSettings({ tier: e.currentTarget.value as (typeof dlTiers)[number] })} class="rounded bg-neutral-900 px-2 py-1">
+			<select value={dl.tier} onchange={(e) => downloads.setSettings({ tier: e.currentTarget.value as (typeof dlTiers)[number] })} class="rounded-xl bg-white px-2 py-1">
 				{#each dlTiers as t (t)}<option value={t}>{t}</option>{/each}
 			</select>
 		</label>
 		<label class="flex items-center justify-between">Download on Wi-Fi only
-			<input type="checkbox" checked={dl.wifi_only} onchange={(e) => downloads.setSettings({ wifi_only: e.currentTarget.checked })} class="h-5 w-5 accent-lime-400" />
+			<input type="checkbox" checked={dl.wifi_only} onchange={(e) => downloads.setSettings({ wifi_only: e.currentTarget.checked })} class="h-5 w-5 accent-primary" />
 		</label>
 		<label class="flex items-center justify-between">Auto-download Liked Songs
-			<input type="checkbox" checked={dl.auto_liked} onchange={(e) => downloads.setSettings({ auto_liked: e.currentTarget.checked })} class="h-5 w-5 accent-lime-400" />
+			<input type="checkbox" checked={dl.auto_liked} onchange={(e) => downloads.setSettings({ auto_liked: e.currentTarget.checked })} class="h-5 w-5 accent-primary" />
 		</label>
 		<label class="flex items-center justify-between">Storage limit
-			<select value={dl.limit_mb} onchange={(e) => (pendingLimit = Number(e.currentTarget.value))} class="rounded bg-neutral-900 px-2 py-1">
+			<select value={dl.limit_mb} onchange={(e) => (pendingLimit = Number(e.currentTarget.value))} class="rounded-xl bg-white px-2 py-1">
 				{#each limits as l (l)}<option value={l}>{l ? fmtBytes(l * 1024 * 1024) : 'No limit'}</option>{/each}
 			</select>
 		</label>
 		{#if pendingLimit !== null}
-			<div class="rounded bg-neutral-900 p-3 text-sm">
+			<div class="rounded-2xl bg-mist p-3 text-sm">
 				<p>{evictPreview.length ? `This removes the ${evictPreview.length} oldest download${evictPreview.length === 1 ? '' : 's'} (${fmtBytes(evictPreview.reduce((s, i) => s + i.bytes, 0))}).` : 'Nothing needs to be removed.'} When full, the oldest downloads make room for new ones.</p>
 				<div class="mt-2 flex gap-2">
-					<button onclick={() => { downloads.setSettings({ limit_mb: pendingLimit ?? 0 }); pendingLimit = null; }} class="rounded-full bg-lime-400 px-3 py-1 font-semibold text-black">Apply</button>
-					<button onclick={() => (pendingLimit = null)} class="rounded-full bg-neutral-800 px-3 py-1">Cancel</button>
+					<button onclick={() => { downloads.setSettings({ limit_mb: pendingLimit ?? 0 }); pendingLimit = null; }} class="rounded-full bg-primary px-3 py-1 font-semibold text-white transition-colors hover:bg-sea">Apply</button>
+					<button onclick={() => (pendingLimit = null)} class="rounded-full bg-mist px-3 py-1 font-semibold text-pink-text transition-colors hover:bg-tint">Cancel</button>
 				</div>
 			</div>
 		{/if}
-		<p class="text-xs text-neutral-500">Downloads are encrypted and only play in Mesic. They keep working offline as long as the app connects to the server every {downloads.status?.checkin_days ?? 30} days.</p>
+		<p class="text-xs text-muted">Downloads are encrypted and only play in Mesic. They keep working offline as long as the app connects to the server every {downloads.status?.checkin_days ?? 30} days.</p>
 	</section>
 {/if}
 
-<section class="mb-6 space-y-3">
-	<h2 class="font-semibold">Playback</h2>
+<section class="mb-5 space-y-3 rounded-card bg-white p-5 shadow-pink">
+	<h2 class="text-xl font-extrabold tracking-tight">Playback</h2>
 	<AudioSettings />
 	<label class="flex items-center justify-between gap-4">Volume
 		<input type="range" min="0" max="1" step="0.01" value={settings.volume} oninput={(e) => playback.setVolume(Number(e.currentTarget.value))} class="w-40" />
@@ -97,39 +97,39 @@
 
 <SocialSettings />
 
-<section class="mb-6 space-y-2">
-	<h2 class="font-semibold">Sleep timer</h2>
+<section class="mb-5 space-y-2 rounded-card bg-white p-5 shadow-pink">
+	<h2 class="text-xl font-extrabold tracking-tight">Sleep timer</h2>
 	{#if !playback.sleepAvailable}
-		<p class="text-sm text-neutral-400">Music is playing on another device; set the sleep timer there.</p>
+		<p class="text-sm text-muted">Music is playing on another device; set the sleep timer there.</p>
 	{/if}
 	<div class="flex flex-wrap gap-2">
 		{#each sleepOptions as m (m)}
-			<button onclick={() => playback.setSleep(m)} disabled={!playback.sleepAvailable} class="rounded-full bg-neutral-800 px-3 py-1 text-sm disabled:opacity-50">{m} min</button>
+			<button onclick={() => playback.setSleep(m)} disabled={!playback.sleepAvailable} class="rounded-full bg-mist px-3 py-1 text-sm disabled:opacity-50 font-semibold text-pink-text transition-colors hover:bg-tint">{m} min</button>
 		{/each}
-		<button onclick={() => playback.setSleep('track')} disabled={!playback.sleepAvailable} aria-pressed={playback.sleep === 'track'} class="rounded-full px-3 py-1 text-sm {playback.sleep === 'track' ? 'bg-lime-400 text-black' : 'bg-neutral-800'} disabled:opacity-50">End of track</button>
-		{#if playback.sleep !== null}<button onclick={() => playback.setSleep(null)} class="rounded-full bg-neutral-800 px-3 py-1 text-sm">Off</button>{/if}
+		<button onclick={() => playback.setSleep('track')} disabled={!playback.sleepAvailable} aria-pressed={playback.sleep === 'track'} class="rounded-full px-3 py-1 text-sm font-semibold transition-colors {playback.sleep === 'track' ? 'bg-primary text-white' : 'bg-mist text-pink-text hover:bg-tint'} disabled:opacity-50">End of track</button>
+		{#if playback.sleep !== null}<button onclick={() => playback.setSleep(null)} class="rounded-full bg-mist px-3 py-1 text-sm font-semibold text-pink-text transition-colors hover:bg-tint">Off</button>{/if}
 	</div>
 	{#if typeof playback.sleep === 'number'}
-		<p class="text-sm text-neutral-400">Stops at {new Date(playback.sleep).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</p>
+		<p class="text-sm text-muted">Stops at {new Date(playback.sleep).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</p>
 	{/if}
 </section>
 
-<section class="mb-6 space-y-3">
-	<h2 class="font-semibold">About</h2>
-	<p class="text-sm text-neutral-400">Mesic {updates.current ? `v${updates.current}` : ''}</p>
+<section class="mb-5 space-y-3 rounded-card bg-white p-5 shadow-pink">
+	<h2 class="text-xl font-extrabold tracking-tight">About</h2>
+	<p class="text-sm text-muted">Mesic {updates.current ? `v${updates.current}` : ''}</p>
 	{#if os && kindFor(os) !== 'none'}
 		<label class="flex items-center justify-between">Automatically check for updates
-			<input type="checkbox" bind:checked={updatePrefs.auto} onchange={persistUpdatePrefs} class="h-5 w-5 accent-lime-400" />
+			<input type="checkbox" bind:checked={updatePrefs.auto} onchange={persistUpdatePrefs} class="h-5 w-5 accent-primary" />
 		</label>
 		<div class="flex flex-wrap items-center gap-2">
-			<button onclick={checkNow} disabled={updates.checking} class="rounded-full bg-neutral-800 px-3 py-1 text-sm disabled:opacity-50">{updates.checking ? 'Checking…' : 'Check for updates'}</button>
+			<button onclick={checkNow} disabled={updates.checking} class="rounded-full bg-mist px-3 py-1 text-sm disabled:opacity-50 font-semibold text-pink-text transition-colors hover:bg-tint">{updates.checking ? 'Checking…' : 'Check for updates'}</button>
 			{#if updates.available}
-				<span class="text-sm text-lime-300">v{updates.available.version} available</span>
-				{#if updates.available.kind === 'android'}<button onclick={() => openApk()} class="rounded-full bg-lime-400 px-3 py-1 text-sm font-semibold text-black">Update available – download APK</button>{/if}
+				<span class="text-sm text-pink-text">v{updates.available.version} available</span>
+				{#if updates.available.kind === 'android'}<button onclick={() => openApk()} class="rounded-full bg-primary px-3 py-1 text-sm font-semibold text-white transition-colors hover:bg-sea">Update available – download APK</button>{/if}
 			{/if}
 		</div>
-		{#if updates.error}<p class="text-sm text-red-400">Update check failed: {updates.error}</p>{/if}
+		{#if updates.error}<p class="text-sm text-bad">Update check failed: {updates.error}</p>{/if}
 	{/if}
 </section>
 
-<button onclick={logout} class="rounded-full bg-neutral-800 px-4 py-2 text-red-400">Log out</button>
+<button onclick={logout} class="rounded-full bg-bad-soft px-5 py-2.5 font-bold text-bad transition-colors hover:bg-bad hover:text-white">Log out</button>

@@ -37,17 +37,17 @@
 	}
 </script>
 
-<div class="my-4 flex items-center justify-between gap-2">
-	<h1 class="text-2xl font-bold">Library</h1>
+<div class="mt-6 mb-5 flex flex-wrap items-end justify-between gap-3">
+	<h1 class="h-display text-4xl lg:text-5xl">Library</h1>
 	<div class="flex gap-1">
-		<a href="/history" class="flex items-center gap-1 rounded-full bg-neutral-800 px-3 py-1 text-sm"><Icon name="history" size={16} />History</a>
-		<a href="/wrapped" class="flex items-center gap-1 rounded-full bg-neutral-800 px-3 py-1 text-sm"><Icon name="chart" size={16} />Wrapped</a>
-		{#if isTauri}<a href="/downloads" class="flex items-center gap-1 rounded-full bg-neutral-800 px-3 py-1 text-sm"><Icon name="download" size={16} /><span class="sr-only sm:not-sr-only">Downloads</span></a>{/if}
+		<a href="/history" class="flex items-center gap-1 rounded-full bg-mist px-3 py-1 text-sm font-semibold text-pink-text transition-colors hover:bg-tint"><Icon name="history" size={16} />History</a>
+		<a href="/wrapped" class="flex items-center gap-1 rounded-full bg-mist px-3 py-1 text-sm font-semibold text-pink-text transition-colors hover:bg-tint"><Icon name="chart" size={16} />Wrapped</a>
+		{#if isTauri}<a href="/downloads" class="flex items-center gap-1 rounded-full bg-mist px-3 py-1 text-sm font-semibold text-pink-text transition-colors hover:bg-tint"><Icon name="download" size={16} /><span class="sr-only sm:not-sr-only">Downloads</span></a>{/if}
 	</div>
 </div>
 <div class="mb-4 flex gap-2" role="tablist">
 	{#each tabs as t (t)}
-		<button role="tab" aria-selected={tab === t} onclick={() => (tab = t)} class="rounded-full px-3 py-1 text-sm {tab === t ? 'bg-white text-black' : 'bg-neutral-800'}">{t}</button>
+		<button role="tab" aria-selected={tab === t} onclick={() => (tab = t)} class="rounded-full px-3 py-1 text-sm font-semibold transition-colors {tab === t ? 'bg-primary text-white shadow-pink' : 'bg-mist text-pink-text hover:bg-tint'}">{t}</button>
 	{/each}
 </div>
 
@@ -55,32 +55,32 @@
 	{#await api.liked() then tracks}<TrackList {tracks} />{/await}
 {:else}
 	{#if tab === 'Playlists'}
-		<div class="mb-2 flex gap-4 text-sm">
-			<button onclick={newPlaylist} class="text-lime-400">+ New playlist</button>
-			<button onclick={() => (newSmart = !newSmart)} aria-expanded={newSmart} class="text-lime-400">+ New smart playlist</button>
+		<div class="mb-3 flex flex-wrap gap-2 text-sm">
+			<button onclick={newPlaylist} class="rounded-full bg-primary px-4 py-1.5 font-bold text-white shadow-pink transition-colors hover:bg-sea">+ New playlist</button>
+			<button onclick={() => (newSmart = !newSmart)} aria-expanded={newSmart} class="rounded-full bg-mist px-4 py-1.5 font-semibold text-pink-text transition-colors hover:bg-tint">+ New smart playlist</button>
 		</div>
 		{#if newSmart}
 			<div class="mb-4 space-y-2">
 				<label class="sr-only" for="smart-name">Name</label>
-				<input id="smart-name" bind:value={smartName} placeholder="Smart playlist name" class="w-full rounded bg-neutral-900 px-3 py-2" />
+				<input id="smart-name" bind:value={smartName} placeholder="Smart playlist name" class="w-full rounded-xl bg-white px-3 py-2" />
 				<SmartRulesEditor saveLabel="Create" onsave={createSmart} oncancel={() => (newSmart = false)} />
 			</div>
 		{/if}
 	{/if}
 	{#key reload}
 		{#await items(tab) then list}
-			<ul>
+			<ul class="grid gap-1 sm:grid-cols-2 xl:grid-cols-3">
 				{#each list as it (it.id)}
 					<li>
-						<a href="/{it.kind}/{it.id}" class="flex items-center gap-3 py-2">
+						<a href="/{it.kind}/{it.id}" class="flex items-center gap-3 rounded-2xl p-2 transition-colors hover:bg-mist">
 							{#if it.kind === 'playlist'}
-								<PlaylistCover playlist={it} class="h-12 w-12 shrink-0" />
+								<PlaylistCover playlist={it} class="h-14 w-14 shrink-0 shadow-pink" />
 							{:else}
-								<Cover id={it.cover_id} size={96} class="h-12 w-12 shrink-0 {it.kind === 'artist' ? 'rounded-full' : ''}" />
+								<Cover id={it.cover_id} size={96} class="h-14 w-14 shrink-0 shadow-pink {it.kind === 'artist' ? 'rounded-full' : ''}" />
 							{/if}
 							<div class="min-w-0">
-								<div class="truncate">{it.kind === 'album' ? it.title : 'name' in it ? it.name : ''}</div>
-								<div class="truncate text-xs text-neutral-400">
+								<div class="truncate font-bold">{it.kind === 'album' ? it.title : 'name' in it ? it.name : ''}</div>
+								<div class="truncate text-xs text-muted">
 									{it.kind === 'album' ? `${it.artist}${it.year ? ' · ' + it.year : ''}` : it.kind === 'playlist' ? `${it.track_count} songs` : it.kind === 'artist' ? `${it.album_count} albums` : ''}
 								</div>
 							</div>
@@ -89,7 +89,7 @@
 				{/each}
 			</ul>
 		{:catch e}
-			<p class="text-red-400" role="alert">{e}</p>
+			<p class="text-bad" role="alert">{e}</p>
 		{/await}
 	{/key}
 {/if}

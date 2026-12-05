@@ -22,6 +22,6 @@
 
 <div class="flex" role="radiogroup" aria-label="Rating">
 	{#each [1, 2, 3, 4, 5] as n (n)}
-		<button role="radio" aria-checked={rating === n} aria-label="{n} star{n > 1 ? 's' : ''}" onclick={() => rate(n)} class="p-0.5 {n <= rating ? 'text-amber-300' : 'text-white/25'}"><Icon name="star" size={20} /></button>
+		<button role="radio" aria-checked={rating === n} aria-label="{n} star{n > 1 ? 's' : ''}" onclick={() => rate(n)} class="p-0.5 {n <= rating ? 'text-primary' : 'text-logo/60'}"><Icon name="star" size={20} /></button>
 	{/each}
 </div>

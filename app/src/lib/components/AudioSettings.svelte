@@ -23,7 +23,7 @@
 
 <label class="flex items-center justify-between gap-4">
 	<span>Crossfade: {settings.crossfadeS ? `${settings.crossfadeS} s` : 'off (gapless)'}
-		{#if !caps.crossfade}<span class="block text-xs text-neutral-500">Desktop only</span>{/if}
+		{#if !caps.crossfade}<span class="block text-xs text-muted">Desktop only</span>{/if}
 	</span>
 	<input type="range" min="0" max="12" step="1" bind:value={settings.crossfadeS} disabled={!caps.crossfade} class="w-40" />
 </label>
@@ -31,18 +31,18 @@
 <div class="space-y-3">
 	<label class="flex items-center justify-between gap-4">Equalizer
 		{#if caps.eq}
-			<select bind:value={settings.eqPreset} class="rounded bg-neutral-900 px-2 py-1">
+			<select bind:value={settings.eqPreset} class="rounded-xl bg-white px-2 py-1">
 				{#each Object.entries(EQ_PRESETS) as [key, p] (key)}<option value={key}>{p.label}</option>{/each}
 				<option value="custom">Custom</option>
 			</select>
 		{:else}
-			<span class="text-sm text-neutral-500">Desktop only</span>
+			<span class="text-sm text-muted">Desktop only</span>
 		{/if}
 	</label>
 	{#if caps.eq}
 		<div class="flex justify-between gap-1">
 			{#each EQ_BANDS as hz, i (hz)}
-				<label class="flex flex-col items-center gap-1 text-[10px] text-neutral-400">
+				<label class="flex flex-col items-center gap-1 text-[10px] text-muted">
 					<span class="tabular-nums">{gains[i] > 0 ? '+' : ''}{gains[i]}</span>
 					<input
 						type="range"
@@ -52,7 +52,7 @@
 						value={gains[i]}
 						oninput={(e) => setBand(i, Number(e.currentTarget.value))}
 						aria-label="{bandLabel(hz)}Hz gain"
-						class="h-24 w-4 accent-lime-400 [direction:rtl] [writing-mode:vertical-lr]"
+						class="h-24 w-4 accent-primary [direction:rtl] [writing-mode:vertical-lr]"
 					/>
 					<span>{bandLabel(hz)}</span>
 				</label>

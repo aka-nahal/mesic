@@ -2,6 +2,7 @@
 	import type { Item } from '$lib/types';
 	import Cover from './Cover.svelte';
 	import Mosaic from './Mosaic.svelte';
+	import Icon from './Icon.svelte';
 	import { playback } from '$lib/playback.svelte';
 
 	let { items }: { items: Item[] } = $props();
@@ -11,21 +12,26 @@
 </script>
 
 {#snippet tile(it: Item)}
-	{#if it.kind === 'mix'}
-		<Mosaic ids={it.cover_ids} class="aspect-square w-32" />
-	{:else}
-		<Cover id={it.cover_id} class="aspect-square w-32 {it.kind === 'artist' ? 'rounded-full' : ''}" />
-	{/if}
-	<div class="mt-1 truncate text-sm">{title(it)}</div>
-	<div class="truncate text-xs text-neutral-400">{sub(it)}</div>
+	<div class="relative">
+		{#if it.kind === 'mix'}
+			<Mosaic ids={it.cover_ids} class="aspect-square w-full rounded-card transition-shadow duration-300 group-hover:shadow-pink-lg" />
+		{:else}
+			<Cover id={it.cover_id} class="aspect-square w-full transition-shadow duration-300 group-hover:shadow-pink-lg {it.kind === 'artist' ? 'rounded-full' : 'rounded-card'}" />
+		{/if}
+		{#if it.kind === 'track'}
+			<span class="absolute right-2 bottom-2 grid h-10 w-10 translate-y-1 place-items-center rounded-full bg-primary text-white opacity-0 shadow-pink transition duration-300 group-hover:translate-y-0 group-hover:opacity-100 group-focus-visible:translate-y-0 group-focus-visible:opacity-100 motion-reduce:transition-none" aria-hidden="true"><Icon name="play" size={22} /></span>
+		{/if}
+	</div>
+	<div class="mt-2 truncate text-sm font-bold {it.kind === 'artist' ? 'text-center' : ''}">{title(it)}</div>
+	<div class="truncate text-xs text-muted {it.kind === 'artist' ? 'text-center' : ''}">{sub(it)}</div>
 {/snippet}
 
-<div class="flex gap-3 overflow-x-auto pb-2">
+<div class="-mx-1 flex gap-4 overflow-x-auto px-1 pt-1 pb-3">
 	{#each items as it, i (`${it.kind}${it.id}:${i}`)}
 		{#if it.kind === 'track'}
-			<button class="w-32 shrink-0 text-left" onclick={() => playback.playTracks([it])} aria-label="Play {it.title}">{@render tile(it)}</button>
+			<button class="group w-36 shrink-0 rounded-card text-left lg:w-44" onclick={() => playback.playTracks([it])} aria-label="Play {it.title}">{@render tile(it)}</button>
 		{:else}
-			<a href="/{it.kind}/{it.id}" class="w-32 shrink-0">{@render tile(it)}</a>
+			<a href="/{it.kind}/{it.id}" class="group w-36 shrink-0 rounded-card lg:w-44">{@render tile(it)}</a>
 		{/if}
 	{/each}
 </div>
