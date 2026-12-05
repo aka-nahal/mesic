@@ -1,0 +1,376 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mesic · Self-hosted music streaming</title>
+<meta name="description" content="Mesic is a small, fast, self-hosted music server written in Rust, with one app for Windows, macOS, Linux, Android and iOS.">
+<meta name="theme-color" content="#5780ff">
+<meta property="og:title" content="Mesic · Self-hosted music streaming">
+<meta property="og:description" content="Your music, your server. One small Rust binary streams your library to every device.">
+<meta property="og:type" content="website">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700;800;900&display=swap">
+<link rel="stylesheet" href="/style.css">
+<script>document.documentElement.classList.add("js")</script>
+<script src="/main.js" defer></script>
+</head>
+<body>
+
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="nav" id="top">
+  <a class="brand" href="#top" aria-label="Mesic home">
+    <svg class="mark" viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="16"/><rect class="b1" x="15" y="22" width="8" height="24" rx="4"/><rect class="b2" x="28" y="12" width="8" height="40" rx="4"/><rect class="b3" x="41" y="25" width="8" height="15" rx="4"/></svg>
+    <span>MESIC</span>
+  </a>
+  <nav class="nav-links" aria-label="Main">
+    <a href="#features">Features</a>
+    <span class="sep" aria-hidden="true"></span>
+    <a href="#self-host">Self-host</a>
+    <span class="sep" aria-hidden="true"></span>
+    <a href="https://github.com/aka-nahal/mesic" rel="noopener">GitHub <span aria-hidden="true">↗</span></a>
+  </nav>
+  <div class="nav-cta">
+    <a class="btn btn-soft" href="#self-host">Run a server</a>
+    <a class="btn btn-blue" href="#download">Download</a>
+  </div>
+</header>
+
+<aside class="rail" aria-label="Sections">
+  <a href="#features" data-rail="features">Features</a>
+  <a href="#inside" data-rail="inside">Inside</a>
+  <a href="#self-host" data-rail="self-host">Self-host</a>
+  <a href="#download" data-rail="download">Download</a>
+  <a href="#faq" data-rail="faq">FAQ</a>
+</aside>
+
+<main id="main">
+
+<!-- HERO -->
+<section class="hero">
+  <div class="orb orb-a" aria-hidden="true"></div>
+  <div class="ring ring-a" aria-hidden="true"></div>
+  <div class="ghost-word" aria-hidden="true">MESIC</div>
+
+  <h1 class="hero-title">
+    <span class="line">Your music.</span>
+    <span class="line">Your server.</span>
+  </h1>
+
+  <div class="hero-body">
+    <div class="hero-copy reveal">
+      <p class="eyebrow">/ self-hosted music streaming /</p>
+      <p class="lead">One small Rust server scans your library and streams it to every device you own. One app for Windows, macOS, Linux, Android and iOS. Your Subsonic apps work too.</p>
+      <div class="cta-row">
+        <a class="btn btn-blue btn-lg" href="#download">Get the app</a>
+        <a class="btn btn-soft btn-lg" href="#self-host">Run it with Docker</a>
+      </div>
+      <p class="tiny">Free and open source · MIT license</p>
+    </div>
+
+    <!-- Illustrated player (drawn in HTML/CSS, not a screenshot) -->
+    <div class="player reveal" role="img" aria-label="Illustration of the Mesic player showing a playing track with synced lyrics">
+      <div class="player-art">
+        <div class="art-disc"></div>
+        <div class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+      </div>
+      <div class="player-meta">
+        <span class="pill pill-pink">Now playing</span>
+        <strong>Night Drive</strong>
+        <span>Your library · High 256 kbps</span>
+      </div>
+      <div class="lyrics" aria-hidden="true">
+        <p>and the city hums along</p>
+        <p class="on">every light is a song</p>
+        <p>we keep driving till dawn</p>
+      </div>
+      <div class="progress" aria-hidden="true"><span></span></div>
+      <div class="controls" aria-hidden="true">
+        <span class="c-sm">⇄</span><span class="c-sm">⏮</span><span class="c-play">▶</span><span class="c-sm">⏭</span><span class="c-sm">↻</span>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- STATS -->
+<section class="stats" aria-label="Numbers">
+  <div class="stat reveal"><b>~17<small>MB</small></b><span>RAM at idle</span></div>
+  <div class="stat reveal"><b>~72<small>MB</small></b><span>Docker image, ffmpeg included</span></div>
+  <div class="stat reveal"><b>3</b><span>AAC quality tiers, pre-encoded</span></div>
+  <div class="stat reveal"><b>5</b><span>platforms, one app</span></div>
+</section>
+
+<!-- WORDMARK BAND -->
+<div class="band" aria-hidden="true">
+  <div class="band-row"><div class="band-track">
+    <span class="wm"><i class="c1">M</i><i class="c2">E</i><i class="c3">S</i><i class="c1">I</i><i class="c2">C</i></span><span class="wm"><i class="c3">M</i><i class="c1">E</i><i class="c2">S</i><i class="c3">I</i><i class="c1">C</i></span><span class="wm"><i class="c2">M</i><i class="c3">E</i><i class="c1">S</i><i class="c2">I</i><i class="c3">C</i></span><span class="wm"><i class="c1">M</i><i class="c2">E</i><i class="c3">S</i><i class="c1">I</i><i class="c2">C</i></span>
+    <span class="wm"><i class="c1">M</i><i class="c2">E</i><i class="c3">S</i><i class="c1">I</i><i class="c2">C</i></span><span class="wm"><i class="c3">M</i><i class="c1">E</i><i class="c2">S</i><i class="c3">I</i><i class="c1">C</i></span><span class="wm"><i class="c2">M</i><i class="c3">E</i><i class="c1">S</i><i class="c2">I</i><i class="c3">C</i></span><span class="wm"><i class="c1">M</i><i class="c2">E</i><i class="c3">S</i><i class="c1">I</i><i class="c2">C</i></span>
+  </div></div>
+  <div class="band-row rev"><div class="band-track">
+    <span class="wm"><i class="c2">M</i><i class="c1">E</i><i class="c3">S</i><i class="c2">I</i><i class="c1">C</i></span><span class="wm"><i class="c3">M</i><i class="c2">E</i><i class="c1">S</i><i class="c3">I</i><i class="c2">C</i></span><span class="wm"><i class="c1">M</i><i class="c3">E</i><i class="c2">S</i><i class="c1">I</i><i class="c3">C</i></span><span class="wm"><i class="c2">M</i><i class="c1">E</i><i class="c3">S</i><i class="c2">I</i><i class="c1">C</i></span>
+    <span class="wm"><i class="c2">M</i><i class="c1">E</i><i class="c3">S</i><i class="c2">I</i><i class="c1">C</i></span><span class="wm"><i class="c3">M</i><i class="c2">E</i><i class="c1">S</i><i class="c3">I</i><i class="c2">C</i></span><span class="wm"><i class="c1">M</i><i class="c3">E</i><i class="c2">S</i><i class="c1">I</i><i class="c3">C</i></span><span class="wm"><i class="c2">M</i><i class="c1">E</i><i class="c3">S</i><i class="c2">I</i><i class="c1">C</i></span>
+  </div></div>
+</div>
+
+<!-- FEATURES INTRO -->
+<section class="intro" id="features">
+  <h2 class="h-xl reveal">What makes<br>Mesic different?</h2>
+  <p class="sub reveal">It does the boring work ahead of time, so pressing play is just reading a file. It runs on a tiny box. And it never leaves your hands.</p>
+</section>
+
+<!-- FEATURE: FAST (blue) -->
+<section class="panel panel-blue">
+  <div class="ring ring-b" aria-hidden="true"></div>
+  <div class="panel-grid">
+    <div class="reveal">
+      <p class="eyebrow light">/ press play, hear music /</p>
+      <h3 class="h-lg">Fast streaming</h3>
+      <p class="sub light">Tracks are pre-encoded to AAC <code>.m4a</code> in a low-priority background job. When you press play, the server only reads a file. Missing tiers are built on first play.</p>
+      <div class="chips">
+        <span class="chip">Low · 96 kbps</span>
+        <span class="chip">Normal · 160 kbps</span>
+        <span class="chip">High · 256 kbps</span>
+        <span class="chip ghost">Original file (optional)</span>
+      </div>
+    </div>
+    <div class="tiers reveal" aria-hidden="true">
+      <div class="tier"><span>Low</span><div class="bar"><i style="--w:38%"></i></div></div>
+      <div class="tier"><span>Normal</span><div class="bar"><i style="--w:63%"></i></div></div>
+      <div class="tier"><span>High</span><div class="bar"><i style="--w:100%"></i></div></div>
+      <p class="tier-note">Range requests · ETag · signed links that expire in minutes</p>
+    </div>
+  </div>
+</section>
+
+<!-- FEATURE CARDS -->
+<section class="cards-wrap">
+  <div class="cards">
+    <article class="card reveal">
+      <span class="ic" aria-hidden="true">◎</span>
+      <h4>Library that keeps up</h4>
+      <p>Incremental scans, a live file watcher, covers from tags or <code>cover.jpg</code>, and loudness from ReplayGain or EBU R128.</p>
+    </article>
+    <article class="card card-pink reveal">
+      <span class="ic" aria-hidden="true">♪</span>
+      <h4>Synced lyrics</h4>
+      <p>Embedded lyrics first, then <code>.lrc</code> files, then an online lookup. Cached, and shown line by line on Now Playing.</p>
+    </article>
+    <article class="card reveal">
+      <span class="ic" aria-hidden="true">⌕</span>
+      <h4>Typo-tolerant search</h4>
+      <p>Trigram full-text search with grouped results and your recent searches.</p>
+    </article>
+    <article class="card card-butter reveal">
+      <span class="ic" aria-hidden="true">✦</span>
+      <h4>Radio &amp; mixes</h4>
+      <p>Autoplay, radio, daily mixes and a weekly discovery list, built from your own library.</p>
+    </article>
+    <article class="card reveal">
+      <span class="ic" aria-hidden="true">⧉</span>
+      <h4>Listen together</h4>
+      <p>Group play keeps everyone in sync, and Connect lets one device control another.</p>
+    </article>
+    <article class="card card-pink reveal">
+      <span class="ic" aria-hidden="true">⤓</span>
+      <h4>Offline, encrypted</h4>
+      <p>Downloads are encrypted with AES-256-GCM, key in the OS keychain. Revoke a lost device from the server.</p>
+    </article>
+    <article class="card reveal">
+      <span class="ic" aria-hidden="true">☰</span>
+      <h4>Playlists, your way</h4>
+      <p>Smart and collaborative playlists, share links, liked songs, saved albums, scrobbling and a yearly Wrapped.</p>
+    </article>
+    <article class="card card-butter reveal">
+      <span class="ic" aria-hidden="true">⚙</span>
+      <h4>A real admin panel</h4>
+      <p>First-run setup, file manager with a trash, tag editor, MusicBrainz lookup, users, logs and one-click updates.</p>
+    </article>
+  </div>
+</section>
+
+<!-- PRIVATE (white, big) -->
+<section class="intro private">
+  <div class="orb orb-b" aria-hidden="true"></div>
+  <p class="eyebrow reveal">/ private by default /</p>
+  <h2 class="h-xl reveal">Your files.<br>Your server.<br>Nobody else.</h2>
+  <p class="sub reveal">Argon2 passwords, short-lived tokens, signed stream links and a login rate limit. No accounts with us, because there is no “us”: Mesic runs where you put it.</p>
+</section>
+
+<!-- INSIDE / SCREENS -->
+<section class="inside" id="inside">
+  <p class="eyebrow reveal">/ a look inside /</p>
+  <h2 class="h-lg reveal">One app on every screen.</h2>
+  <p class="sub reveal">Desktop playback runs in Rust with media keys. On phones it uses the native player with lock-screen controls.</p>
+
+  <!-- Screenshot frames. Drop real images in /img and swap each .mock for <img src="/img/..." alt="..."> -->
+  <div class="screens">
+    <figure class="screen screen-desktop reveal">
+      <div class="win-bar" aria-hidden="true"><i></i><i></i><i></i></div>
+      <div class="mock mock-desktop" aria-hidden="true">
+        <div class="m-side"><b></b><b></b><b></b><b></b></div>
+        <div class="m-main">
+          <div class="m-head"></div>
+          <div class="m-tiles"><span></span><span></span><span></span><span></span><span></span><span></span></div>
+        </div>
+      </div>
+      <figcaption>Desktop · Windows, macOS, Linux</figcaption>
+    </figure>
+    <figure class="screen screen-phone reveal">
+      <div class="mock mock-phone" aria-hidden="true">
+        <div class="m-cover"></div>
+        <div class="m-line w70"></div>
+        <div class="m-line w40"></div>
+        <div class="m-prog"></div>
+        <div class="m-ctrl"><span></span><span class="big"></span><span></span></div>
+      </div>
+      <figcaption>Phone · Android, iOS</figcaption>
+    </figure>
+    <figure class="screen screen-admin reveal">
+      <div class="win-bar" aria-hidden="true"><i></i><i></i><i></i></div>
+      <div class="mock mock-admin" aria-hidden="true">
+        <div class="m-cards"><span></span><span></span><span></span></div>
+        <div class="m-rows"><b></b><b></b><b></b><b></b><b></b></div>
+      </div>
+      <figcaption>Admin panel · in your browser</figcaption>
+    </figure>
+  </div>
+</section>
+
+<!-- SUBSONIC -->
+<section class="subsonic">
+  <div class="sub-card reveal">
+    <p class="eyebrow">/ bring your favourite player /</p>
+    <h3 class="h-md">Works with Subsonic apps</h3>
+    <p>Mesic speaks the OpenSubsonic API, so the apps you already use connect straight away. There is also a JSON API with OpenAPI docs.</p>
+    <div class="chips dark">
+      <span class="chip">Symfonium</span><span class="chip">Feishin</span><span class="chip">Tempo</span><span class="chip">/rest</span><span class="chip">/api/v1</span>
+    </div>
+  </div>
+</section>
+
+<!-- SELF-HOST -->
+<section class="selfhost" id="self-host">
+  <div class="fade-top" aria-hidden="true"></div>
+  <div class="ring ring-c" aria-hidden="true"></div>
+  <p class="eyebrow light reveal">/ for people who like owning things /</p>
+  <h2 class="h-lg light reveal">Up and running in a minute.</h2>
+  <p class="sub light reveal">Run the prebuilt image, point it at your music, open the admin panel. A setup wizard walks you through the rest.</p>
+
+  <div class="tabs reveal" data-tabs>
+    <div class="tab-list" role="tablist" aria-label="Install method">
+      <button role="tab" id="t-docker" aria-controls="p-docker" aria-selected="true">Compose</button>
+      <button role="tab" id="t-run" aria-controls="p-run" aria-selected="false" tabindex="-1">docker run</button>
+      <button role="tab" id="t-coolify" aria-controls="p-coolify" aria-selected="false" tabindex="-1">Coolify</button>
+    </div>
+
+    <div class="tab-panel" role="tabpanel" id="p-docker" aria-labelledby="t-docker">
+      <div class="code">
+        <button class="copy" type="button" data-copy="#c-docker">Copy</button>
+<pre id="c-docker"><code>git clone https://github.com/aka-nahal/mesic
+cd mesic/deploy
+ADMIN_USER=admin ADMIN_PASSWORD=change-me docker compose up -d</code></pre>
+      </div>
+      <p class="hint">Put music in <code>deploy/music</code>, then open <code>http://localhost:8080/admin</code>.</p>
+    </div>
+
+    <div class="tab-panel" role="tabpanel" id="p-run" aria-labelledby="t-run" hidden>
+      <div class="code">
+        <button class="copy" type="button" data-copy="#c-run">Copy</button>
+<pre id="c-run"><code>docker run -d --name mesic -p 8080:8080 \
+  -v /path/to/music:/music \
+  -v mesic-data:/data \
+  -e ADMIN_USER=admin -e ADMIN_PASSWORD=change-me \
+  ghcr.io/aka-nahal/mesic:stable</code></pre>
+      </div>
+      <p class="hint">Add <code>:ro</code> to the music mount to make it read-only.</p>
+    </div>
+
+    <div class="tab-panel" role="tabpanel" id="p-coolify" aria-labelledby="t-coolify" hidden>
+      <ol class="steps">
+        <li><b>1</b><span>New resource → Docker image <code>ghcr.io/aka-nahal/mesic:stable</code>, or the Dockerfile build pack with <code>deploy/Dockerfile</code>.</span></li>
+        <li><b>2</b><span>Mount your music at <code>/music</code> and a volume at <code>/data</code>.</span></li>
+        <li><b>3</b><span>Set the deploy webhook and token, and <strong>Update now</strong> in the admin panel redeploys new releases.</span></li>
+      </ol>
+      <p class="hint">Full steps, volumes and backups in <a href="https://github.com/aka-nahal/mesic/blob/main/deploy/README.md" rel="noopener">deploy/README.md</a>.</p>
+    </div>
+  </div>
+</section>
+
+<!-- DOWNLOAD -->
+<section class="download" id="download">
+  <p class="eyebrow reveal">/ get the app /</p>
+  <h2 class="h-lg reveal">Download Mesic</h2>
+  <p class="sub reveal">Log in to any Mesic server. The desktop app updates itself; Android links you to each new release.</p>
+  <div class="platforms">
+    <a class="plat reveal" href="https://github.com/aka-nahal/mesic/releases/latest" rel="noopener"><span class="p-ic" aria-hidden="true">⊞</span><b>Windows</b><small>.msi installer</small></a>
+    <a class="plat reveal" href="https://github.com/aka-nahal/mesic/releases/latest" rel="noopener"><span class="p-ic" aria-hidden="true">⌘</span><b>macOS</b><small>.dmg · Apple silicon &amp; Intel</small></a>
+    <a class="plat reveal" href="https://github.com/aka-nahal/mesic/releases/latest" rel="noopener"><span class="p-ic" aria-hidden="true">◆</span><b>Linux</b><small>AppImage · .deb</small></a>
+    <a class="plat reveal" href="https://github.com/aka-nahal/mesic/releases/latest" rel="noopener"><span class="p-ic" aria-hidden="true">▲</span><b>Android</b><small>.apk</small></a>
+    <a class="plat plat-muted reveal" href="https://github.com/aka-nahal/mesic#development" rel="noopener"><span class="p-ic" aria-hidden="true">●</span><b>iOS</b><small>Build from source</small></a>
+  </div>
+  <p class="tiny reveal">All downloads are on the <a href="https://github.com/aka-nahal/mesic/releases/latest" rel="noopener">latest GitHub release</a>.</p>
+</section>
+
+<!-- FAQ -->
+<section class="faq" id="faq">
+  <h2 class="h-lg reveal">FAQ</h2>
+  <div class="faq-list">
+    <details class="reveal">
+      <summary>What do I need to run the server?</summary>
+      <p>Docker on any small Linux box, NAS or VPS. The image is about 72 MB and uses around 17 MB of RAM at idle. You can also build it from source with Rust and ffmpeg.</p>
+    </details>
+    <details class="reveal">
+      <summary>Which audio formats does it read?</summary>
+      <p>MP3, FLAC, M4A/AAC, Ogg, Opus and WAV. Everything is streamed as AAC at the quality you pick, or as the original file if you turn that tier on.</p>
+    </details>
+    <details class="reveal">
+      <summary>Can I keep using my Subsonic app?</summary>
+      <p>Yes. Point Symfonium, Feishin or Tempo at your server. Apps that use token login need a Subsonic app password, which you can set from the admin panel.</p>
+    </details>
+    <details class="reveal">
+      <summary>How do updates work?</summary>
+      <p>The server checks GitHub once a day and shows a banner when a release is out. With a Coolify webhook, <strong>Update now</strong> redeploys for you. Otherwise run <code>docker compose pull &amp;&amp; docker compose up -d</code>.</p>
+    </details>
+    <details class="reveal">
+      <summary>Is it free?</summary>
+      <p>Yes. Mesic is open source under the MIT license.</p>
+    </details>
+  </div>
+</section>
+
+<!-- CTA -->
+<section class="cta">
+  <div class="cta-card reveal">
+    <div class="ring ring-d" aria-hidden="true"></div>
+    <h2 class="h-xl light">Let’s hear<br>your library.</h2>
+    <p class="sub light">Spin up a server, install the app, press play.</p>
+    <div class="cta-row center">
+      <a class="btn btn-white btn-lg" href="#self-host">Run a server</a>
+      <a class="btn btn-link light" href="https://github.com/aka-nahal/mesic" rel="noopener">Star on GitHub <span aria-hidden="true">→</span></a>
+    </div>
+  </div>
+</section>
+
+</main>
+
+<footer class="foot">
+  <div class="foot-row">
+    <a class="brand" href="#top" aria-label="Back to top">
+      <svg class="mark" viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="16"/><rect class="b1" x="15" y="22" width="8" height="24" rx="4"/><rect class="b2" x="28" y="12" width="8" height="40" rx="4"/><rect class="b3" x="41" y="25" width="8" height="15" rx="4"/></svg>
+      <span>MESIC</span>
+    </a>
+    <nav class="foot-links" aria-label="Footer">
+      <a href="https://github.com/aka-nahal/mesic" rel="noopener">GitHub</a>
+      <a href="https://github.com/aka-nahal/mesic/releases/latest" rel="noopener">Releases</a>
+      <a href="https://github.com/aka-nahal/mesic/blob/main/deploy/README.md" rel="noopener">Deploy guide</a>
+      <a href="https://github.com/aka-nahal/mesic/blob/main/LICENSE" rel="noopener">MIT license</a>
+    </nav>
+  </div>
+  <div class="foot-word" aria-hidden="true"><i class="c1">M</i><i class="c2">E</i><i class="c3">S</i><i class="c1">I</i><i class="c2">C</i></div>
+</footer>
+
+</body>
+</html>

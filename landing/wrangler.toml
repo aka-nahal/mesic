@@ -1,0 +1,10 @@
+# Mesic landing page: a Cloudflare Worker that only serves static files.
+# Deploy with `npx wrangler deploy` (see README.md). No account ID here:
+# wrangler picks it from your login or CLOUDFLARE_ACCOUNT_ID.
+name = "mesic-landing"
+compatibility_date = "2025-11-01"
+
+[assets]
+directory = "./public"
+not_found_handling = "404-page"
+html_handling = "auto-trailing-slash"
