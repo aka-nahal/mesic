@@ -68,7 +68,7 @@
 
     <section id="docker">
       <h2>Docker <span class="doc-tag">recommended</span></h2>
-      <pre tabindex="0"><code>cd deploy
+      <pre><code>cd deploy
 ADMIN_USER=admin ADMIN_PASSWORD=change-me docker compose up -d</code></pre>
       <p>Put music in <code>deploy/music</code>. It is mounted read-write at <code>/music</code>, so the file manager and tag editor can change it; add <code>:ro</code> to lock it. Open <code>http://localhost:8080/admin</code> to manage the server, or <code>http://localhost:8080/</code> to listen in a browser. Data (database, covers, transcodes) lives in the <code>mesic-data</code> volume at <code>/data</code>.</p>
       <p>Prebuilt images: <code>ghcr.io/aka-nahal/mesic:stable</code> (newest release) or <code>:latest</code> (<code>main</code>). The compose file is <a href="https://github.com/aka-nahal/mesic/blob/main/deploy/docker-compose.yml" rel="noopener">deploy/docker-compose.yml</a>.</p>
@@ -81,7 +81,7 @@ ADMIN_USER=admin ADMIN_PASSWORD=change-me docker compose up -d</code></pre>
 
     <section id="from-source">
       <h2>From source</h2>
-      <pre tabindex="0"><code>cargo run -p mesic-server --release   # needs ffmpeg on PATH</code></pre>
+      <pre><code>cargo run -p mesic-server --release   # needs ffmpeg on PATH</code></pre>
     </section>
 
     <section id="configuration">
@@ -166,13 +166,13 @@ ADMIN_USER=admin ADMIN_PASSWORD=change-me docker compose up -d</code></pre>
     <section id="backups">
       <h2>Backups</h2>
       <p>The image includes a safe snapshot command (SQLite <code>VACUUM INTO</code>):</p>
-      <pre tabindex="0"><code>docker compose exec mesic /app/mesic-server backup</code></pre>
+      <pre><code>docker compose exec mesic /app/mesic-server backup</code></pre>
       <p>It writes <code>/data/backups/mesic-&lt;timestamp&gt;.db</code>. Schedule it as a Coolify scheduled task. Restore steps: <a href="https://github.com/aka-nahal/mesic/blob/main/deploy/README.md#restore" rel="noopener">deploy guide, Restore</a>.</p>
     </section>
 
     <section id="development">
       <h2>Development</h2>
-      <pre tabindex="0"><code>cargo test --workspace
+      <pre><code>cargo test --workspace
 cargo clippy --workspace --all-targets -- -D warnings
 bash scripts/gen-test-library.sh /tmp/lib 120   # tagged test files in 5 formats
 python3 scripts/subsonic-smoke.py --url http://127.0.0.1:8080 --user admin --password secret  # pip install py-opensonic
@@ -203,5 +203,22 @@ npx tauri dev                                   # desktop app</code></pre>
     </div>
   </div>
 </footer>
+<script>
+  // Mark the table-of-contents entry for the section being read; at the page end the last one wins.
+  (function () {
+    var links = document.querySelectorAll('.doc-toc a');
+    var sections = document.querySelectorAll('.doc-body section');
+    function update() {
+      var cur = sections[0];
+      sections.forEach(function (s) { if (s.getBoundingClientRect().top < 160) cur = s; });
+      if (innerHeight + scrollY >= document.documentElement.scrollHeight - 4) cur = sections[sections.length - 1];
+      links.forEach(function (a) {
+        if (a.hash === '#' + cur.id) a.setAttribute('aria-current', 'location'); else a.removeAttribute('aria-current');
+      });
+    }
+    addEventListener('scroll', update, { passive: true });
+    update();
+  })();
+</script>
 </body>
 </html>
