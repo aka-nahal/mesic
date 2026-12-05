@@ -2,6 +2,7 @@
 	// First run, signed out. The app: Welcome → Server → Sign in; the web player (served by the
 	// server itself): Sign in. A new sign-in then goes to the one-time quick setup (/setup).
 	import { tick } from 'svelte';
+	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { invoke } from '@tauri-apps/api/core';
 	import { api } from '$lib/api';
@@ -10,6 +11,7 @@
 	import { hostOf, resolveServer, type Probe } from '$lib/serverurl';
 	import { settings } from '$lib/settings.svelte';
 	import { load, save } from '$lib/store';
+	import { safeNext, stepGuard } from '$lib/nav';
 	import Shell from '$lib/components/onboarding/Shell.svelte';
 	import Art from '$lib/components/onboarding/Art.svelte';
 	import ErrorBox from '$lib/components/onboarding/ErrorBox.svelte';
@@ -17,7 +19,7 @@
 
 	type Step = 'welcome' | 'server' | 'signin';
 	const nextParam = page.url.searchParams.get('next');
-	const next = nextParam?.startsWith('/') && !nextParam.startsWith('//') ? nextParam : null;
+	const next = nextParam ? safeNext(nextParam) : null;
 	const remembered = load('mesic.onboarding', { server: '' }).server;
 	const given = page.url.searchParams.get('server');
 
@@ -33,9 +35,17 @@
 	const total = isTauri ? 5 : 3; // + quick setup and done
 	const index = $derived(order.indexOf(step));
 
+	/** Already signed in (an old tab, Back): nothing to do here. */
+	$effect(() => {
+		api.session().then((s) => s && goto(next ?? '/', { replaceState: true })).catch(() => {});
+	});
+
+	let stepAt = 0;
+	const guard = (e: MouseEvent) => stepGuard(stepAt, e);
 	async function go(s: Step) {
 		error = null;
 		step = s;
+		stepAt = performance.now();
 		await tick();
 		document.querySelector<HTMLInputElement>('[data-autofocus]')?.focus();
 	}
@@ -103,7 +113,7 @@
 				<li class="flex items-center gap-2"><span class="grid h-7 w-7 place-items-center rounded-full bg-tint text-sea"><Icon name="devices" size={16} /></span>Pick up on another device where you left off</li>
 			</ul>
 			<div class="mt-auto pt-8">
-				<button type="button" onclick={() => go('server')} class="pill pill-primary w-full py-3.5 text-lg shadow-pink">Get started</button>
+				<button type="button" onclick={(e) => guard(e) || go('server')} class="pill pill-primary w-full py-3.5 text-lg shadow-pink">Get started</button>
 			</div>
 		</div>
 	{:else if step === 'server'}
@@ -116,7 +126,7 @@
 			<p id="ob-server-hint" class="mt-2 text-xs text-muted">https:// is added if you leave it out (http:// for servers on your home network). Your admin can tell you the address.</p>
 			{#if error}<div class="mt-4"><ErrorBox {error} /></div>{/if}
 			<div class="mt-auto pt-8">
-				<button disabled={busy || !serverInput.trim()} class="pill pill-primary w-full py-3.5 text-lg shadow-pink disabled:opacity-50">{busy ? 'Checking…' : 'Continue'}</button>
+				<button onclick={guard} disabled={busy || !serverInput.trim()} class="pill pill-primary w-full py-3.5 text-lg shadow-pink disabled:opacity-50">{busy ? 'Checking…' : 'Continue'}</button>
 			</div>
 		</form>
 	{:else}
@@ -124,9 +134,9 @@
 			<p class="eyebrow">{isTauri ? 'Step 2 · Sign in' : 'Welcome back'}</p>
 			<h1 class="h-display mt-2 text-4xl sm:text-5xl">{isTauri ? 'Sign in' : 'Sign in to Mesic'}</h1>
 			{#if isTauri}
-				<p class="mt-3 flex flex-wrap items-center gap-x-2 text-muted">
-					<span class="inline-flex items-center gap-1 font-semibold text-ink"><Icon name="server" size={16} class="text-pink-text" />{hostOf(server)}</span>
-					<button type="button" onclick={() => go('server')} class="text-sm font-bold text-pink-text hover:text-sea">Change</button>
+				<p class="mt-3 flex min-w-0 items-center gap-x-2 text-muted">
+					<span class="inline-flex min-w-0 items-center gap-1 font-semibold text-ink" title={server}><Icon name="server" size={16} class="shrink-0 text-pink-text" /><span class="min-w-0 truncate">{hostOf(server)}</span></span>
+					<button type="button" onclick={() => go('server')} class="shrink-0 text-sm font-bold text-pink-text hover:text-sea">Change</button>
 				</p>
 			{:else}
 				<p class="mt-3 text-muted">Your music, from your own server.</p>
@@ -138,7 +148,7 @@
 			<p class="mt-3 flex items-start gap-2 rounded-2xl bg-frost px-3 py-2.5 text-xs text-muted"><Icon name="info" size={16} class="mt-px shrink-0 text-pink-text" />No account yet? Ask your server's admin for one; Mesic servers have no public sign-up.</p>
 			{#if error}<div class="mt-4"><ErrorBox {error} /></div>{/if}
 			<div class="mt-auto pt-8">
-				<button disabled={busy || !username.trim() || !password} class="pill pill-primary w-full py-3.5 text-lg shadow-pink disabled:opacity-50">{busy ? 'Signing in…' : 'Sign in'}</button>
+				<button onclick={guard} disabled={busy || !username.trim() || !password} class="pill pill-primary w-full py-3.5 text-lg shadow-pink disabled:opacity-50">{busy ? 'Signing in…' : 'Sign in'}</button>
 			</div>
 		</form>
 	{/if}

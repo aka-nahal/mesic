@@ -47,9 +47,9 @@ export async function restOr<T>(fallback: T, method: Method, path: string, body?
 /** Image bytes from an authenticated endpoint as a leased blob URL (null when there is none). */
 const images = new BlobCache(
 	(path) =>
-		(isTauri ? invoke<ArrayBuffer>('api_bytes', { path }) : webBytes(path))
-			.then((b) => (b.byteLength ? URL.createObjectURL(new Blob([b])) : null))
-			.catch(() => null),
+		// "No image" (empty answer, or 404 in the browser) is cached; a failed fetch is not.
+		(isTauri ? invoke<ArrayBuffer>('api_bytes', { path }) : webBytes(path).catch((e) => (e instanceof ApiError && e.status === 404 ? new ArrayBuffer(0) : Promise.reject(e))))
+			.then((b) => (b.byteLength ? URL.createObjectURL(new Blob([b])) : null)),
 	40
 );
 export const acquireImage = (path: string): Lease => images.acquire(path);

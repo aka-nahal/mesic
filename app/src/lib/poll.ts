@@ -8,7 +8,7 @@ export function pollVisible(fn: () => void, ms: number): () => void {
 		fn();
 	};
 	const visible = () => typeof document === 'undefined' || document.visibilityState !== 'hidden';
-	run();
+	if (visible()) run(); // hidden at start: the first run waits for the page to show
 	const t = setInterval(() => visible() && run(), ms);
 	const onVis = () => visible() && Date.now() - last >= ms && run();
 	document.addEventListener('visibilitychange', onVis);

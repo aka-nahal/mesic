@@ -50,7 +50,7 @@
 		>
 			<h2 id="confirm-title" class="text-2xl font-black tracking-[-0.03em] text-ink">{o.title}</h2>
 			{#if o.message}<p id="confirm-text" class="mt-2 text-sm text-muted">{o.message}</p>{/if}
-			<div class="mt-6 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+			<div class="mt-6 flex flex-col gap-2 sm:flex-row sm:justify-end">
 				<button bind:this={cancelBtn} onclick={() => answer(false)} class="pill pill-ghost px-5 py-2.5">{o.cancel ?? 'Cancel'}</button>
 				<button data-confirm onclick={() => answer(true)} class="pill px-5 py-2.5 {o.danger ? 'bg-bad text-white hover:bg-[#8f1d17]' : 'pill-primary'}">{o.confirm ?? 'OK'}</button>
 			</div>

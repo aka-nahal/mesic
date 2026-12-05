@@ -15,6 +15,7 @@
 	import { tintFor } from '$lib/friends';
 	import { isTauri } from '$lib/platform';
 	import { ui } from '$lib/ui.svelte';
+	import { tabKey } from '$lib/tabs';
 
 	const st = $derived(group.st);
 	const me = $derived(group.me);
@@ -30,6 +31,11 @@
 
 	const tabs = ['Queue', 'People', 'Chat', 'Host'] as const;
 	let tab = $state<(typeof tabs)[number]>('Queue');
+	const shownTabs = $derived(tabs.filter((t) => t !== 'Host' || group.isHost));
+	$effect(() => {
+		if (!shownTabs.includes(tab)) tab = 'Queue'; // host passed on while on the Host tab
+	});
+	const tabId = (t: string) => `gtab-${t.toLowerCase()}`;
 	let showQr = $state(false);
 	let joinInput = $state('');
 	let chatText = $state('');
@@ -179,10 +185,10 @@
 
 {#snippet panel(s: NonNullable<typeof st>)}
 	<div class="sticky top-0 z-10 -mx-1 mb-3 bg-frost/90 px-1 py-2 backdrop-blur {ui.wide ? 'rounded-t-card' : ''}">
-		<div class="flex gap-1 rounded-full bg-white p-1 shadow-pink" role="tablist">
-			{#each tabs as t (t)}
+		<div class="flex gap-1 rounded-full bg-white p-1 shadow-pink" role="tablist" aria-label="Session">
+			{#each shownTabs as t (t)}
 				{#if t !== 'Host' || group.isHost}
-					<button role="tab" aria-selected={tab === t} onclick={() => (tab = t)} class="relative flex-1 rounded-full px-3 py-1.5 text-sm font-bold transition-colors {tab === t ? 'bg-primary text-white shadow-pink' : 'text-pink-text hover:bg-mist'}">
+					<button role="tab" id={tabId(t)} aria-controls="gpanel" aria-selected={tab === t} tabindex={tab === t ? 0 : -1} onclick={() => (tab = t)} onkeydown={(e) => tabKey(e, shownTabs, tab, (x) => (tab = x), tabId)} class="relative flex-1 rounded-full px-3 py-1.5 text-sm font-bold transition-colors {tab === t ? 'bg-primary text-white shadow-pink' : 'text-pink-text hover:bg-mist'}">
 						{t}{#if t === 'Chat' && group.unread}<span class="ml-1 rounded-full {tab === t ? 'bg-white text-primary' : 'bg-primary text-white'} px-1.5 text-[10px] font-bold">{group.unread}</span>{/if}
 					</button>
 				{/if}
@@ -190,6 +196,7 @@
 		</div>
 	</div>
 
+	<div role="tabpanel" id="gpanel" aria-labelledby={tabId(tab)} tabindex="-1" class="outline-none">
 	{#if tab === 'Queue'}
 		<div class="mb-2 flex items-center justify-between gap-2 text-sm">
 			<a href="/search" class="pill pill-ghost px-3 py-1.5">+ Add songs</a>
@@ -298,6 +305,7 @@
 			<div class="p-4"><button onclick={end} class="pill w-full bg-bad-soft py-2.5 text-bad hover:bg-bad hover:text-white">End session for everyone</button></div>
 		</div>
 	{/if}
+	</div>
 {/snippet}
 
 {#if !group.code}

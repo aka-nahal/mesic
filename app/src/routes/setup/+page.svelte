@@ -12,9 +12,17 @@
 	import Shell from '$lib/components/onboarding/Shell.svelte';
 	import Segmented from '$lib/components/Segmented.svelte';
 	import Icon from '$lib/components/Icon.svelte';
+	import { safeNext, stepGuard } from '$lib/nav';
 
 	const nextParam = page.url.searchParams.get('next');
-	const next = nextParam?.startsWith('/') && !nextParam.startsWith('//') ? nextParam : '/';
+	const next = safeNext(nextParam);
+	// Quick setup is shown once: a later visit goes straight on.
+	const already = settings.onboarded;
+	$effect(() => {
+		if (already) void goto(next, { replaceState: true });
+	});
+	let stepAt = 0;
+	const guard = (e: MouseEvent) => stepGuard(stepAt, e);
 	const offset = isTauri ? 3 : 1; // welcome, server, sign in came first in the app
 	const total = offset + 2;
 
@@ -46,6 +54,7 @@
 		e.preventDefault();
 		markDone();
 		step = 'done';
+		stepAt = performance.now();
 		await tick();
 		document.querySelector<HTMLElement>('[data-autofocus]')?.focus();
 	}
@@ -64,6 +73,7 @@
 
 <svelte:head><title>Mesic · Quick setup</title></svelte:head>
 
+{#if !already}
 <Shell step={offset + (step === 'done' ? 1 : 0)} {total} back={step === 'done' ? () => (step = 'setup') : undefined} pitch={step === 'done' ? 'Enjoy the music.' : 'A few choices now; change them any time in Settings.'}>
 	{#if step === 'setup'}
 		<form onsubmit={finishSetup} class="flex flex-1 flex-col">
@@ -92,9 +102,9 @@
 				</label>
 			</div>
 
-			<div class="mt-auto flex flex-col-reverse gap-2 pt-8 sm:flex-row">
+			<div class="mt-auto flex flex-col gap-2 pt-8 sm:flex-row">
+				<button onclick={guard} class="pill pill-primary flex-1 py-3.5 text-lg shadow-pink">Continue</button>
 				<button type="button" onclick={() => start()} class="pill pill-ghost px-6 py-3.5">Skip</button>
-				<button class="pill pill-primary flex-1 py-3.5 text-lg shadow-pink">Continue</button>
 			</div>
 		</form>
 	{:else}
@@ -114,8 +124,9 @@
 				</div>
 			{/if}
 			<div class="mt-auto pt-8">
-				<button data-autofocus class="pill pill-primary w-full py-3.5 text-lg shadow-pink">Start listening</button>
+				<button data-autofocus onclick={guard} class="pill pill-primary w-full py-3.5 text-lg shadow-pink">Start listening</button>
 			</div>
 		</form>
 	{/if}
 </Shell>
+{/if}

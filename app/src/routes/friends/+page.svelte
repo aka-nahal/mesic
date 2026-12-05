@@ -63,6 +63,27 @@
 
 <svelte:head><title>Friends · Mesic</title></svelte:head>
 
+{#snippet sharing()}
+	<aside class="space-y-4" aria-label="Your sharing">
+	<div class="rounded-card bg-white p-5 shadow-pink">
+		<div class="flex items-center gap-3">
+			<span class="grid h-12 w-12 shrink-0 place-items-center rounded-full bg-gradient-to-br from-hot to-primary text-xl font-black text-white uppercase" aria-hidden="true">{session?.user.username.slice(0, 1) ?? ''}</span>
+			<div class="min-w-0 flex-1">
+				<p class="font-bold">{share ? "You're sharing" : share === false ? "You're not sharing" : 'Your sharing'}</p>
+				<p class="text-sm text-muted">{share ? 'Friends see what you play' : 'Friends can’t see what you play'}</p>
+			</div>
+			<input type="checkbox" role="switch" class="switch" aria-label="Share what I'm playing" checked={!!share} disabled={share === null} onchange={(e) => toggleShare(e.currentTarget.checked)} />
+		</div>
+	</div>
+	{#if ui.wide}
+		<div class="rounded-card bg-mist p-5 text-sm text-muted">
+			<p class="mb-1 font-bold text-ink">How friends work</p>
+			Everyone on this server who turns on sharing sees each other here. Tap a song to play it yourself{isTauri ? ', or start a group session to listen at the same time' : ''}.
+		</div>
+	{/if}
+</aside>
+{/snippet}
+
 <div class="mt-6 mb-6 flex flex-wrap items-end justify-between gap-4">
 	<div>
 		<h1 class="h-display text-4xl lg:text-5xl">Friends</h1>
@@ -74,7 +95,8 @@
 </div>
 
 <div class="grid gap-6 {ui.wide ? 'grid-cols-[minmax(0,1fr)_20rem]' : ''}">
-	<div class="min-w-0 {ui.wide ? 'order-1' : 'order-2'}">
+	{#if !ui.wide}{@render sharing()}{/if}
+	<div class="min-w-0">
 		{#if off}
 			<div class="rounded-card bg-white p-6 text-center shadow-pink" role="status">
 				<span class="mx-auto grid h-16 w-16 place-items-center rounded-full bg-tint text-sea"><Icon name="lock" size={30} /></span>
@@ -138,25 +160,7 @@
 			{/if}
 		{/if}
 	</div>
-
-	<aside class="{ui.wide ? 'order-2' : 'order-1'} space-y-4">
-		<div class="rounded-card bg-white p-5 shadow-pink">
-			<div class="flex items-center gap-3">
-				<span class="grid h-12 w-12 shrink-0 place-items-center rounded-full bg-gradient-to-br from-hot to-primary text-xl font-black text-white uppercase" aria-hidden="true">{session?.user.username.slice(0, 1) ?? ''}</span>
-				<div class="min-w-0 flex-1">
-					<p class="font-bold">{share ? "You're sharing" : share === false ? "You're not sharing" : 'Your sharing'}</p>
-					<p class="text-sm text-muted">{share ? 'Friends see what you play' : 'Friends can’t see what you play'}</p>
-				</div>
-				<input type="checkbox" role="switch" class="switch" aria-label="Share what I'm playing" checked={!!share} disabled={share === null} onchange={(e) => toggleShare(e.currentTarget.checked)} />
-			</div>
-		</div>
-		{#if ui.wide}
-			<div class="rounded-card bg-mist p-5 text-sm text-muted">
-				<p class="mb-1 font-bold text-ink">How friends work</p>
-				Everyone on this server who turns on sharing sees each other here. Tap a song to play it yourself{isTauri ? ', or start a group session to listen at the same time' : ''}.
-			</div>
-		{/if}
-	</aside>
+	{#if ui.wide}{@render sharing()}{/if}
 </div>
 
 <style>

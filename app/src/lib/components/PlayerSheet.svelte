@@ -223,6 +223,7 @@
 	bind:this={sheetEl}
 	role="dialog"
 	aria-modal="true"
+	data-player-sheet
 	aria-label="Now playing"
 	tabindex="-1"
 	inert={!shown}

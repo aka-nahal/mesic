@@ -21,12 +21,28 @@ describe('shortcutFor', () => {
 		expect(shortcutFor(k(',', { metaKey: true }))).toBe('settings');
 	});
 	it('ignores keys while typing', () => {
-		for (const tag of ['INPUT', 'TEXTAREA', 'SELECT']) {
+		for (const tag of ['TEXTAREA', 'SELECT']) {
 			expect(shortcutFor(k(' ', { target: el(tag) }))).toBeNull();
 			expect(shortcutFor(k('k', { ctrlKey: true, target: el(tag) }))).toBeNull();
 			expect(shortcutFor(k('/', { target: el(tag) }))).toBeNull();
 		}
 		expect(shortcutFor(k('ArrowLeft', { target: el('DIV', false, { isContentEditable: true }) }))).toBeNull();
+	});
+	it('handles Space and the search keys on a slider but leaves its arrows native', () => {
+		const range = { tagName: 'INPUT', type: 'range', closest: (sel: string) => (sel.includes('input') || sel.includes('label') ? {} : null) };
+		expect(shortcutFor(k(' ', { code: 'Space', target: range }))).toBe('toggle');
+		expect(shortcutFor(k('/', { target: range }))).toBe('search');
+		expect(shortcutFor(k('k', { ctrlKey: true, target: range }))).toBe('search');
+		expect(shortcutFor(k(',', { ctrlKey: true, target: range }))).toBe('settings');
+		expect(shortcutFor(k('ArrowLeft', { target: range }))).toBeNull();
+		expect(shortcutFor(k('ArrowRight', { shiftKey: true, target: range }))).toBeNull();
+	});
+	it('treats only text-like inputs as typing', () => {
+		for (const type of ['text', 'search', 'email', 'password', 'url', 'number', 'tel', ''])
+			expect(shortcutFor(k('/', { target: el('INPUT', false, { type }) }))).toBeNull();
+		const box = el('INPUT', true, { type: 'checkbox' });
+		expect(shortcutFor(k('/', { target: box }))).toBe('search');
+		expect(shortcutFor(k(' ', { target: box }))).toBeNull(); // Space toggles the checkbox
 	});
 	it('leaves Space to focused buttons and arrows to tabs and sliders', () => {
 		expect(shortcutFor(k(' ', { target: el('BUTTON', true) }))).toBeNull();

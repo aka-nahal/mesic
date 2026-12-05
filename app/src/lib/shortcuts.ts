@@ -2,21 +2,27 @@
 // keys that a focused control uses itself (Space on a button, arrows in tabs) are left alone.
 export type Shortcut = 'toggle' | 'back' | 'forward' | 'prev' | 'next' | 'search' | 'settings';
 
-type Target = { tagName?: string; isContentEditable?: boolean; getAttribute?(n: string): string | null; closest?(s: string): unknown } | null;
+type Target = { tagName?: string; type?: string; isContentEditable?: boolean; closest?(s: string): unknown } | null;
 interface Key { key: string; code?: string; ctrlKey?: boolean; metaKey?: boolean; altKey?: boolean; shiftKey?: boolean; repeat?: boolean; isComposing?: boolean; defaultPrevented?: boolean; target: unknown }
 
 export const SEEK_STEP_MS = 5000;
 
-/** Typing in a text field, select or contenteditable. */
+/** Input types that take typed text (keys belong to the field). */
+const TEXT_INPUTS = new Set(['', 'text', 'search', 'email', 'password', 'url', 'number', 'tel', 'date', 'datetime-local', 'month', 'time', 'week']);
+
+/** Typing in a text field, textarea, select or contenteditable (not a slider or checkbox). */
 export function isTyping(target: unknown): boolean {
 	const t = target as Target;
 	if (!t?.tagName) return false;
 	const tag = t.tagName.toUpperCase();
-	return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || !!t.isContentEditable;
+	if (tag === 'INPUT') return TEXT_INPUTS.has((t.type ?? '').toLowerCase());
+	return tag === 'TEXTAREA' || tag === 'SELECT' || !!t.isContentEditable;
 }
 
-const activates = (t: Target) => !!t?.closest?.('button, a[href], summary, label, [role="button"], [role="tab"], [role="switch"], [role="checkbox"], [role="radio"], [role="menuitem"], [role="option"]');
-const usesArrows = (t: Target) => !!t?.closest?.('[role="tablist"], [role="radiogroup"], [role="listbox"], [role="menu"], [role="slider"]');
+const isRange = (t: Target) => t?.tagName?.toUpperCase() === 'INPUT' && t.type?.toLowerCase() === 'range';
+const activates = (t: Target) =>
+	!!t?.closest?.('button, a[href], summary, label, input, [role="button"], [role="tab"], [role="switch"], [role="checkbox"], [role="radio"], [role="menuitem"], [role="option"]');
+const usesArrows = (t: Target) => isRange(t) || !!t?.closest?.('[role="tablist"], [role="radiogroup"], [role="listbox"], [role="menu"], [role="slider"]');
 
 export function shortcutFor(e: Key): Shortcut | null {
 	if (e.defaultPrevented || e.isComposing || isTyping(e.target)) return null;
@@ -29,7 +35,8 @@ export function shortcutFor(e: Key): Shortcut | null {
 	}
 	if (mod || e.altKey) return null;
 	if (e.key === '/' && !e.shiftKey) return 'search';
-	if ((e.key === ' ' || e.code === 'Space') && !e.shiftKey) return activates(t) || e.repeat ? null : 'toggle';
+	// Space on a slider (the seek bar, volume) has no native action: it plays/pauses.
+	if ((e.key === ' ' || e.code === 'Space') && !e.shiftKey) return e.repeat || (!isRange(t) && activates(t)) ? null : 'toggle';
 	if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
 		if (usesArrows(t)) return null;
 		const left = e.key === 'ArrowLeft';

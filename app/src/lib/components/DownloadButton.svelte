@@ -3,15 +3,18 @@
 	import { downloads } from '$lib/downloads.svelte';
 	import type { Track } from '$lib/types';
 	import Icon from './Icon.svelte';
+	import { ask } from '$lib/confirm.svelte';
 
 	let { tracks }: { tracks: Track[] } = $props();
 	const ids = $derived(tracks.map((t) => t.id));
 	const status = $derived(collectionState(ids, downloads.byId));
 	const doneCount = $derived(ids.filter((id) => downloads.isDone(id)).length);
 
-	function click() {
+	async function click() {
 		if (status === 'done' || status === 'active') {
-			if (confirm(status === 'done' ? 'Remove these downloads?' : 'Cancel these downloads?')) void downloads.remove(ids);
+			const done = status === 'done';
+			const ok = await ask(done ? { title: 'Remove these downloads?', message: 'They stop playing offline; you can download them again.', confirm: 'Remove', danger: true } : { title: 'Cancel these downloads?', confirm: 'Cancel downloads', cancel: 'Keep downloading' });
+			if (ok) void downloads.remove(ids);
 		} else void downloads.add(tracks);
 	}
 </script>

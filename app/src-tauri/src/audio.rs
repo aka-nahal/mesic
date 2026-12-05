@@ -177,6 +177,9 @@ fn download(http: &reqwest::blocking::Client, url: &str, mut resp: reqwest::bloc
     let resumable = ranges && s.0.lock().unwrap().len.is_some();
     let mut retries = 0;
     loop {
+        // Whether this response ended (clean EOF) before giving a single byte.
+        let mut progressed = false;
+        let mut empty = false;
         loop {
             {
                 let mut b = s.0.lock().unwrap();
@@ -192,12 +195,17 @@ fn download(http: &reqwest::blocking::Client, url: &str, mut resp: reqwest::bloc
                 // Dropped or stalled connection: resume where it stopped.
                 Err(e) if resumable => {
                     resp = resume(http, url, off, &mut retries, e.to_string())?;
+                    progressed = false;
                     continue;
                 }
                 Err(e) => return Err(e.to_string()),
             };
-            if n == 0 { break }
-            retries = 0;
+            if n == 0 {
+                empty = !progressed;
+                break;
+            }
+            progressed = true;
+            retries = 0; // the budget resets only after real progress
             let mut b = s.0.lock().unwrap();
             let end = off + n as u64;
             if b.len.is_some() {
@@ -220,6 +228,12 @@ fn download(http: &reqwest::blocking::Client, url: &str, mut resp: reqwest::bloc
             }
         };
         let Some(next) = next else { return Ok(()) };
+        // A response that ended without data counts against the budget, so a server answering
+        // every Range request with an empty body can't make us loop forever.
+        if empty {
+            if retries >= RETRIES { return Err(format!("server sent no data at byte {off}")) }
+            retries += 1;
+        }
         off = next;
         resp = get_from(http, url, next)?;
     }
@@ -864,6 +878,42 @@ mod tests {
         let mut all = vec![];
         f.read_to_end(&mut all).unwrap();
         assert!(all == body);
+    }
+
+    /// First response breaks off; every Range request after it gets 206 with an empty body.
+    #[test]
+    fn empty_range_responses_fail_after_the_retry_budget() {
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = l.local_addr().unwrap();
+        let requests = Arc::new(AtomicUsize::new(0));
+        let count = requests.clone();
+        const LEN: usize = 1_000_000;
+        std::thread::spawn(move || {
+            for (n, s) in l.incoming().enumerate() {
+                let mut s = s.unwrap();
+                count.fetch_add(1, Ordering::SeqCst);
+                let mut start = 0;
+                for line in BufReader::new(&s).lines() {
+                    let line = line.unwrap();
+                    if line.is_empty() { break }
+                    if let Some(r) = line.to_lowercase().strip_prefix("range: bytes=") {
+                        start = r.trim_end_matches('-').parse().unwrap();
+                    }
+                }
+                if n == 0 {
+                    let _ = s.write_all(format!("HTTP/1.1 200 OK\r\naccept-ranges: bytes\r\ncontent-length: {LEN}\r\nconnection: close\r\n\r\n").as_bytes());
+                    let _ = s.write_all(&vec![7u8; 100_000]);
+                } else {
+                    let _ = s.write_all(format!("HTTP/1.1 206 Partial Content\r\ncontent-range: bytes {start}-{}/{LEN}\r\naccept-ranges: bytes\r\ncontent-length: 0\r\nconnection: close\r\n\r\n", LEN - 1).as_bytes());
+                }
+            }
+        });
+        let mut f = RemoteFile::open(&format!("http://{addr}/x")).unwrap();
+        let mut all = vec![];
+        assert!(f.read_to_end(&mut all).is_err());
+        assert_eq!(all.len(), 100_000);
+        let n = requests.load(Ordering::SeqCst);
+        assert!(n <= RETRIES as usize + 2, "{n} requests");
     }
 
     #[test]

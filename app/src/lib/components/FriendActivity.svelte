@@ -15,7 +15,10 @@
 			() =>
 				friendActivity()
 					.then((x) => ((items = x), (off = false)))
-					.catch((e) => (off = sharingOff(e))),
+					.catch((e) => {
+						off = sharingOff(e);
+						if (off) items = [];
+					}),
 			60_000
 		)
 	);

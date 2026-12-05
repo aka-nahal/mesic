@@ -113,6 +113,8 @@
 	async function onShortcut(e: KeyboardEvent) {
 		const p = page.url.pathname;
 		if (!ready || onboarding(p) || p.startsWith('/settings/calibrate') || confirmState.open || ui.startGroup || ui.devicePicker) return;
+		// Any other modal dialog (update prompt, pickers…) owns the keyboard; the player sheet doesn't.
+		if (document.querySelector('[aria-modal="true"]:not([data-player-sheet])')) return;
 		const s = shortcutFor(e);
 		if (!s) return;
 		const t = playback.current;

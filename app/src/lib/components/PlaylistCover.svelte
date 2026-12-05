@@ -12,11 +12,13 @@
 		tried = false;
 		const lease = acquireImage(`playlists/${playlist.id}/cover${bust ? `?v=${bust}` : ''}`);
 		let live = true;
-		lease.url.then((u) => {
-			if (!live) return;
-			src = u;
-			tried = true;
-		});
+		lease.url
+			.catch(() => null)
+			.then((u) => {
+				if (!live) return;
+				src = u;
+				tried = true;
+			});
 		return () => {
 			live = false;
 			lease.release();
