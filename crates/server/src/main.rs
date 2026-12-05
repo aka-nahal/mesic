@@ -74,6 +74,8 @@ async fn run() -> anyhow::Result<()> {
     let port = config.port;
     mesic_server::admin::clean_upload_tmp(&config.data_dir);
     let state = AppState::new(db, config);
+    // Keys used to come from env vars; copy them into Settings, Integrations once.
+    mesic_server::integrations::import_env(&state.db, |k| std::env::var(k).ok()).await?;
     auth::bootstrap_admin(&state).await?;
     scanner::restore_last_finished(&state).await;
     scanner::trigger_scan(&state).await;

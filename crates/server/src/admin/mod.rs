@@ -30,6 +30,8 @@ mod tests;
 #[cfg(test)]
 mod tests_files;
 #[cfg(test)]
+mod tests_integrations;
+#[cfg(test)]
 mod tests_setup;
 #[cfg(test)]
 mod tests_update;
@@ -85,6 +87,10 @@ pub fn router() -> Router<AppState> {
         .route(
             "/admin/settings",
             get(system::settings).post(system::save_settings),
+        )
+        .route(
+            "/admin/settings/integrations",
+            post(system::save_integrations),
         )
         .route("/admin/update", post(system::update_now))
         .route("/admin/update/check", post(system::update_check))

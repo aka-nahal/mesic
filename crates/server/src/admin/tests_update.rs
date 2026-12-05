@@ -1,5 +1,6 @@
 //! Release check, GHCR image check, deploy webhook and the dashboard banner (mock GitHub/GHCR).
 use super::tests::{call, get, post_form, setup, users};
+use crate::integrations;
 use crate::state::AppState;
 use crate::update::{self, is_newer, parse_version, Deploy, UpdateConfig};
 use axum::body::Body;
@@ -78,14 +79,30 @@ async fn mock() -> (Arc<Mock>, String) {
     (m, format!("http://{addr}"))
 }
 
-fn config(base: &str, webhook: bool, method: Method) -> UpdateConfig {
+fn config(base: &str) -> UpdateConfig {
     UpdateConfig {
         github_api_url: base.into(),
         ghcr_url: base.into(),
         repo: "aka-nahal/mesic".into(),
-        webhook_url: webhook.then(|| format!("{base}/api/v1/deploy?uuid=abc&force=false")),
-        webhook_token: webhook.then(|| "cool-token".into()),
-        webhook_method: method,
+    }
+}
+
+/// Points the update endpoints at `base` and sets (or clears) the deploy webhook in the
+/// settings, where the admin panel stores it.
+async fn use_mock(st: &AppState, base: &str, webhook: bool, method: Method) {
+    st.update.set_config(config(base));
+    let url = if webhook {
+        format!("{base}/api/v1/deploy?uuid=abc&force=false")
+    } else {
+        String::new()
+    };
+    let token = if webhook { "cool-token" } else { "" };
+    for (k, v) in [
+        (integrations::KEY_WEBHOOK_URL, url.as_str()),
+        (integrations::KEY_WEBHOOK_TOKEN, token),
+        (integrations::KEY_WEBHOOK_METHOD, method.as_str()),
+    ] {
+        crate::db::set_setting(&st.db, k, v).await.unwrap();
     }
 }
 
@@ -122,7 +139,7 @@ fn semver_compare() {
 async fn check_against_mock_github() {
     let (_d, st) = setup().await;
     let (m, base) = mock().await;
-    st.update.set_config(config(&base, false, Method::POST));
+    use_mock(&st, &base, false, Method::POST).await;
     // No releases yet: quietly nothing.
     *m.release.lock().unwrap() = (404, r#"{"message":"Not Found"}"#.into());
     assert!(update::check(&st).await.is_none());
@@ -150,8 +167,7 @@ async fn check_against_mock_github() {
         .contains(&newer()));
     // A fresh state over the same DB reads the stored release (and GitHub down keeps it).
     let st2 = AppState::new(st.db.clone(), st.config.clone());
-    st2.update
-        .set_config(config("http://127.0.0.1:9", false, Method::POST));
+    st2.update.set_config(config("http://127.0.0.1:9"));
     assert!(update::check(&st2).await.is_none());
     assert_eq!(update::available(&st2).await.unwrap().version, newer());
 }
@@ -160,7 +176,7 @@ async fn check_against_mock_github() {
 async fn manifest_check() {
     let (_d, st) = setup().await;
     let (m, base) = mock().await;
-    st.update.set_config(config(&base, false, Method::POST));
+    use_mock(&st, &base, false, Method::POST).await;
     m.images.lock().unwrap().push("1.2.3".into());
     assert!(update::image_exists(&st, "1.2.3").await.unwrap());
     assert!(!update::image_exists(&st, "1.2.4").await.unwrap());
@@ -180,12 +196,12 @@ async fn webhook_uses_bearer_and_method() {
     let (_d, st) = setup().await;
     let (m, base) = mock().await;
     *m.release.lock().unwrap() = (200, release_json(&format!("v{}", newer()), false));
-    st.update.set_config(config(&base, false, Method::POST));
+    use_mock(&st, &base, false, Method::POST).await;
     update::check(&st).await.unwrap();
     // Not configured.
     assert_eq!(update::deploy(&st, "t").await, Deploy::NotConfigured);
     // Image not built yet: webhook not called.
-    st.update.set_config(config(&base, true, Method::GET));
+    use_mock(&st, &base, true, Method::GET).await;
     assert_eq!(
         update::deploy(&st, "t").await,
         Deploy::ImageMissing(newer())
@@ -197,7 +213,7 @@ async fn webhook_uses_bearer_and_method() {
         panic!("not triggered")
     };
     assert!(r.ok, "{r:?}");
-    st.update.set_config(config(&base, true, Method::POST));
+    use_mock(&st, &base, true, Method::POST).await;
     assert!(matches!(
         update::deploy(&st, "t").await,
         Deploy::Triggered(_)
@@ -216,7 +232,7 @@ async fn auto_update_triggers_once_per_version() {
     let (_d, st) = setup().await;
     let (m, base) = mock().await;
     *m.release.lock().unwrap() = (200, release_json(&format!("v{}", newer()), false));
-    st.update.set_config(config(&base, true, Method::POST));
+    use_mock(&st, &base, true, Method::POST).await;
     // auto_update off (default): checks, never deploys.
     assert!(!update::tick(&st).await);
     assert!(update::available(&st).await.is_some());
@@ -259,7 +275,7 @@ async fn banner_and_update_action() {
     let (admin, bob, _) = users(&st).await;
     let (m, base) = mock().await;
     *m.release.lock().unwrap() = (200, release_json(&format!("v{}", newer()), false));
-    st.update.set_config(config(&base, false, Method::POST));
+    use_mock(&st, &base, false, Method::POST).await;
 
     let (_, _, page) = call(&st, get("/admin", Some(&admin))).await;
     assert!(!page.contains("Update available"));
@@ -280,10 +296,10 @@ async fn banner_and_update_action() {
         get(h[header::LOCATION].to_str().unwrap(), Some(&admin)),
     )
     .await;
-    assert!(page.contains("UPDATE_WEBHOOK_URL"));
+    assert!(page.contains("Settings, Integrations"), "{page}");
 
     // Webhook set: the button posts; non-admins and cross-origin posts are refused.
-    st.update.set_config(config(&base, true, Method::POST));
+    use_mock(&st, &base, true, Method::POST).await;
     let (_, _, page) = call(&st, get("/admin", Some(&admin))).await;
     assert!(page.contains(r#"action="/admin/update""#));
     let (s, _, _) = call(&st, post_form("/admin/update", Some(&bob), "")).await;

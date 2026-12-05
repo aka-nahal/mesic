@@ -2,7 +2,7 @@
 use super::{fmt_bytes, fmt_time, render, Admin, Ctx, FlashQ, OrFail, PageResult};
 use crate::db::{set_setting, setting, setting_bool};
 use crate::state::AppState;
-use crate::{scanner, transcode, update};
+use crate::{integrations, scanner, transcode, update};
 use askama::Template;
 use axum::extract::{Path, Query, State};
 use axum::response::sse::{Event, KeepAlive, Sse};
@@ -47,7 +47,7 @@ impl UpdateView {
         UpdateView {
             current: update::VERSION,
             available: update::available(st).await.map(|r| (r.version, r.url)),
-            webhook: st.update.webhook_configured(),
+            webhook: update::webhook_configured(st).await,
             last: update::last_deploy(st)
                 .await
                 .map(|d| (fmt_time(Some(d.at)), d.version, d.ok, d.message)),
@@ -168,7 +168,7 @@ pub(crate) async fn update_now(State(st): State<AppState>, a: Admin) -> Response
     let back = |m: &str| super::flash(&st, "/admin", m);
     match update::deploy(&st, &a.0.username).await {
         update::Deploy::NotConfigured => back(
-            "!No deploy webhook set. In Coolify: Redeploy, or set UPDATE_WEBHOOK_URL/TOKEN; or `docker compose pull && docker compose up -d`.",
+            "!No deploy webhook set. Add it under Settings, Integrations; or Redeploy in Coolify, or run `docker compose pull && docker compose up -d`.",
         ),
         update::Deploy::UpToDate => back("Mesic is up to date."),
         update::Deploy::ImageMissing(v) => back(&format!(
@@ -309,6 +309,27 @@ struct SettingsPage {
     webhook: bool,
     version: &'static str,
     last_check: String,
+    lastfm: Vec<SecretField>,
+    webhook_url: String,
+    webhook_token: SecretField,
+    webhook_get: bool,
+}
+
+/// A write-only key on the settings page: only whether it is saved is shown, never the value.
+pub(crate) struct SecretField {
+    pub name: &'static str,
+    pub label: &'static str,
+    pub set: bool,
+}
+
+impl SecretField {
+    async fn load(st: &AppState, name: &'static str, label: &'static str) -> Self {
+        SecretField {
+            name,
+            label,
+            set: integrations::get(&st.db, name).await.is_some(),
+        }
+    }
 }
 
 const TIERS: [Tier; 3] = [Tier::Low, Tier::Normal, Tier::High];
@@ -348,7 +369,7 @@ pub(crate) async fn settings(
         group_max_session_minutes: int_setting(&st, "group_max_session_minutes", 240).await,
         update_check: setting_bool(&st.db, update::KEY_CHECK, true).await,
         auto_update: setting_bool(&st.db, update::KEY_AUTO, false).await,
-        webhook: st.update.webhook_configured(),
+        webhook: update::webhook_configured(&st).await,
         version: update::VERSION,
         last_check: match update::latest(&st).await {
             Some(r) => format!(
@@ -358,6 +379,15 @@ pub(crate) async fn settings(
             ),
             None => "never".into(),
         },
+        lastfm: vec![
+            SecretField::load(&st, integrations::KEY_LASTFM_KEY, "API key").await,
+            SecretField::load(&st, integrations::KEY_LASTFM_SECRET, "Shared secret").await,
+        ],
+        webhook_url: integrations::get(&st.db, integrations::KEY_WEBHOOK_URL)
+            .await
+            .unwrap_or_default(),
+        webhook_token: SecretField::load(&st, integrations::KEY_WEBHOOK_TOKEN, "API token").await,
+        webhook_get: integrations::webhook_method(&st.db).await == reqwest::Method::GET,
     })
 }
 
@@ -471,6 +501,98 @@ pub(crate) async fn save_settings(
     transcode::wake(&st);
     tracing::info!("settings changed by {}", a.0.username);
     Ok(back("Settings saved."))
+}
+
+// ---------- integrations ----------
+
+/// Integrations form. Secret fields: blank keeps the saved value, `clear_<name>` removes it.
+#[derive(Deserialize)]
+pub(crate) struct IntegrationsForm {
+    #[serde(default)]
+    lastfm_api_key: String,
+    #[serde(default)]
+    clear_lastfm_api_key: Option<String>,
+    #[serde(default)]
+    lastfm_api_secret: String,
+    #[serde(default)]
+    clear_lastfm_api_secret: Option<String>,
+    #[serde(default)]
+    update_webhook_url: String,
+    #[serde(default)]
+    update_webhook_token: String,
+    #[serde(default)]
+    clear_update_webhook_token: Option<String>,
+    #[serde(default)]
+    update_webhook_method: Option<String>,
+}
+
+pub(crate) async fn save_integrations(
+    State(st): State<AppState>,
+    a: Admin,
+    Form(f): Form<IntegrationsForm>,
+) -> PageResult {
+    use integrations::*;
+    let back = |m: &str| super::flash(&st, "/admin/settings", m);
+    let on = |v: &Option<String>| v.as_deref().is_some_and(|s| !s.is_empty());
+    // New value per key: None = keep, Some("") = clear.
+    let secret = |v: &str, clear: &Option<String>| match v.trim() {
+        "" if on(clear) => Some(String::new()),
+        "" => None,
+        v => Some(v.to_string()),
+    };
+    let changes = [
+        (
+            KEY_LASTFM_KEY,
+            "Last.fm API key",
+            secret(&f.lastfm_api_key, &f.clear_lastfm_api_key),
+        ),
+        (
+            KEY_LASTFM_SECRET,
+            "Last.fm shared secret",
+            secret(&f.lastfm_api_secret, &f.clear_lastfm_api_secret),
+        ),
+        (
+            KEY_WEBHOOK_URL,
+            "Deploy webhook URL",
+            Some(f.update_webhook_url.trim().to_string()),
+        ),
+        (
+            KEY_WEBHOOK_TOKEN,
+            "API token",
+            secret(&f.update_webhook_token, &f.clear_update_webhook_token),
+        ),
+        (
+            KEY_WEBHOOK_METHOD,
+            "Method",
+            f.update_webhook_method
+                .as_deref()
+                .map(|m| m.trim().to_ascii_uppercase()),
+        ),
+    ];
+    for (key, label, v) in &changes {
+        if let Some(v) = v.as_deref().filter(|v| !v.is_empty()) {
+            if let Err(e) = validate(key, v) {
+                return Ok(back(&format!("!{label} {e}.")));
+            }
+        }
+    }
+    let mut changed = Vec::new();
+    for (key, label, v) in changes {
+        let Some(v) = v else { continue };
+        if get(&st.db, key).await.unwrap_or_default() != v {
+            set_setting(&st.db, key, &v).await.or_fail()?;
+            changed.push(label);
+        }
+    }
+    // Names only: the values are secrets.
+    if !changed.is_empty() {
+        tracing::info!(
+            "integrations changed by {}: {}",
+            a.0.username,
+            changed.join(", ")
+        );
+    }
+    Ok(back("Integrations saved."))
 }
 
 // ---------- transcodes ----------

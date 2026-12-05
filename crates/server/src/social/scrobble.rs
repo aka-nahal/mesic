@@ -5,11 +5,13 @@
 //! reschedules failures with exponential backoff, so scrobbles made while a service (or the
 //! server's network) is down go out later. The queue is capped per user.
 //!
-//! Env: `LASTFM_API_KEY` + `LASTFM_API_SECRET` enable Last.fm. `LISTENBRAINZ_API_URL`,
-//! `LASTFM_API_URL` and `LASTFM_AUTH_URL` override the service endpoints.
+//! Last.fm is enabled by its API key and shared secret, set in the admin panel (Settings,
+//! Integrations) and read at use time. Env `LISTENBRAINZ_API_URL`, `LASTFM_API_URL` and
+//! `LASTFM_AUTH_URL` override the service endpoints.
 use crate::auth::AuthUser;
 use crate::db::now;
 use crate::error::{AppError, AppResult};
+use crate::integrations;
 use crate::state::AppState;
 use axum::extract::{Query, State};
 use axum::Json;
@@ -32,8 +34,6 @@ pub struct ScrobbleConfig {
     pub listenbrainz_url: String,
     pub lastfm_url: String,
     pub lastfm_auth_url: String,
-    /// (api key, shared secret); None = Last.fm disabled.
-    pub lastfm: Option<(String, String)>,
 }
 
 impl ScrobbleConfig {
@@ -48,7 +48,6 @@ impl ScrobbleConfig {
                 .unwrap_or_else(|| "https://ws.audioscrobbler.com/2.0/".into()),
             lastfm_auth_url: env("LASTFM_AUTH_URL")
                 .unwrap_or_else(|| "https://www.last.fm/api/auth/".into()),
-            lastfm: env("LASTFM_API_KEY").zip(env("LASTFM_API_SECRET")),
         }
     }
 }
@@ -74,7 +73,7 @@ impl Runtime {
     pub fn config(&self) -> ScrobbleConfig {
         self.cfg.lock().unwrap().clone()
     }
-    /// Replaces the endpoints/keys (tests).
+    /// Replaces the endpoints (tests).
     pub fn set_config(&self, c: ScrobbleConfig) {
         *self.cfg.lock().unwrap() = c;
     }
@@ -125,7 +124,7 @@ async fn queue_play(st: &AppState, play_id: Id) -> anyhow::Result<()> {
     if !eligible(dur, listened) {
         return Ok(());
     }
-    let lastfm_on = st.social.config().lastfm.is_some();
+    let lastfm_on = integrations::lastfm(&st.db).await.is_some();
     let services: Vec<String> =
         sqlx::query_scalar("SELECT service FROM scrobble_tokens WHERE user_id = ?")
             .bind(uid)
@@ -201,6 +200,7 @@ pub async fn process_due(st: &AppState) -> anyhow::Result<usize> {
     .fetch_all(&st.db)
     .await?;
     let cfg = st.social.config();
+    let lastfm = integrations::lastfm(&st.db).await;
     for id in &ids {
         let r: Option<ItemRow> = sqlx::query_as(
             "SELECT q.user_id, q.service, q.play_id, q.listened_at, q.attempts, t.title, ar.name, al.title, t.duration_ms, tok.token \
@@ -225,7 +225,7 @@ pub async fn process_due(st: &AppState) -> anyhow::Result<usize> {
         let res = match (&it.token, it.service.as_str()) {
             (None, _) => Err(SendError::Fatal("service unlinked".into())),
             (Some(tok), "listenbrainz") => send_listenbrainz(st, &cfg, tok, &it).await,
-            (Some(tok), "lastfm") => match &cfg.lastfm {
+            (Some(tok), "lastfm") => match &lastfm {
                 Some((key, secret)) => send_lastfm(st, &cfg, key, secret, tok, &it).await,
                 None => Err(SendError::Fatal("Last.fm not configured".into())),
             },
@@ -420,7 +420,7 @@ async fn status(st: &AppState, uid: Id) -> AppResult<ScrobbleStatus> {
         .bind(uid)
         .fetch_one(&st.db)
         .await?;
-    let available = st.social.config().lastfm.is_some();
+    let available = integrations::lastfm(&st.db).await.is_some();
     Ok(ScrobbleStatus {
         listenbrainz: services.iter().any(|s| s == "listenbrainz"),
         lastfm: available && services.iter().any(|s| s == "lastfm"),
@@ -472,7 +472,7 @@ pub async fn put_scrobble(
         set_token(&st, u.id, "listenbrainz", t).await?;
     }
     if let Some(t) = &req.lastfm_session_key {
-        if !t.trim().is_empty() && st.social.config().lastfm.is_none() {
+        if !t.trim().is_empty() && integrations::lastfm(&st.db).await.is_none() {
             return Err(AppError::BadRequest(
                 "Last.fm is not configured on this server".into(),
             ));
@@ -496,8 +496,8 @@ pub async fn lastfm_auth_url(
     Query(q): Query<AuthUrlQuery>,
 ) -> AppResult<Json<LastfmAuthUrl>> {
     let cfg = st.social.config();
-    let (key, _) = cfg
-        .lastfm
+    let (key, _) = integrations::lastfm(&st.db)
+        .await
         .ok_or_else(|| AppError::BadRequest("Last.fm is not configured on this server".into()))?;
     let mut ser = form_urlencoded::Serializer::new(String::new());
     ser.append_pair("api_key", &key);
@@ -523,9 +523,8 @@ pub async fn lastfm_callback(
     Query(q): Query<CallbackQuery>,
 ) -> AppResult<Json<LastfmLinked>> {
     let cfg = st.social.config();
-    let (key, secret) = cfg
-        .lastfm
-        .clone()
+    let (key, secret) = integrations::lastfm(&st.db)
+        .await
         .ok_or_else(|| AppError::BadRequest("Last.fm is not configured on this server".into()))?;
     if q.token.is_empty() || q.token.len() > 128 {
         return Err(AppError::BadRequest("invalid token".into()));

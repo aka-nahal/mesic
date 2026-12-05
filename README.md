@@ -92,14 +92,20 @@ cargo run -p mesic-server --release   # needs ffmpeg on PATH
 | `PREBUILD_TIERS` | `normal` | Tiers built ahead of time |
 | `FFMPEG_PATH` | `ffmpeg` | ffmpeg binary |
 | `RUST_LOG` | `info` | Log level |
-| `UPDATE_WEBHOOK_URL` / `UPDATE_WEBHOOK_TOKEN` | | Coolify deploy webhook + API token for **Update now** |
+
+API keys are not environment variables: set the Last.fm API key and secret and the Coolify
+deploy webhook URL and API token in the admin panel under **Settings → Integrations**. They are
+stored in the database, apply without a restart, and are never shown again once saved. An
+install that still has `LASTFM_API_KEY`, `LASTFM_API_SECRET` or `UPDATE_WEBHOOK_*` set has them
+copied there once on the first start of this version (with a deprecation warning in the log);
+remove the variables afterwards.
 
 ## Updates
 
 **Server.** Once a day the server asks GitHub for the latest release (turn it off under
 Settings, **Updates**). A newer release shows a banner on the admin dashboard. Run the image
-`ghcr.io/aka-nahal/mesic:stable` and set `UPDATE_WEBHOOK_URL` / `UPDATE_WEBHOOK_TOKEN` to your
-Coolify deploy webhook and API token: **Update now** then waits until the release image is on
+`ghcr.io/aka-nahal/mesic:stable` and add your Coolify deploy webhook URL and API token under
+Admin → Settings → Integrations: **Update now** then waits until the release image is on
 GHCR and has Coolify redeploy it. **Update automatically** does this once per release. Without a
 webhook, redeploy in Coolify or run `docker compose pull && docker compose up -d`.
 Details: [`deploy/README.md`](deploy/README.md#updates).

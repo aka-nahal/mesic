@@ -31,7 +31,7 @@
     <form method="post" action="/admin/update"><button class="primary" type="submit">Update now</button></form>
   {% else %}
     <details class="dlg-help"><summary class="btn primary">Update now</summary>
-      <p class="small">No deploy webhook is set. In Coolify: <b>Redeploy</b> the resource (image <code>ghcr.io/aka-nahal/mesic:stable</code>), or set <code>UPDATE_WEBHOOK_URL</code> / <code>UPDATE_WEBHOOK_TOKEN</code> to enable this button. With Docker Compose: <code>docker compose pull &amp;&amp; docker compose up -d</code>.</p>
+      <p class="small">No deploy webhook is set. In Coolify: <b>Redeploy</b> the resource (image <code>ghcr.io/aka-nahal/mesic:stable</code>), or add the deploy webhook URL and API token under <a href="/admin/settings#integrations">Settings, Integrations</a> to enable this button. With Docker Compose: <code>docker compose pull &amp;&amp; docker compose up -d</code>.</p>
     </details>
   {% endif %}
   </div>

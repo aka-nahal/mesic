@@ -42,12 +42,28 @@
   <label class="check"><input type="checkbox" name="update_check" value="1"{% if update_check %} checked{% endif %}> Check GitHub for new releases once a day</label>
   <div class="hint">Only the release version is requested from api.github.com; nothing about this server is sent.</div>
   <label class="check"><input type="checkbox" name="auto_update" value="1"{% if auto_update %} checked{% endif %}{% if !webhook %} disabled{% endif %}> Update automatically (once per new release)</label>
-  <div class="hint">{% if webhook %}Calls the deploy webhook when a newer release's image is published.{% else %}Needs <code>UPDATE_WEBHOOK_URL</code> and <code>UPDATE_WEBHOOK_TOKEN</code> (Coolify deploy webhook and API token).{% endif %}</div>
+  <div class="hint">{% if webhook %}Calls the deploy webhook when a newer release's image is published.{% else %}Needs the Coolify deploy webhook URL and API token under <a href="#integrations">Integrations</a> below.{% endif %}</div>
   <button class="sm" type="submit" form="update-check">Check now</button>
 </div>
 <button class="primary" type="submit">Save settings</button>
 </form>
 <form id="update-check" method="post" action="/admin/update/check"></form>
+<div class="box mt" id="integrations">
+  <h2 class="first">Integrations</h2>
+  <p class="muted small">Keys for outside services, stored in the server database. Saved keys are never shown again: leave a field blank to keep it, type a new value to replace it, or tick <b>Clear</b> to remove it. Changes apply right away, no restart needed.</p>
+  <form method="post" action="/admin/settings/integrations" autocomplete="off">
+  <h3>Last.fm</h3>
+  <p class="muted small">Lets users link Last.fm for scrobbling. Create an API account at <a href="https://www.last.fm/api/account/create" target="_blank" rel="noopener noreferrer">last.fm/api</a>; both values are needed.</p>
+  {% for s in lastfm %}{% include "admin/_secret.html" %}{% endfor %}
+  <h3>Coolify deploy webhook</h3>
+  <p class="muted small">Used by <b>Update now</b> and automatic updates. In Coolify: the resource's <b>Webhooks</b> tab has the Deploy Webhook URL; create an API token with the <code>deploy</code> permission under <b>Keys &amp; Tokens</b>.</p>
+  <div class="field"><label for="update_webhook_url">Deploy webhook URL</label><input id="update_webhook_url" type="text" inputmode="url" name="update_webhook_url" value="{{ webhook_url }}" placeholder="https://coolify.example/api/v1/deploy?uuid=...&amp;force=false" spellcheck="false"></div>
+  {% let s = webhook_token %}{% include "admin/_secret.html" %}
+  <div class="field narrow"><label for="update_webhook_method">Method</label><select id="update_webhook_method" name="update_webhook_method"><option value="POST"{% if !webhook_get %} selected{% endif %}>POST</option><option value="GET"{% if webhook_get %} selected{% endif %}>GET</option></select></div>
+  <p class="muted small">Current Coolify v4 only accepts POST; use GET for older versions or other hooks.</p>
+  <button class="primary" type="submit">Save integrations</button>
+  </form>
+</div>
 <div class="box mt">
   <h2 class="first">Setup wizard</h2>
   <p class="muted small">Walks through the admin password, the music folder and connecting apps, and explains each part of the panel.</p>

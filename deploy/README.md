@@ -52,9 +52,15 @@ Coolify uses it automatically. Set the domain to port 8080.
 | `TRANSCODE_WORKERS` | `1` | Background pre-build workers. |
 | `PREBUILD_TIERS` | `normal` | Comma list of `low`, `normal`, `high`. |
 | `RUST_LOG` | `info` | |
-| `UPDATE_WEBHOOK_URL` | (none) | Coolify **Deploy Webhook** URL, called by **Update now** / auto-update. |
-| `UPDATE_WEBHOOK_TOKEN` | (none) | Coolify API token (`deploy` permission), sent as `Authorization: Bearer`. |
-| `UPDATE_WEBHOOK_METHOD` | `POST` | Current Coolify v4 only accepts POST on `/api/v1/deploy`; set `GET` for old versions or other hooks. |
+
+API keys and tokens are not environment variables. Set them in the admin panel under
+**Admin → Settings → Integrations**: the Last.fm API key and shared secret (lets users link
+Last.fm), and the Coolify deploy webhook URL, API token and method (POST for current Coolify
+v4, GET for old versions or other hooks). They are stored in the database, apply without a
+restart, and saved secrets are never shown again (leave a field blank to keep it, or tick
+**Clear**). If `LASTFM_API_KEY`, `LASTFM_API_SECRET` or `UPDATE_WEBHOOK_URL` / `_TOKEN` /
+`_METHOD` are still set from an older version, the first start copies them there once and logs
+that they are deprecated; remove them from the resource afterwards.
 
 ## Updates
 
@@ -68,7 +74,8 @@ once per new release.
 2. In Coolify, open the resource, **Webhooks**, copy the **Deploy Webhook** URL
    (`https://coolify.example/api/v1/deploy?uuid=...&force=false`).
 3. Create an API token under **Keys & Tokens**, **API tokens**, with the `deploy` permission.
-4. Set `UPDATE_WEBHOOK_URL` and `UPDATE_WEBHOOK_TOKEN` on the resource and redeploy.
+4. In Mesic, open **Admin → Settings → Integrations**, paste the URL and the token, and save.
+   No redeploy needed.
 
 Without them, the banner tells you to redeploy in Coolify, or with Compose:
 `docker compose pull && docker compose up -d`.

@@ -3,8 +3,10 @@
 //! Once a day the server asks GitHub for the latest release. When it is newer than this build,
 //! the admin dashboard shows a banner. "Update now" (or the `auto_update` setting, once per
 //! version) first checks that the release's image exists on GHCR, then calls the deploy webhook,
-//! which makes Coolify pull `ghcr.io/aka-nahal/mesic:stable` and restart the container.
+//! which makes Coolify pull `ghcr.io/aka-nahal/mesic:stable` and restart the container. The
+//! webhook URL and API token are set in the admin panel (Settings, Integrations).
 use crate::db::{now, set_setting, setting, setting_bool};
+use crate::integrations;
 use crate::state::AppState;
 use serde::{Deserialize, Serialize};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -29,12 +31,6 @@ pub struct UpdateConfig {
     pub ghcr_url: String,
     /// `owner/name` on GitHub and GHCR.
     pub repo: String,
-    pub webhook_url: Option<String>,
-    pub webhook_token: Option<String>,
-    /// Coolify's `/api/v1/deploy` is POST in current v4 releases: its routes/api.php answers GET
-    /// with 405 "This endpoint has changed to a POST request" (older v4 betas used GET).
-    /// Source: github.com/coollabsio/coolify routes/api.php and openapi.json (`/deploy`: post).
-    pub webhook_method: reqwest::Method,
 }
 
 impl UpdateConfig {
@@ -50,11 +46,6 @@ impl UpdateConfig {
             github_api_url: url("GITHUB_API_URL", "https://api.github.com"),
             ghcr_url: url("GHCR_URL", "https://ghcr.io"),
             repo: "aka-nahal/mesic".into(),
-            webhook_url: env("UPDATE_WEBHOOK_URL"),
-            webhook_token: env("UPDATE_WEBHOOK_TOKEN"),
-            webhook_method: env("UPDATE_WEBHOOK_METHOD")
-                .and_then(|m| reqwest::Method::from_bytes(m.trim().to_uppercase().as_bytes()).ok())
-                .unwrap_or(reqwest::Method::POST),
         }
     }
 }
@@ -110,10 +101,11 @@ impl Runtime {
     pub fn set_config(&self, c: UpdateConfig) {
         *self.cfg.lock().unwrap() = c;
     }
-    pub fn webhook_configured(&self) -> bool {
-        let c = self.cfg.lock().unwrap();
-        c.webhook_url.is_some() && c.webhook_token.is_some()
-    }
+}
+
+/// Whether the deploy webhook (URL and API token, Settings, Integrations) is set.
+pub async fn webhook_configured(st: &AppState) -> bool {
+    integrations::webhook(&st.db).await.is_some()
 }
 
 /// "v1.2.3" / "1.2.3" -> (1, 2, 3). Pre-releases ("1.2.3-rc.1") and anything else -> None.
@@ -265,7 +257,7 @@ pub async fn image_exists(st: &AppState, version: &str) -> anyhow::Result<bool> 
 
 #[derive(Debug, PartialEq)]
 pub enum Deploy {
-    /// UPDATE_WEBHOOK_URL / UPDATE_WEBHOOK_TOKEN not set.
+    /// No deploy webhook URL / API token in Settings, Integrations.
     NotConfigured,
     /// Nothing newer than this build.
     UpToDate,
@@ -277,7 +269,7 @@ pub enum Deploy {
 
 /// Triggers a deploy of the newest release (image check, then the webhook).
 pub async fn deploy(st: &AppState, by: &str) -> Deploy {
-    if !st.update.webhook_configured() {
+    if !webhook_configured(st).await {
         return Deploy::NotConfigured;
     }
     let Some(rel) = available(st).await else {
@@ -292,14 +284,15 @@ pub async fn deploy(st: &AppState, by: &str) -> Deploy {
             return Deploy::ImageMissing(rel.version);
         }
     }
-    let cfg = st.update.config();
-    let (Some(url), Some(token)) = (cfg.webhook_url, cfg.webhook_token) else {
+    // Read again: the settings may have changed while the image check ran.
+    let Some(hook) = integrations::webhook(&st.db).await else {
         return Deploy::NotConfigured;
     };
+    let url = hook.url;
     let res = st
         .http
-        .request(cfg.webhook_method.clone(), &url)
-        .bearer_auth(token)
+        .request(hook.method.clone(), &url)
+        .bearer_auth(hook.token)
         .timeout(Duration::from_secs(30))
         .send()
         .await;
@@ -331,7 +324,7 @@ pub async fn deploy(st: &AppState, by: &str) -> Deploy {
         tracing::info!(
             "update: deploy of {} triggered by {by} ({} {url_host})",
             rel.version,
-            cfg.webhook_method,
+            hook.method,
             url_host = host_of(&url)
         );
     } else {
@@ -366,7 +359,7 @@ pub async fn tick(st: &AppState) -> bool {
         return false;
     }
     check(st).await;
-    if !setting_bool(&st.db, KEY_AUTO, false).await || !st.update.webhook_configured() {
+    if !setting_bool(&st.db, KEY_AUTO, false).await || !webhook_configured(st).await {
         return false;
     }
     let Some(rel) = available(st).await else {

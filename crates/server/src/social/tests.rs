@@ -1129,7 +1129,6 @@ async fn scrobbling_with_retries() {
             listenbrainz_url: base.clone(),
             lastfm_url: format!("{base}/2.0/"),
             lastfm_auth_url: "https://last.example/auth/".into(),
-            lastfm: None,
         });
     let (alice, a) = user(st, "alice").await;
 
@@ -1240,14 +1239,14 @@ async fn scrobbling_with_retries() {
         .unwrap();
     assert_eq!(left, 0);
 
-    // Last.fm: auth flow (auth.getSession signed) then track.scrobble with the session key.
-    st.social
-        .set_config(crate::social::scrobble::ScrobbleConfig {
-            listenbrainz_url: base.clone(),
-            lastfm_url: format!("{base}/2.0/"),
-            lastfm_auth_url: "https://last.example/auth/".into(),
-            lastfm: Some(("KEY".into(), "SECRET".into())),
-        });
+    // Last.fm: keys set in the admin settings (read at use time, no restart), then the auth
+    // flow (auth.getSession signed) and track.scrobble with the session key.
+    crate::db::set_setting(&st.db, crate::integrations::KEY_LASTFM_KEY, "KEY")
+        .await
+        .unwrap();
+    crate::db::set_setting(&st.db, crate::integrations::KEY_LASTFM_SECRET, "SECRET")
+        .await
+        .unwrap();
     let u = json_ok(
         st,
         "GET",
@@ -1330,7 +1329,6 @@ async fn subsonic_scrobble_is_forwarded() {
             listenbrainz_url: base.clone(),
             lastfm_url: format!("{base}/2.0/"),
             lastfm_auth_url: "https://last.example/auth/".into(),
-            lastfm: None,
         });
     let (alice, a) = user(st, "alice").await;
     let rest = |q: String| async move {
