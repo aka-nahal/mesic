@@ -21,7 +21,7 @@ use std::{
     sync::{
         atomic::{AtomicBool, AtomicUsize, Ordering},
         mpsc::{self, Receiver, Sender},
-        Arc, Condvar, Mutex,
+        Arc, Condvar, Mutex, OnceLock,
     },
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
@@ -97,14 +97,60 @@ type Shared = Arc<(Mutex<Buf>, Condvar)>;
 /// Seeking far ahead restarts the download there with a Range request.
 struct RemoteFile { s: Shared, pos: u64 }
 
+/// Max wait for the response head and for each body read: reqwest's blocking `timeout` applies
+/// per read, not to the whole transfer, so long tracks still stream. A stalled server now fails
+/// (after `RETRIES` resumes) instead of pinning the buffer and its thread forever.
+const READ_TIMEOUT: Duration = Duration::from_secs(30);
+const RETRIES: u32 = 3;
+
+/// One shared client for all tracks (each blocking client owns a runtime thread); a second one
+/// without proxy for the downloads' localhost server.
+fn http(url: &str) -> Res<reqwest::blocking::Client> {
+    static REMOTE: OnceLock<Result<reqwest::blocking::Client, String>> = OnceLock::new();
+    static LOCAL: OnceLock<Result<reqwest::blocking::Client, String>> = OnceLock::new();
+    let local = url.starts_with("http://127.0.0.1:");
+    let cell = if local { &LOCAL } else { &REMOTE };
+    cell.get_or_init(|| {
+        let b = reqwest::blocking::Client::builder().connect_timeout(Duration::from_secs(10)).timeout(READ_TIMEOUT);
+        let b = if local { b.no_proxy() } else { b };
+        b.build().map_err(|e| e.to_string())
+    }).clone()
+}
+
+/// GET from byte `off`. A ranged request must come back as 206 starting exactly at `off`: a
+/// server answering 200 (whole file) would otherwise get offset-0 bytes written at `off`.
+fn get_from(http: &reqwest::blocking::Client, url: &str, off: u64) -> Res<reqwest::blocking::Response> {
+    if off == 0 {
+        return http.get(url).send().and_then(|r| r.error_for_status()).map_err(|e| e.to_string());
+    }
+    let r = http.get(url).header("Range", format!("bytes={off}-")).send()
+        .and_then(|r| r.error_for_status()).map_err(|e| e.to_string())?;
+    let starts_at_off = r.headers().get("content-range").and_then(|v| v.to_str().ok())
+        .is_some_and(|v| v.starts_with(&format!("bytes {off}-")));
+    if r.status() != reqwest::StatusCode::PARTIAL_CONTENT || !starts_at_off {
+        return Err(format!("range request at {off} not honoured ({})", r.status()));
+    }
+    Ok(r)
+}
+
+/// Re-requests from `off` after a dropped/stalled read, using up the remaining retries
+/// (a failed request counts as one too).
+fn resume(http: &reqwest::blocking::Client, url: &str, off: u64, retries: &mut u32, err: String) -> Res<reqwest::blocking::Response> {
+    let mut last = err;
+    while *retries < RETRIES {
+        *retries += 1;
+        match get_from(http, url, off) {
+            Ok(r) => return Ok(r),
+            Err(e) => last = e,
+        }
+    }
+    Err(last)
+}
+
 impl RemoteFile {
     fn open(url: &str) -> Res<Self> {
-        let mut http = reqwest::blocking::Client::builder().timeout(None);
-        if url.starts_with("http://127.0.0.1:") {
-            http = http.no_proxy(); // downloads' local server
-        }
-        let http = http.build().map_err(|e| e.to_string())?;
-        let first = http.get(url).send().and_then(|r| r.error_for_status()).map_err(|e| e.to_string())?;
+        let http = http(url)?;
+        let first = get_from(&http, url, 0)?;
         let ranges = first.headers().get("accept-ranges").is_some_and(|v| v == "bytes");
         let len = first.content_length();
         let s: Shared = Arc::default();
@@ -128,6 +174,8 @@ impl RemoteFile {
 fn download(http: &reqwest::blocking::Client, url: &str, mut resp: reqwest::blocking::Response, ranges: bool, s: &Shared) -> Res<()> {
     let mut off = 0u64;
     let mut chunk = vec![0u8; 64 * 1024];
+    let resumable = ranges && s.0.lock().unwrap().len.is_some();
+    let mut retries = 0;
     loop {
         loop {
             {
@@ -139,8 +187,17 @@ fn download(http: &reqwest::blocking::Client, url: &str, mut resp: reqwest::bloc
                 if b.len.is_some() && b.covered(off).is_some() { break } // reached data we already have
                 b.cursor = off;
             }
-            let n = resp.read(&mut chunk).map_err(|e| e.to_string())?;
+            let n = match resp.read(&mut chunk) {
+                Ok(n) => n,
+                // Dropped or stalled connection: resume where it stopped.
+                Err(e) if resumable => {
+                    resp = resume(http, url, off, &mut retries, e.to_string())?;
+                    continue;
+                }
+                Err(e) => return Err(e.to_string()),
+            };
             if n == 0 { break }
+            retries = 0;
             let mut b = s.0.lock().unwrap();
             let end = off + n as u64;
             if b.len.is_some() {
@@ -164,8 +221,7 @@ fn download(http: &reqwest::blocking::Client, url: &str, mut resp: reqwest::bloc
         };
         let Some(next) = next else { return Ok(()) };
         off = next;
-        resp = http.get(url).header("Range", format!("bytes={next}-")).send()
-            .and_then(|r| r.error_for_status()).map_err(|e| e.to_string())?;
+        resp = get_from(http, url, next)?;
     }
 }
 
@@ -336,6 +392,9 @@ struct Ctl {
     handoff: Option<String>,
     /// Token of the newest load request (the frontend numbers them); older ones are dropped.
     load_token: u64,
+    /// Bumped by every preload request and load: an open that finishes after a newer request
+    /// (another URL, a drop, a load) is discarded instead of being held as the next track.
+    preload_gen: u64,
 }
 
 impl Ctl {
@@ -626,6 +685,7 @@ pub async fn player_load(app: AppHandle, engine: State<'_, Engine>, url: String,
         });
         let handoff = c.handoff.take();
         if handoff.as_deref() == Some(url.as_str()) && start_ms == 0 { return Ok(()) } // already playing (gapless/crossfade)
+        c.preload_gen += 1;
         if c.next.as_deref() == Some(url.as_str()) {
             c.next = None;
             let seq = engine.send(&mut c, Cmd::Promote(url));
@@ -655,17 +715,21 @@ pub async fn player_load(app: AppHandle, engine: State<'_, Engine>, url: String,
 pub async fn player_preload(engine: State<'_, Engine>, url: Option<String>, gain_db: Option<f32>) -> Res<()> {
     let Some(url) = url else {
         let mut c = engine.ctl.lock().unwrap();
+        c.preload_gen += 1; // also cancels a preload still opening
         if c.next.take().is_some() { engine.send(&mut c, Cmd::Preload(None)); }
         return Ok(());
     };
-    let load_seq = {
-        let c = engine.ctl.lock().unwrap();
+    let (load_seq, gen) = {
+        let mut c = engine.ctl.lock().unwrap();
         if c.next.as_deref() == Some(url.as_str()) { return Ok(()) }
-        c.load_seq
+        c.preload_gen += 1;
+        (c.load_seq, c.preload_gen)
     };
     let track = engine.open(url.clone(), 0, gain_db).await?;
     let mut c = engine.ctl.lock().unwrap();
-    if c.load_seq != load_seq { return Ok(()) } // a load happened meanwhile: this preload is stale
+    // A load, a drop or another preload happened meanwhile: this one is stale (dropping `track`
+    // stops its download and decoder right away).
+    if c.load_seq != load_seq || c.preload_gen != gen { return Ok(()) }
     c.next = Some(url);
     engine.send(&mut c, Cmd::Preload(Some(track)));
     Ok(())
@@ -728,13 +792,18 @@ mod tests {
     use std::io::{BufRead, BufReader, Write};
 
     /// Minimal HTTP server with Range support.
-    fn serve(body: Vec<u8>) -> String {
+    fn serve(body: Vec<u8>) -> String { serve_cut(body, usize::MAX, true) }
+
+    /// Same, but the first response drops the connection after `cut` body bytes; with
+    /// `ranges: false` it advertises ranges yet answers every request with the whole file.
+    fn serve_cut(body: Vec<u8>, cut: usize, ranges: bool) -> String {
         let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = l.local_addr().unwrap();
         std::thread::spawn(move || {
-            for s in l.incoming() {
+            for (n, s) in l.incoming().enumerate() {
                 let mut s = s.unwrap();
                 let body = body.clone();
+                let limit = if n == 0 { cut } else { usize::MAX };
                 std::thread::spawn(move || {
                     let mut start = 0;
                     for line in BufReader::new(&s).lines() {
@@ -744,10 +813,11 @@ mod tests {
                             start = r.trim_end_matches('-').parse().unwrap();
                         }
                     }
-                    let status = if start > 0 { "206 Partial Content" } else { "200 OK" };
+                    if !ranges { start = 0 }
+                    let status = if start > 0 { format!("206 Partial Content\r\ncontent-range: bytes {start}-{}/{}", body.len() - 1, body.len()) } else { "200 OK".into() };
                     let head = format!("HTTP/1.1 {status}\r\naccept-ranges: bytes\r\ncontent-length: {}\r\nconnection: close\r\n\r\n", body.len() - start);
                     let _ = s.write_all(head.as_bytes());
-                    for c in body[start..].chunks(16 * 1024) {
+                    for c in body[start..start + (body.len() - start).min(limit)].chunks(16 * 1024) {
                         if s.write_all(c).is_err() { return }
                         std::thread::sleep(Duration::from_millis(1));
                     }
@@ -785,5 +855,23 @@ mod tests {
         f.seek(SeekFrom::Start(0)).unwrap();
         f.read_to_end(&mut all).unwrap();
         assert!(all == body);
+    }
+
+    #[test]
+    fn remote_file_resumes_after_a_dropped_connection() {
+        let body: Vec<u8> = (0..1_000_000u32).map(|i| (i % 253) as u8).collect();
+        let mut f = RemoteFile::open(&serve_cut(body.clone(), 300_000, true)).unwrap();
+        let mut all = vec![];
+        f.read_to_end(&mut all).unwrap();
+        assert!(all == body);
+    }
+
+    #[test]
+    fn ignored_range_fails_instead_of_misplacing_bytes() {
+        let body: Vec<u8> = (0..1_000_000u32).map(|i| (i % 253) as u8).collect();
+        let mut f = RemoteFile::open(&serve_cut(body.clone(), 300_000, false)).unwrap();
+        let mut all = vec![];
+        assert!(f.read_to_end(&mut all).is_err());
+        assert!(all[..] == body[..all.len()], "only correctly placed bytes were read");
     }
 }

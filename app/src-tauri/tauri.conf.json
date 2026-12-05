@@ -10,7 +10,7 @@
     "frontendDist": "../build"
   },
   "app": {
-    "windows": [{ "title": "Mesic", "width": 420, "height": 820, "minWidth": 360, "minHeight": 560 }],
+    "windows": [{ "title": "Mesic", "width": 1180, "height": 720, "minWidth": 940, "minHeight": 600, "center": true }],
     "security": { "csp": "default-src 'self'; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; connect-src ipc: http://ipc.localhost" }
   },
   "plugins": {

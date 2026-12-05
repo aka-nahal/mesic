@@ -210,8 +210,23 @@ macro_rules! handlers {
     };
 }
 
+/// Two async workers cover IPC, the WebSocket, downloads and the local server (blocking work goes
+/// to `spawn_blocking`); Tauri's default runtime starts one worker per core. Once per process:
+/// the runtime can only be set before first use.
+fn small_runtime() {
+    static RT: std::sync::OnceLock<Option<tokio::runtime::Runtime>> = std::sync::OnceLock::new();
+    RT.get_or_init(|| {
+        let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build();
+        match rt {
+            Ok(rt) => { tauri::async_runtime::set(rt.handle().clone()); Some(rt) }
+            Err(err) => { eprintln!("small runtime unavailable, using the default: {err}"); None }
+        }
+    });
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    small_runtime();
     let builder = tauri::Builder::default()
         .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_opener::init())
