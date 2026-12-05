@@ -28,6 +28,12 @@ Any static server works too, e.g. `python3 -m http.server -d public`.
 
 ## Deploy
 
+Pushing to `main` deploys automatically: Cloudflare Workers Builds watches `landing/` on
+`main` (trigger "Deploy main", root directory `landing`, deploy command `npx wrangler deploy`).
+Build logs are in the Cloudflare dashboard under Workers & Pages → mesic-landing → Builds.
+
+To deploy by hand instead:
+
 ```sh
 cd landing
 npx wrangler login      # once, opens the browser
