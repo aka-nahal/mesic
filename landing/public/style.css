@@ -166,7 +166,7 @@ main, .foot { position: relative; z-index: 2; }
 .hero-menu { position: absolute; right: calc(73 * var(--p)); top: 247px; display: flex; align-items: center; gap: 24px; padding-top: 4px; }
 
 .hero-copy { position: absolute; left: 0; top: 346px; z-index: 11; padding: 0 28.8px; display: flex; flex-direction: column; align-items: flex-start; gap: 20px; }
-.hero-lead { width: 342px; font-size: calc(36.38 * var(--p)); font-weight: 500; line-height: 1.2; letter-spacing: -.02em; color: var(--primary); }
+.hero-lead { width: 342px; font-size: min(calc(36.38 * var(--p)), 36.38px); /* fixed-width box: growing past 1440 pushes .hero-credits out of the 900px frame */ font-weight: 500; line-height: 1.2; letter-spacing: -.02em; color: var(--primary); }
 .hero-status { width: 342px; font-size: 16px; line-height: 26px; color: var(--ink-78); }
 .hero-cta { display: flex; gap: 8px; }
 .hero-credits { width: 530px; min-height: 84px; padding: 15px 20px; border-radius: 20px; background: var(--frost); display: flex; flex-direction: column; gap: 12px; }
@@ -509,6 +509,12 @@ main, .foot { position: relative; z-index: 2; }
 /* ---------- credits dialog ---------- */
 .credits { width: min(620px, calc(100% - 32px)); max-height: min(80vh, 760px); margin: auto; padding: 32px; border: 0; border-radius: 24px; background: #fff; color: var(--ink); overflow: auto; overscroll-behavior: contain; box-shadow: 0 30px 80px rgba(60, 8, 30, .3); }
 .credits::backdrop { background: rgba(60, 8, 30, .45); }
+/* pink scrollbar: rounded WebKit/Blink thumb kept inside the corners; Firefox gets the standard properties */
+.credits::-webkit-scrollbar { width: 12px; }
+.credits::-webkit-scrollbar-track { margin: 24px 0; border: 4px solid #fff; border-radius: 999px; background: var(--tint); }
+.credits::-webkit-scrollbar-thumb { border: 3px solid #fff; border-radius: 999px; background: var(--primary); }
+.credits::-webkit-scrollbar-thumb:hover { background: var(--pink-text); }
+@supports not selector(::-webkit-scrollbar) { .credits { scrollbar-width: thin; scrollbar-color: var(--primary) var(--tint); } }
 .credits h2 { font-size: 28px; font-weight: 900; text-transform: uppercase; color: var(--primary); }
 .credits h3 { margin-top: 22px; font-size: 13px; font-weight: 600; letter-spacing: .5px; text-transform: uppercase; color: var(--pink-text); }
 .credits p, .credits li { margin-top: 8px; font-size: 15px; line-height: 1.5; color: var(--muted); }
