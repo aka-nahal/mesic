@@ -12,6 +12,7 @@ landing/
     404.html         not-found page
     _headers         security and cache headers
     favicon.svg
+    img/             original SVG characters (mascot, friend, stickers)
 ```
 
 ## Preview locally
@@ -35,6 +36,13 @@ It deploys as the `mesic-landing` Worker on `*.workers.dev`. To use your own dom
 custom domain to the Worker in the Cloudflare dashboard (Workers & Pages → mesic-landing →
 Settings → Domains & Routes). No account ID or token is stored in this folder: wrangler uses
 your login, or `CLOUDFLARE_API_TOKEN` / `CLOUDFLARE_ACCOUNT_ID` in CI.
+
+## Art
+
+The characters in `public/img/` are original SVG drawings made for this page (no copied or
+generated art). Each one is a plain `<img>`, so you can swap any file for your own artwork
+with the same name. Their small animations (blink, head bob, spinning record) live inside the
+SVG and stop when the visitor prefers reduced motion.
 
 ## Screenshots
 
