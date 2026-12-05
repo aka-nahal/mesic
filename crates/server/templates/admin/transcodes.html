@@ -7,7 +7,7 @@
   <div class="card"><div class="label">Pending pre-builds</div><div class="value">{{ pending }}</div><div class="sub">{% if paused %}worker paused{% else %}worker running{% endif %}</div></div>
   <div class="card"><div class="label">Background worker</div><div class="value">{% if paused %}<span class="badge warn">paused</span>{% else %}<span class="badge ok">running</span>{% endif %}</div>
     <div class="sub">
-    {% if paused %}<form method="post" action="/admin/transcodes/resume"><button class="sm" type="submit">Resume</button></form>
+    {% if paused %}<form method="post" action="/admin/transcodes/resume"><button class="sm primary" type="submit">Resume</button></form>
     {% else %}<form method="post" action="/admin/transcodes/pause"><button class="sm" type="submit">Pause</button></form>{% endif %}
     </div></div>
 </div>
@@ -21,6 +21,7 @@
 <td class="num">{{ r.files }}</td><td class="num">{{ r.size }}</td>
 <td class="actions"><form method="post" action="/admin/transcodes/clear" data-confirm="Delete all {{ r.tier }} transcodes?"><input type="hidden" name="tier" value="{{ r.tier }}"><button class="sm danger" type="submit"{% if r.files == 0 %} disabled{% endif %}>Clear tier</button></form></td>
 </tr>
+{% else %}<tr><td colspan="6" class="empty">No transcode tiers.</td></tr>
 {% endfor %}
 </tbody>
 </table>

@@ -3,7 +3,7 @@
 {% block content %}
 <div class="crumbs"><a href="/admin/library">Library</a> / <a href="/admin/library?missing=1">Missing metadata</a> /</div>
 <h1>Look up selected tracks</h1>
-{% if skipped > 0 %}<div class="flash err" role="status">Only the first 10 tracks were looked up ({{ skipped }} skipped); MusicBrainz allows one request per second.</div>{% endif %}
+{% if skipped > 0 %}<div class="flash err" role="status"><span class="flash-icon" aria-hidden="true"></span><span>Only the first 10 tracks were looked up ({{ skipped }} skipped); MusicBrainz allows one request per second.</span></div>{% endif %}
 <form method="post" action="/admin/meta/tracks/apply">
 <table class="diff">
 <thead><tr><th class="cb">Apply</th><th>Current</th><th></th><th>Best match</th><th class="num">Year</th><th class="num">Score</th><th></th></tr></thead>

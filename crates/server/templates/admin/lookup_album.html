@@ -9,7 +9,7 @@
   <input type="text" name="artist" value="{{ q_artist }}" placeholder="Artist" aria-label="Artist">
   <button type="submit">Search MusicBrainz</button>
 </form>
-{% if let Some(e) = error %}<div class="flash err" role="status">{{ e }}</div>{% endif %}
+{% if let Some(e) = error %}<div class="flash err" role="status"><span class="flash-icon" aria-hidden="true"></span><span>{{ e }}</span></div>{% endif %}
 {% if !releases.is_empty() %}
 <h2>Releases</h2>
 <table class="cands">

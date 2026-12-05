@@ -30,9 +30,9 @@
 <div class="split mt">
   <div>
     <h2>Top artists</h2>
-    {% if stats.top_artists.is_empty() %}<p class="muted">No plays yet.</p>{% else %}<ol class="toplist">{% for t in stats.top_artists %}<li>{{ t.name }} <span>{{ t.plays }} plays</span></li>{% endfor %}</ol>{% endif %}
+    {% if stats.top_artists.is_empty() %}<div class="box empty">No plays yet.</div>{% else %}<ol class="toplist">{% for t in stats.top_artists %}<li>{{ t.name }} <span>{{ t.plays }} plays</span></li>{% endfor %}</ol>{% endif %}
     <h2>Top tracks</h2>
-    {% if stats.top_tracks.is_empty() %}<p class="muted">No plays yet.</p>{% else %}<ol class="toplist">{% for t in stats.top_tracks %}<li>{{ t.name }} <span>{{ t.plays }} plays</span></li>{% endfor %}</ol>{% endif %}
+    {% if stats.top_tracks.is_empty() %}<div class="box empty">No plays yet.</div>{% else %}<ol class="toplist">{% for t in stats.top_tracks %}<li>{{ t.name }} <span>{{ t.plays }} plays</span></li>{% endfor %}</ol>{% endif %}
   </div>
   <div>
     <h2>Account</h2>

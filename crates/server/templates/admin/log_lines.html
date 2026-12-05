@@ -1,3 +1,3 @@
 {% for l in lines %}<div class="l {{ l.class }}"><span class="t">{{ l.time }}</span> <span class="lv">{{ l.level }}</span> <span class="tg">{{ l.target }}</span> {{ l.message }}</div>
-{% else %}<div class="muted">No log lines yet.</div>
+{% else %}<div class="empty">No log lines yet.</div>
 {% endfor %}

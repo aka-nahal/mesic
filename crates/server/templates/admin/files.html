@@ -6,8 +6,8 @@
 {% for t in tabs %}<a href="/admin/files?root={{ t.id }}"{% if t.on %} class="on" aria-current="page"{% endif %}>{{ t.label }}{% if t.ro %} <span class="badge warn">read-only mount</span>{% endif %}</a>
 {% endfor %}
 </nav>
-{% if root == "music" && music_ro %}<div class="box small muted">The music folder is mounted read-only: you can browse it and copy files from it into Uploads. Mount <code>/music</code> without <code>:ro</code> to manage it.</div>{% endif %}
-{% if trash %}<div class="box small muted">Deleted files are kept here, in one folder per delete. To restore something, select it and move it back to a library folder. Deleting from the trash is permanent.</div>{% endif %}
+{% if root == "music" && music_ro %}<div class="flash small"><span>The music folder is mounted read-only: you can browse it and copy files from it into Uploads. Mount <code>/music</code> without <code>:ro</code> to manage it.</span></div>{% endif %}
+{% if trash %}<div class="flash small"><span>Deleted files are kept here, in one folder per delete. To restore something, select it and move it back to a library folder. Deleting from the trash is permanent.</span></div>{% endif %}
 <div class="crumbs fcrumbs">{% for cr in crumbs %}{% if loop.last %}<b>{{ cr.0 }}</b>{% else %}<a href="{{ cr.1 }}">{{ cr.0 }}</a> / {% endif %}{% endfor %}</div>
 
 {% if writable %}

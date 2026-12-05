@@ -10,7 +10,7 @@
   <input type="text" name="album" value="{{ q_album }}" placeholder="Album" aria-label="Album">
   <button type="submit">Search</button>
 </form>
-{% if let Some(e) = error %}<div class="flash err" role="status">{{ e }}</div>{% endif %}
+{% if let Some(e) = error %}<div class="flash err" role="status"><span class="flash-icon" aria-hidden="true"></span><span>{{ e }}</span></div>{% endif %}
 <div id="lookup">
 {% if !cands.is_empty() %}
 <h2>Candidates</h2>
