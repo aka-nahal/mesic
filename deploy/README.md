@@ -22,7 +22,7 @@ Pick one of these:
 2. **Docker Compose (build from repo).** Build Pack **Docker Compose**, Base Directory `/`,
    Docker Compose Location `/deploy/docker-compose.yml`. Coolify reads the `${VAR}` entries
    and shows them as environment variables. Required ones are marked with `:?`.
-3. **Prebuilt image (fastest deploys, recommended).** New resource, then Docker Image,
+3. **Prebuilt image (fastest deploys, recommended once a release is published).** New resource, then Docker Image,
    `ghcr.io/aka-nahal/mesic:stable` (newest release; `latest` follows `main`). If the package is private, add a GHCR login on the server
    (`docker login ghcr.io` with a PAT that has `read:packages`). Ports Exposes `8080`.
 
@@ -41,8 +41,8 @@ Coolify uses it automatically. Set the domain to port 8080.
 | Variable | Default | Notes |
 |---|---|---|
 | `PUBLIC_URL` | (none) | External URL, e.g. `https://music.example.com`. Set it: it is used in share links and signed stream URLs, and an `https://` value marks the admin cookie `Secure`. |
-| `JWT_SECRET` | (none, **required**) | Random 32+ bytes (`openssl rand -hex 32`). |
-| `STREAM_SIGNING_KEY` | (none, **required**) | Random 32+ bytes. Rotating it invalidates outstanding stream URLs. |
+| `JWT_SECRET` | random, saved in `/data` | Optional. If set, random 32+ bytes (`openssl rand -hex 32`). |
+| `STREAM_SIGNING_KEY` | random, saved in `/data` | Optional. If set, random 32+ bytes. Rotating it invalidates outstanding stream URLs. |
 | `ADMIN_USER` | `admin` | Read on first run only, when no users exist. |
 | `ADMIN_PASSWORD` | (none) | Read on first run only. Remove it after the admin user exists. |
 | `MUSIC_DIR` | `/music` | |
