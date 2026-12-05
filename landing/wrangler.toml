@@ -4,6 +4,12 @@
 name = "mesic-landing"
 compatibility_date = "2025-11-01"
 
+# Served on our own domain. The zone (lonedetective.moe) must be on the same
+# Cloudflare account; wrangler creates the DNS record and certificate.
+routes = [
+  { pattern = "mesic.lonedetective.moe", custom_domain = true }
+]
+
 [assets]
 directory = "./public"
 not_found_handling = "404-page"
