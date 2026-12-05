@@ -394,8 +394,10 @@ fn analyze_with_ffmpeg(path: &Path, ffmpeg: &str) -> Result<Vec<f32>, String> {
         samples.clear();
         samples.extend(
             buf[..whole]
-                .chunks_exact(4)
-                .map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])),
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .map(|c| f32::from_le_bytes(*c)),
         );
         buf.copy_within(whole..fill, 0);
         fill -= whole;
