@@ -1,4 +1,5 @@
-// Mesic admin: confirm dialogs for forms and the drag-and-drop uploader. No inline scripts (CSP).
+// Mesic admin: confirm dialogs for forms, the drag-and-drop uploader and small layout helpers.
+// No inline scripts (CSP).
 (function () {
   "use strict";
 
@@ -174,6 +175,22 @@
     }
   }
 
-  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", initUpload);
-  else initUpload();
+  // Entrance animations are scoped to body.enter (admin.css). Drop the class once they have
+  // played so HTMX polling, SSE and search swaps don't replay them.
+  function settle() {
+    setTimeout(function () { document.body.classList.remove("enter"); }, 1600);
+  }
+
+  // On phones the nav is a horizontal strip: scroll the current section into view.
+  function showActiveNav() {
+    var nav = document.querySelector(".side .nav");
+    var on = nav && nav.querySelector("a.on");
+    if (!on || nav.scrollWidth <= nav.clientWidth) return;
+    var n = nav.getBoundingClientRect(), a = on.getBoundingClientRect();
+    nav.scrollLeft += a.left - n.left - (n.width - a.width) / 2;
+  }
+
+  function init() { initUpload(); settle(); showActiveNav(); }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init);
+  else init();
 })();

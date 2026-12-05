@@ -3,23 +3,25 @@
 {% block content %}
 <h1>Dashboard</h1>
 {% if let Some(items) = checklist %}
-<section class="win dialog checklist" aria-labelledby="gs-title">
-  <div class="titlebar"><span class="tb-title" id="gs-title">Getting started</span></div>
+<section class="dialog checklist" aria-labelledby="gs-title">
+  <div class="gs-body">
+  <h2 class="dlg-title" id="gs-title">Getting started</h2>
   <ul class="checks">
   {% for i in items %}<li{% if i.done %} class="done"{% endif %}><span class="chk" role="img" aria-label="{% if i.done %}done{% else %}to do{% endif %}"></span>{% if i.done %}<span>{{ i.label }}</span>{% else %}<a href="{{ i.href }}">{{ i.label }}</a>{% endif %}</li>
   {% endfor %}</ul>
   <div class="dialog-actions">
-    <a class="btn sm" href="/admin/setup">Open setup wizard</a>
-    <form method="post" action="/admin/setup/checklist/hide"><button class="sm" type="submit">Hide</button></form>
+    <a class="btn sm primary" href="/admin/setup">Open setup wizard</a>
+    <form method="post" action="/admin/setup/checklist/hide"><button class="sm ghost" type="submit">Hide</button></form>
+  </div>
   </div>
 </section>
 {% endif %}
 {% if let Some((v, url)) = update.available %}
-<section class="win dialog update-dlg" aria-labelledby="upd-title">
-  <div class="titlebar"><span class="tb-title" id="upd-title">Update available</span></div>
+<section class="dialog update-dlg" aria-labelledby="upd-title">
   <div class="dialog-body">
     <span class="dlg-icon" aria-hidden="true"></span>
     <div>
+      <h2 class="dlg-title" id="upd-title">Update available</h2>
       <p><b>Mesic v{{ v }} is available</b> (you have v{{ update.current }}).</p>
       <p class="small"><a href="{{ url }}" target="_blank" rel="noopener noreferrer">Release notes</a></p>
     </div>
@@ -47,5 +49,5 @@
 {% if let Some((at, v, ok, m)) = update.last %}
 <p class="small"><span class="badge {% if *ok %}ok{% else %}bad{% endif %}">Last update</span> {{ at }}: v{{ v }}, {{ m }}</p>
 {% endif %}
-<p class="muted small">Quick links: <a href="/admin/upload">upload music</a> · <a href="/admin/scan">scan controls</a> · <a href="/admin/transcodes">transcode cache</a> · <a href="/admin/logs">logs</a></p>
+<p class="muted small quick">Quick links: <a href="/admin/upload">upload music</a> · <a href="/admin/scan">scan controls</a> · <a href="/admin/transcodes">transcode cache</a> · <a href="/admin/logs">logs</a></p>
 {% endblock %}

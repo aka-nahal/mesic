@@ -3,23 +3,27 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#c4306f">
 <title>Log in · Mesic admin</title>
-<link rel="preload" href="/admin/assets/fonts/pixelify-sans-400.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/admin/assets/fonts/figtree-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/admin/assets/admin.css">
 </head>
-<body class="login">
-<div class="login-wrap win">
-  <div class="titlebar"><span class="tb-icon" aria-hidden="true"></span><span class="tb-title">Welcome to Mesic</span><span class="tb-btns" aria-hidden="true"><span class="tb-close"></span></span></div>
-  <div class="win-body">
-    <div class="login-head"><span class="key-icon" aria-hidden="true"></span><h1>Admin login</h1></div>
-    <p class="small">Type a user name and password to log on to the Mesic admin panel.</p>
+<body class="login enter">
+<main class="login-wrap">
+  <div class="login-card">
+    <div class="login-brand">
+      <svg class="mark" viewBox="0 0 64 64" aria-hidden="true"><rect class="b0" width="64" height="64" rx="16"/><rect class="b1" x="15" y="22" width="8" height="24" rx="4"/><rect class="b2" x="28" y="12" width="8" height="40" rx="4"/><rect class="b3" x="41" y="25" width="8" height="15" rx="4"/></svg>
+      <span class="word">Mesic</span><span class="tag">admin</span>
+    </div>
+    <h1>Admin login</h1>
+    <p class="small muted">Sign in with an admin account to manage your Mesic server.</p>
     {% if let Some(e) = error %}<div class="flash err" role="status"><span class="flash-icon" aria-hidden="true"></span><span>{{ e }}</span></div>{% endif %}
     <form method="post" action="/admin/login">
       <div class="field"><label for="u">User name</label><input id="u" type="text" name="username" value="{{ username }}" autocomplete="username" required autofocus></div>
       <div class="field"><label for="p">Password</label><input id="p" type="password" name="password" autocomplete="current-password" required></div>
-      <div class="login-actions"><button class="primary" type="submit">Log in</button></div>
+      <button class="primary wide" type="submit">Log in</button>
     </form>
   </div>
-</div>
+</main>
 </body>
 </html>

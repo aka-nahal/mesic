@@ -154,7 +154,7 @@ pub(crate) struct Ctx {
     pub active: &'static str,
     pub msg: Option<String>,
     pub err: bool,
-    /// When the last library scan finished, for the taskbar clock.
+    /// When the last library scan finished, for the page header.
     pub last_scan: String,
 }
 

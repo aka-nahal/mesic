@@ -4,35 +4,41 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="htmx-config" content='{"includeIndicatorStyles":false,"allowEval":false,"allowScriptTags":false}'>
+<meta name="theme-color" content="#c4306f">
 <title>{% block title %}{% endblock %} · Mesic admin</title>
-<link rel="preload" href="/admin/assets/fonts/pixelify-sans-400.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/admin/assets/fonts/figtree-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/admin/assets/admin.css">
 <script src="/admin/assets/htmx-2.0.4.min.js" defer></script>
 <script src="/admin/assets/htmx-ext-sse-2.2.2.js" defer></script>
 <script src="/admin/assets/admin.js" defer></script>
 </head>
-<body>
-<div class="desktop">
+<body class="app enter">
+<a class="skip" href="#main">Skip to content</a>
+<div class="shell">
 <aside class="side" aria-label="Sections">
-  <div class="stripe" aria-hidden="true"><span>mesic<b>admin</b></span></div>
-  <nav>
+  <a class="brand" href="/admin" aria-label="Mesic admin, dashboard">
+    <svg class="mark" viewBox="0 0 64 64" aria-hidden="true"><rect class="b0" width="64" height="64" rx="16"/><rect class="b1" x="15" y="22" width="8" height="24" rx="4"/><rect class="b2" x="28" y="12" width="8" height="40" rx="4"/><rect class="b3" x="41" y="25" width="8" height="15" rx="4"/></svg>
+    <span class="word">Mesic</span><span class="tag">admin</span>
+  </a>
+  <nav class="nav">
   {% for n in c.nav() %}<a href="{{ n.href }}"{% if n.on %} class="on" aria-current="page"{% endif %}>{{ n.label }}</a>
   {% endfor %}
   </nav>
+  <div class="me">
+    <span class="who">Signed in as <b>{{ c.user }}</b></span>
+    <form method="post" action="/admin/logout"><button class="sm ghost" type="submit">Log out</button></form>
+  </div>
 </aside>
-<main class="win main-win">
-  <div class="titlebar"><span class="tb-icon" aria-hidden="true"></span><span class="tb-title">{{ c.title() }} - Mesic Admin</span><span class="tb-btns" aria-hidden="true"><span class="tb-min"></span><span class="tb-max"></span><span class="tb-close"></span></span></div>
-  <div class="win-body">
+<main class="main" id="main">
+  <header class="page-head">
+    <p class="eyebrow">Mesic admin <span aria-hidden="true">/</span> {{ c.title() }}</p>
+    <span class="chip" title="Last library scan"><span class="chip-dot" aria-hidden="true"></span>Last scan: {{ c.last_scan }}</span>
+  </header>
+  <div class="content">
 {% if let Some(m) = c.msg %}<div class="flash{% if c.err %} err{% endif %}" role="status"><span class="flash-icon" aria-hidden="true"></span><span>{{ m }}</span></div>{% endif %}
 {% block content %}{% endblock %}
   </div>
 </main>
 </div>
-<footer class="taskbar">
-  <a class="start" href="/admin"><span class="logo" aria-hidden="true"></span>mesic</a>
-  <span class="task">Signed in as <b>{{ c.user }}</b></span>
-  <form method="post" action="/admin/logout"><button class="sm" type="submit">Log out</button></form>
-  <span class="tray" title="Last library scan">Last scan: {{ c.last_scan }}</span>
-</footer>
 </body>
 </html>

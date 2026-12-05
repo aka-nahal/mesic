@@ -5,18 +5,22 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="htmx-config" content='{"includeIndicatorStyles":false,"allowEval":false,"allowScriptTags":false}'>
 <title>Setup · Mesic admin</title>
-<link rel="preload" href="/admin/assets/fonts/pixelify-sans-400.woff2" as="font" type="font/woff2" crossorigin>
+<meta name="theme-color" content="#c4306f">
+<link rel="preload" href="/admin/assets/fonts/figtree-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/admin/assets/admin.css">
 <script src="/admin/assets/htmx-2.0.4.min.js" defer></script>
 <script src="/admin/assets/htmx-ext-sse-2.2.2.js" defer></script>
 <script src="/admin/assets/admin.js" defer></script>
 </head>
-<body class="setup">
-<main class="wizard win" aria-labelledby="wiz-h">
-  <div class="titlebar"><span class="tb-icon" aria-hidden="true"></span><span class="tb-title">Mesic Setup</span><span class="tb-btns" aria-hidden="true"><span class="tb-close"></span></span></div>
+<body class="setup enter">
+<main class="wizard" aria-labelledby="wiz-h">
   <div class="wiz-main">
     <div class="wiz-art">
-      <div class="wiz-pic" aria-hidden="true"></div>
+      <div class="wiz-brand">
+        <svg class="mark" viewBox="0 0 64 64" aria-hidden="true"><rect class="b0" width="64" height="64" rx="16"/><rect class="b1" x="15" y="22" width="8" height="24" rx="4"/><rect class="b2" x="28" y="12" width="8" height="40" rx="4"/><rect class="b3" x="41" y="25" width="8" height="15" rx="4"/></svg>
+        <span class="word">Mesic</span><span class="tag">setup</span>
+      </div>
+      <span class="wiz-big" aria-hidden="true">{{ step }}<small>/{{ steps.len() }}</small></span>
       <ol class="wiz-steps" aria-label="Setup steps">
       {% for s in steps %}<li{% if loop.index == step %} class="on" aria-current="step"{% else if loop.index < step %} class="past"{% endif %}>{{ s }}</li>
       {% endfor %}</ol>
@@ -28,7 +32,7 @@
       <h1 id="wiz-h">Welcome to Mesic</h1>
       <p>This wizard takes your new server from first login to music playing in an app: secure your account, check the music folder, then connect an app. It takes about two minutes.</p>
       {% if generated %}
-      <div class="wiz-alert" role="alert"><span class="warn-icon" aria-hidden="true"></span><div><b>Change your password now.</b> This account was created with a generated password that was printed to the server log. Anyone who can read the log can sign in as you.</div></div>
+      <div class="wiz-alert" role="alert"><span class="warn-icon" aria-hidden="true">!</span><div><b>Change your password now.</b> This account was created with a generated password that was printed to the server log. Anyone who can read the log can sign in as you.</div></div>
       {% endif %}
       <h2>Secure your account</h2>
       <p class="small muted">{% if from_env %}ADMIN_PASSWORD only created this account on the first start. It is never applied again, so a password you set here stays after restarts.{% else %}Choose a new password for <b>{{ user }}</b>. Your other sessions and app logins are signed out.{% endif %}</p>
@@ -54,7 +58,7 @@
       </tbody>
       </table>
       {% if l.audio_files == 0 %}
-      <div class="wiz-alert"><span class="warn-icon" aria-hidden="true"></span><div>
+      <div class="wiz-alert"><span class="warn-icon" aria-hidden="true">!</span><div>
         <p><b>The music folder is {% if !l.exists %}missing{% else if !l.readable %}not readable{% else %}empty{% endif %}.</b> In Docker it must be mounted at <code>/music</code>:</p>
         <ul>
           <li><b>Docker Compose:</b> <code>deploy/docker-compose.yml</code> mounts <code>${MUSIC_HOST_DIR:-./music}:/music</code>. Put <code>MUSIC_HOST_DIR=/path/to/your/music</code> in <code>.env</code>, then run <code>docker compose up -d</code>.</li>
@@ -101,8 +105,8 @@
   <div class="wiz-actions">
     <form method="post" action="/admin/setup/skip" class="wiz-skip"><button type="submit">Skip setup</button></form>
     <div class="wiz-nav">
-      {% if step > 1 %}<a class="btn" href="/admin/setup?step={{ step - 1 }}">&lt; Back</a>{% else %}<button type="button" disabled>&lt; Back</button>{% endif %}
-      {% if step < steps.len() %}<a class="btn primary" href="/admin/setup?step={{ step + 1 }}">Next &gt;</a>{% else %}<form method="post" action="/admin/setup/finish"><button class="primary" type="submit">Go to dashboard</button></form>{% endif %}
+      {% if step > 1 %}<a class="btn" href="/admin/setup?step={{ step - 1 }}"><span aria-hidden="true">←</span> Back</a>{% else %}<button type="button" disabled><span aria-hidden="true">←</span> Back</button>{% endif %}
+      {% if step < steps.len() %}<a class="btn primary" href="/admin/setup?step={{ step + 1 }}">Next <span aria-hidden="true">→</span></a>{% else %}<form method="post" action="/admin/setup/finish"><button class="primary" type="submit">Go to dashboard</button></form>{% endif %}
     </div>
   </div>
 </main>
