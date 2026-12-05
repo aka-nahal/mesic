@@ -2,6 +2,7 @@
 name = "mesic-server"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
 
 [dependencies]
 mesic-core = { path = "../core", features = ["openapi"] }
