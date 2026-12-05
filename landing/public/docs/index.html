@@ -1,0 +1,207 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Docs · Mesic</title>
+<meta name="description" content="How to run Mesic with Docker, Coolify or from source, configure it, and use the admin panel, file manager, metadata lookup, Subsonic apps, updates and backups.">
+<meta name="theme-color" content="#d42a6c">
+<meta property="og:title" content="Docs · Mesic">
+<meta property="og:description" content="Run, configure and update your own Mesic music server.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://mesic.lonedetective.moe/docs/">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="preload" href="/fonts/figtree-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body class="docs-page">
+
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="nav">
+  <a class="logo" href="/" aria-label="Mesic home">
+    <svg class="mark" viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="16"/><rect class="b" x="15" y="22" width="8" height="24" rx="4"/><rect class="b" x="28" y="12" width="8" height="40" rx="4"/><rect class="b" x="41" y="25" width="8" height="15" rx="4"/></svg>
+    <span>Mesic</span>
+  </a>
+  <nav class="nav-right" aria-label="Main">
+    <a class="nav-text nav-gh" href="https://github.com/aka-nahal/mesic" rel="noopener">GitHub</a>
+    <span class="nav-sep" aria-hidden="true"></span>
+    <a class="nav-text" href="/docs/" aria-current="page">Docs</a>
+    <a class="pill pill-ghost" href="/#self-host">Self-host</a>
+    <a class="pill pill-primary" href="/#download">Download</a>
+  </nav>
+</header>
+
+<div class="docs">
+  <nav class="doc-toc" aria-label="On this page">
+    <p class="eyebrow eyebrow-pink">On this page</p>
+    <ol role="list">
+      <li><a href="#overview">Overview</a></li>
+      <li><a href="#docker">Docker</a></li>
+      <li><a href="#coolify">Coolify</a></li>
+      <li><a href="#from-source">From source</a></li>
+      <li><a href="#configuration">Configuration</a></li>
+      <li><a href="#features">Features</a></li>
+      <li><a href="#admin">Admin panel</a></li>
+      <li><a href="#files">File manager</a></li>
+      <li><a href="#lookup">Metadata lookup</a></li>
+      <li><a href="#subsonic">Subsonic apps</a></li>
+      <li><a href="#updates">Updates</a></li>
+      <li><a href="#backups">Backups</a></li>
+      <li><a href="#development">Development</a></li>
+      <li><a href="#releasing">Releasing</a></li>
+    </ol>
+  </nav>
+
+  <main class="doc-body" id="main">
+    <section id="overview">
+      <p class="eyebrow eyebrow-pink">/ Docs /</p>
+      <h1>Run your own Mesic</h1>
+      <p class="doc-lead">Self-hosted music streaming, written in Rust. One small server binary scans your library, streams it, and serves an admin panel and a browser web player. One Tauri app runs on Windows, macOS, Linux, Android and iOS. Existing Subsonic apps (Symfonium, Feishin, Tempo) work too.</p>
+      <ul class="doc-facts" role="list">
+        <li><b>Small</b> About 17 MB of RAM at idle and a ~72 MB Docker image (audio-only ffmpeg built in).</li>
+        <li><b>Fast streaming</b> Tracks are pre-encoded to AAC <code>.m4a</code> (faststart), so pressing play only reads a file.</li>
+        <li><b>Private</b> Your files, your server. Stream links are signed and expire after 10 minutes.</li>
+      </ul>
+      <figure class="doc-shot"><img src="/img/docs/admin-dashboard.webp" width="1440" height="570" alt="The Mesic admin dashboard: getting-started checklist and library totals"></figure>
+    </section>
+
+    <section id="docker">
+      <h2>Docker <span class="doc-tag">recommended</span></h2>
+      <pre tabindex="0"><code>cd deploy
+ADMIN_USER=admin ADMIN_PASSWORD=change-me docker compose up -d</code></pre>
+      <p>Put music in <code>deploy/music</code>. It is mounted read-write at <code>/music</code>, so the file manager and tag editor can change it; add <code>:ro</code> to lock it. Open <code>http://localhost:8080/admin</code> to manage the server, or <code>http://localhost:8080/</code> to listen in a browser. Data (database, covers, transcodes) lives in the <code>mesic-data</code> volume at <code>/data</code>.</p>
+      <p>Prebuilt images: <code>ghcr.io/aka-nahal/mesic:stable</code> (newest release) or <code>:latest</code> (<code>main</code>). The compose file is <a href="https://github.com/aka-nahal/mesic/blob/main/deploy/docker-compose.yml" rel="noopener">deploy/docker-compose.yml</a>.</p>
+    </section>
+
+    <section id="coolify">
+      <h2>Coolify</h2>
+      <p>Use the <b>Dockerfile</b> build pack with <code>deploy/Dockerfile</code> (base directory <code>/</code>), or point Coolify at the GHCR image so your server doesn’t compile Rust. Add <code>/music</code> and <code>/data</code> as persistent storage and set the domain to port 8080. Full steps, volumes and backups are in the <a href="https://github.com/aka-nahal/mesic/blob/main/deploy/README.md" rel="noopener">deploy guide</a>.</p>
+    </section>
+
+    <section id="from-source">
+      <h2>From source</h2>
+      <pre tabindex="0"><code>cargo run -p mesic-server --release   # needs ffmpeg on PATH</code></pre>
+    </section>
+
+    <section id="configuration">
+      <h2>Configuration</h2>
+      <div class="doc-table" tabindex="0" role="region" aria-label="Configuration variables">
+        <table>
+          <thead><tr><th>Variable</th><th>Default</th><th>Meaning</th></tr></thead>
+          <tbody>
+            <tr><td><code>MUSIC_DIR</code></td><td><code>/music</code></td><td>Your library (read-write; <code>:ro</code> also works, then only uploads are editable)</td></tr>
+            <tr><td><code>DATA_DIR</code></td><td><code>/data</code></td><td>Database, covers, transcodes, uploads</td></tr>
+            <tr><td><code>PORT</code></td><td><code>8080</code></td><td>HTTP port</td></tr>
+            <tr><td><code>PUBLIC_URL</code></td><td></td><td>External URL, used in share links</td></tr>
+            <tr><td><code>ADMIN_USER</code></td><td><code>admin</code></td><td>First admin’s name, created on first start only</td></tr>
+            <tr><td><code>ADMIN_PASSWORD</code></td><td>random, printed in the log</td><td>First admin’s password, first start only</td></tr>
+            <tr><td><code>JWT_SECRET</code> / <code>STREAM_SIGNING_KEY</code></td><td>random, saved in <code>DATA_DIR</code></td><td>Token and stream-URL signing keys</td></tr>
+            <tr><td><code>TRANSCODE_WORKERS</code></td><td><code>1</code></td><td>Background encoders</td></tr>
+            <tr><td><code>PREBUILD_TIERS</code></td><td><code>normal</code></td><td>Tiers built ahead of time</td></tr>
+            <tr><td><code>FFMPEG_PATH</code></td><td><code>ffmpeg</code></td><td>ffmpeg binary</td></tr>
+            <tr><td><code>RUST_LOG</code></td><td><code>info</code> in the image</td><td>Log level (<code>info,sqlx=warn,symphonia=warn</code> when unset)</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>API keys are not environment variables. Set the Last.fm API key and secret, and the Coolify deploy webhook URL and API token, in the admin panel under <b>Settings → Integrations</b>. They are stored in the database, apply without a restart, and are never shown again once saved. An install that still has <code>LASTFM_API_KEY</code>, <code>LASTFM_API_SECRET</code> or <code>UPDATE_WEBHOOK_*</code> set has them copied there once on the first start of this version (with a deprecation warning in the log); remove the variables afterwards.</p>
+      <figure class="doc-shot"><img src="/img/docs/admin-settings.webp" width="1440" height="900" alt="Admin settings, Integrations: Last.fm keys and the Coolify deploy webhook" loading="lazy"></figure>
+    </section>
+
+    <section id="features">
+      <h2>Features</h2>
+      <h3>Server</h3>
+      <ul class="doc-list" role="list">
+        <li>Library scan: incremental (mtime + size), live file watcher, covers (embedded or <code>cover.jpg</code>), loudness (ReplayGain tags, else EBU R128).</li>
+        <li>Streaming: AAC tiers Low 96 / Normal 160 / High 256 kbps, pre-built in a low-priority background job, built on first play when missing. Range requests, ETag, signed short-lived URLs. Optional original-file tier.</li>
+        <li>APIs: JSON API at <code>/api/v1</code> (OpenAPI at <code>/api/docs</code>), OpenSubsonic API at <code>/rest</code>.</li>
+        <li>Auth: argon2 passwords, JWT access + refresh tokens for apps, cookie sessions for the admin panel and the web player (separate, never interchangeable), admin/user roles, login rate limit.</li>
+        <li>Search: SQLite FTS5 trigram (typo-tolerant), grouped results, recent searches.</li>
+        <li>Synced lyrics: embedded → <code>.lrc</code> file → LRCLIB lookup, cached.</li>
+        <li>Home feed, liked songs, saved albums, followed artists, playlists.</li>
+      </ul>
+      <h3>App</h3>
+      <ul class="doc-list" role="list">
+        <li>Login to any server URL; browse, search, queue (reorder, shuffle, repeat), Now Playing with synced lyrics and cover-tinted background.</li>
+        <li>Desktop playback in Rust (symphonia + rodio) with media keys / MPRIS; mobile playback via native ExoPlayer / AVPlayer with lock-screen controls.</li>
+        <li>Encrypted offline downloads (AES-256-GCM, key in the OS keychain), served to the player by a local decrypting server; downloads lock if the device doesn’t check in for 30 days or is revoked.</li>
+        <li>Quality per network, sleep timer, resume where you left off.</li>
+      </ul>
+    </section>
+
+    <section id="admin">
+      <h2>Admin panel</h2>
+      <p>Open <code>/admin</code> and sign in with an admin account. It has a dashboard, a library browser (artists, albums, tracks and a <i>Missing metadata</i> filter), the file manager, online metadata lookup, users and their devices, listening stats, playlists, share links, the transcode queue, logs and settings.</p>
+      <figure class="doc-shot"><img src="/img/docs/admin-library.webp" width="1440" height="440" alt="An album in the admin library: cover, tracks, and Edit tags and Look up buttons" loading="lazy"></figure>
+    </section>
+
+    <section id="files">
+      <h2>File manager</h2>
+      <p>The <b>Files</b> page browses three folders: Uploads (<code>DATA_DIR/uploads</code>), the music folder (<code>MUSIC_DIR</code>) and the Trash (<code>DATA_DIR/trash</code>). It creates folders, renames, and moves, copies or deletes several items at once. Moves and renames keep library tracks with their likes, plays and playlists. Copies become new tracks. Existing files are never overwritten.</p>
+      <p>Deleted items go to the Trash (one folder per delete). To restore an item, move it back. The Trash is never scanned. If <code>/music</code> is mounted with <code>:ro</code>, the music folder shows a read-only badge: you can browse it and copy files from it, but you can’t change it.</p>
+      <figure class="doc-shot"><img src="/img/docs/admin-files.webp" width="1440" height="900" alt="The admin file manager on the music folder, with Uploads and Trash tabs" loading="lazy"></figure>
+    </section>
+
+    <section id="lookup">
+      <h2>Metadata lookup</h2>
+      <p><b>Look up online</b> (on a track page, an album page, or selected tracks in the Library’s <i>Missing metadata</i> filter) searches MusicBrainz, the iTunes Search API and Deezer for each track (no API keys). It uses the track’s tags or, for untagged files, a guess from the file name such as <code>Artist/Album/NN - Title.ext</code> or <code>Artist - Title.ext</code>. Decorations like <code>(feat. X)</code>, <code>- Remastered 2011</code> or <code>(Official Video)</code> are left out of the search.</p>
+      <p>Candidates from all three are ranked together by title and artist match, by how close their duration is to the file’s, and official albums before compilations and bootlegs. Each is labelled by source. You see the changes field by field and choose which ones to apply. Tags and the cover (Cover Art Archive first, else the official iTunes or Deezer artwork) are written into writable files. For read-only files they are stored in the library database.</p>
+      <p>MusicBrainz gets at most one request per second, iTunes one per three seconds. The <b>Metadata</b> setting turns the feature off. <code>MUSICBRAINZ_URL</code>, <code>COVERART_URL</code>, <code>ITUNES_URL</code> and <code>DEEZER_URL</code> override the service URLs.</p>
+      <figure class="doc-shot"><img src="/img/docs/admin-lookup.webp" width="1440" height="1240" alt="Look up online for one track: candidates from MusicBrainz and iTunes, ranked by score" loading="lazy"></figure>
+    </section>
+
+    <section id="subsonic">
+      <h2>Subsonic apps</h2>
+      <p>Point Symfonium, Feishin or Tempo at your server URL. Plain password login works with your account password. Apps that use token login (Feishin and most others) need a <b>Subsonic app password</b>: set one with <code>POST /api/v1/me/subsonic-password</code> (or from the admin panel’s users page) and use that in the app.</p>
+    </section>
+
+    <section id="updates">
+      <h2>Updates</h2>
+      <h3>Server</h3>
+      <p>Once a day the server asks GitHub for the latest release (turn it off under Settings, <b>Updates</b>). A newer release shows a banner on the admin dashboard. Run the image <code>ghcr.io/aka-nahal/mesic:stable</code> and add your Coolify deploy webhook URL and API token under Admin → Settings → Integrations: <b>Update now</b> then waits until the release image is on GHCR and has Coolify redeploy it. <b>Update automatically</b> does this once per release. Without a webhook, redeploy in Coolify or run <code>docker compose pull &amp;&amp; docker compose up -d</code>. Details: <a href="https://github.com/aka-nahal/mesic/blob/main/deploy/README.md#updates" rel="noopener">deploy guide, Updates</a>.</p>
+      <h3>App</h3>
+      <p>The desktop app checks for a signed update at launch (at most once a day; toggle and <b>Check for updates</b> in Settings), then downloads, installs and restarts. Android shows a link to the new APK on the release page. iOS has no in-app updates.</p>
+    </section>
+
+    <section id="backups">
+      <h2>Backups</h2>
+      <p>The image includes a safe snapshot command (SQLite <code>VACUUM INTO</code>):</p>
+      <pre tabindex="0"><code>docker compose exec mesic /app/mesic-server backup</code></pre>
+      <p>It writes <code>/data/backups/mesic-&lt;timestamp&gt;.db</code>. Schedule it as a Coolify scheduled task. Restore steps: <a href="https://github.com/aka-nahal/mesic/blob/main/deploy/README.md#restore" rel="noopener">deploy guide, Restore</a>.</p>
+    </section>
+
+    <section id="development">
+      <h2>Development</h2>
+      <pre tabindex="0"><code>cargo test --workspace
+cargo clippy --workspace --all-targets -- -D warnings
+bash scripts/gen-test-library.sh /tmp/lib 120   # tagged test files in 5 formats
+python3 scripts/subsonic-smoke.py --url http://127.0.0.1:8080 --user admin --password secret  # pip install py-opensonic
+
+cd app &amp;&amp; npm ci &amp;&amp; npm run check &amp;&amp; npm test &amp;&amp; npm run build
+npx tauri dev                                   # desktop app</code></pre>
+      <p>Building the app for Android/iOS runs in CI (<code>.github/workflows/app.yml</code>, start it manually for a debug APK).</p>
+    </section>
+
+    <section id="releasing">
+      <h2>Releasing</h2>
+      <p>Bump the version in <code>Cargo.toml</code> (workspace), <code>app/src-tauri/tauri.conf.json</code> and <code>app/package.json</code>, then <code>git tag vX.Y.Z &amp;&amp; git push --tags</code>. CI publishes the image (<code>X.Y.Z</code>, <code>stable</code>) and the “Mesic vX.Y.Z” release with signed desktop bundles, <code>latest.json</code> and <code>mesic-android.apk</code>.</p>
+      <p>Repository secrets: <code>TAURI_SIGNING_PRIVATE_KEY</code>, <code>TAURI_SIGNING_PRIVATE_KEY_PASSWORD</code> (also needed for local <code>npx tauri build</code>), and <code>ANDROID_KEYSTORE</code>, <code>ANDROID_KEYSTORE_PASSWORD</code>, <code>ANDROID_KEY_ALIAS</code>, <code>ANDROID_KEY_PASSWORD</code>. Android only installs an update signed with the same keystore. Back up the updater key and the keystore: losing the updater key strands installed desktop apps on their current version.</p>
+    </section>
+  </main>
+</div>
+
+<footer class="foot">
+  <div class="foot-in">
+    <div class="foot-bottom">
+      <p>Made by <a href="https://lonedetective.moe" rel="noopener">Lone Detective</a> (<a href="https://github.com/aka-nahal" rel="noopener">GitHub</a>) · Design by <a href="https://github.com/YashitaRathi" rel="noopener">YashitaRathi</a></p>
+      <nav aria-label="Legal">
+        <a href="https://github.com/aka-nahal/mesic/blob/main/LICENSE" rel="noopener">License</a>
+        <a href="https://github.com/aka-nahal/mesic" rel="noopener">Source</a>
+        <a href="https://github.com/aka-nahal/mesic/releases/latest" rel="noopener">Releases</a>
+        <a href="#main">Back to top</a>
+      </nav>
+    </div>
+  </div>
+</footer>
+</body>
+</html>

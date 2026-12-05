@@ -9,12 +9,14 @@ landing/
     index.html       the page
     style.css        styles (desktop sizes are written against 1440px and scale with the window)
     main.js          motion (GSAP + ScrollTrigger + SplitText + Lenis) and tabs / rail state
+    docs/index.html  docs page at /docs/ (uses style.css, no motion scripts)
     404.html         not-found page (uses style.css)
     _headers         security and cache headers
     favicon.svg
     fonts/           self-hosted fonts and their licences
     vendor/          pinned third-party scripts and their licences
     img/             image slots (WebP, see below)
+    img/docs/        admin panel screenshots, shared with the repo README
 ```
 
 ## Preview locally

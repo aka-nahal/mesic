@@ -45,7 +45,7 @@
   <nav class="nav-right" aria-label="Main">
     <a class="nav-text nav-gh" href="https://github.com/aka-nahal/mesic" rel="noopener">GitHub</a>
     <span class="nav-sep" aria-hidden="true"></span>
-    <a class="nav-text" href="https://github.com/aka-nahal/mesic/blob/main/deploy/README.md" rel="noopener">Docs <span class="ext" aria-hidden="true">↗</span></a>
+    <a class="nav-text" href="/docs/">Docs</a>
     <a class="pill pill-ghost" href="#self-host">Self-host</a>
     <a class="pill pill-primary" href="#download">Download</a>
   </nav>
@@ -82,7 +82,7 @@
         <nav class="hero-menu" aria-label="Quick links">
           <a class="nav-text" href="https://github.com/aka-nahal/mesic" rel="noopener">GitHub</a>
           <span class="nav-sep" aria-hidden="true"></span>
-          <a class="nav-text" href="https://github.com/aka-nahal/mesic/blob/main/deploy/README.md" rel="noopener">Docs <span class="ext" aria-hidden="true">↗</span></a>
+          <a class="nav-text" href="/docs/">Docs</a>
           <a class="pill pill-ghost" href="#self-host">Self-host</a>
           <a class="pill pill-primary" href="#download">Download</a>
         </nav>
@@ -225,7 +225,7 @@
       <div class="board">
         <svg class="board-ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10.5" width="14" height="10" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M8.5 10.5V8a3.5 3.5 0 017 0v2.5" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>
         <p>Downloads lock if a device doesn’t check in for 30 days, or the moment you revoke it.</p>
-        <a class="board-btn" href="https://github.com/aka-nahal/mesic#features" rel="noopener">How it works</a>
+        <a class="board-btn" href="/docs/#features">How it works</a>
       </div>
     </article>
 
@@ -335,7 +335,7 @@
         <div class="panel-card" id="pt-admin" role="tabpanel" aria-labelledby="pt-admin-t" hidden>
           <h3>Run the server from your browser.</h3>
           <p>Users and roles, library scans, a file manager with a trash, tag fixes from MusicBrainz, and one-click updates.</p>
-          <a class="panel-go" href="https://github.com/aka-nahal/mesic/blob/main/deploy/README.md" rel="noopener">Read the deploy guide</a>
+          <a class="panel-go" href="/docs/#docker">Read the deploy guide</a>
         </div>
       </div>
     </div>
@@ -391,17 +391,17 @@
     <div class="dev-cards">
       <div class="dev-track">
         <article class="dcard">
-          <h3><a href="https://github.com/aka-nahal/mesic/blob/main/deploy/README.md" rel="noopener">One Docker command</a></h3>
+          <h3><a href="/docs/#docker">One Docker command</a></h3>
           <p>A 72 MB image with ffmpeg built in. Run it with Compose or deploy it on Coolify.</p>
         </article>
         <article class="dcard">
-          <h3><a href="https://github.com/aka-nahal/mesic#using-subsonic-apps" rel="noopener">Two APIs built in</a></h3>
+          <h3><a href="/docs/#features">Two APIs built in</a></h3>
           <p>OpenSubsonic at /rest, and a JSON API at /api/v1 with OpenAPI docs.</p>
         </article>
         <figure class="dcard dcard-img"><img src="/img/self-host-1.webp" width="588" height="648" alt="A blue-haired girl holding a red book" loading="lazy"></figure>
         <article class="dcard">
           <span class="badge">Safe</span>
-          <h3><a href="https://github.com/aka-nahal/mesic#backups" rel="noopener">Backups, signed links</a></h3>
+          <h3><a href="/docs/#backups">Backups, signed links</a></h3>
           <p>Snapshot the database with one command. Stream links are signed and expire in minutes.</p>
         </article>
         <figure class="dcard dcard-img dcard-peach"><img src="/img/self-host-2.webp" width="588" height="648" alt="A girl with green eyes and clover clips holding a book" loading="lazy"></figure>
@@ -443,11 +443,11 @@
           <div class="glass-pane" id="pp-server" role="tabpanel" aria-labelledby="pp-server-t" hidden>
             <p class="glass-head">Ways to run the server <span>Docker</span></p>
             <ul class="dl">
-              <li class="is-hi"><p><b>Docker</b> ghcr.io/aka-nahal/mesic:stable</p><i style="--w:100%"></i><a href="https://github.com/aka-nahal/mesic#docker-recommended" rel="noopener">Guide</a></li>
+              <li class="is-hi"><p><b>Docker</b> ghcr.io/aka-nahal/mesic:stable</p><i style="--w:100%"></i><a href="/docs/#docker">Guide</a></li>
               <li><p><b>Compose</b> deploy/docker-compose.yml</p><i style="--w:100%"></i><a href="https://github.com/aka-nahal/mesic/blob/main/deploy/docker-compose.yml" rel="noopener">File</a></li>
-              <li><p><b>Coolify</b> Dockerfile or GHCR image</p><i style="--w:100%"></i><a href="https://github.com/aka-nahal/mesic/blob/main/deploy/README.md" rel="noopener">Guide</a></li>
-              <li><p><b>From source</b> cargo run, needs ffmpeg</p><i style="--w:100%"></i><a href="https://github.com/aka-nahal/mesic#from-source" rel="noopener">Guide</a></li>
-              <li><p><b>Backups</b> mesic-server backup</p><i style="--w:100%"></i><a href="https://github.com/aka-nahal/mesic#backups" rel="noopener">Guide</a></li>
+              <li><p><b>Coolify</b> Dockerfile or GHCR image</p><i style="--w:100%"></i><a href="/docs/#coolify">Guide</a></li>
+              <li><p><b>From source</b> cargo run, needs ffmpeg</p><i style="--w:100%"></i><a href="/docs/#from-source">Guide</a></li>
+              <li><p><b>Backups</b> mesic-server backup</p><i style="--w:100%"></i><a href="/docs/#backups">Guide</a></li>
             </ul>
             <p class="glass-foot">The server checks GitHub once a day and shows a banner when a release is out. With a Coolify webhook, Update now redeploys for you.</p>
           </div>
@@ -484,7 +484,7 @@
     <p class="start-sub">Grab the latest release, point it at your music folder, and you’re streaming in minutes.</p>
     <div class="start-cta">
       <a class="pill-white" href="https://github.com/aka-nahal/mesic/releases/latest" rel="noopener">Download</a>
-      <a class="start-link" href="https://github.com/aka-nahal/mesic/blob/main/deploy/README.md" rel="noopener">Deploy guide <span aria-hidden="true">→</span></a>
+      <a class="start-link" href="/docs/#docker">Deploy guide <span aria-hidden="true">→</span></a>
     </div>
   </div>
 </section>
@@ -497,7 +497,7 @@
       <div class="foot-cols">
         <div><h4>Product</h4><ul><li><a href="#features">Features</a></li><li><a href="#now-playing">Now playing</a></li><li><a href="#apps">Apps</a></li></ul></div>
         <div><h4>Explore</h4><ul><li><a href="#use-cases">Use cases</a></li><li><a href="#self-host">Self-host</a></li><li><a href="#download">Download</a></li><li><a href="#faq">FAQ</a></li></ul></div>
-        <div><h4>Developers</h4><ul><li><a href="https://github.com/aka-nahal/mesic/blob/main/deploy/README.md" rel="noopener">Deploy guide</a></li><li><a href="https://github.com/aka-nahal/mesic#using-subsonic-apps" rel="noopener">Subsonic API</a></li><li><a href="https://github.com/aka-nahal/mesic#features" rel="noopener">JSON API</a></li></ul></div>
+        <div><h4>Developers</h4><ul><li><a href="/docs/">Docs</a></li><li><a href="/docs/#docker">Deploy guide</a></li><li><a href="/docs/#subsonic">Subsonic API</a></li><li><a href="/docs/#features">JSON API</a></li></ul></div>
         <div><h4>Project</h4><ul><li><a href="https://github.com/aka-nahal/mesic" rel="noopener">GitHub</a></li></ul></div>
       </div>
       <div class="foot-contact">

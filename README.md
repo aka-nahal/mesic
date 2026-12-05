@@ -1,55 +1,16 @@
 # Mesic
 
-Self-hosted music streaming, written in Rust. One small server binary scans your
-library, streams it, and serves an admin panel and a browser web player. One Tauri app runs on Windows,
-macOS, Linux, Android and iOS. Existing Subsonic apps (Symfonium, Feishin, Tempo)
-work too.
+Self-hosted music streaming, written in Rust. One small server binary scans your library,
+streams it, and serves an admin panel and a browser web player. One Tauri app runs on Windows,
+macOS, Linux, Android and iOS. Existing Subsonic apps (Symfonium, Feishin, Tempo) work too.
+
+[Website](https://mesic.lonedetective.moe) · [Docs](https://mesic.lonedetective.moe/docs/) · [Download](https://github.com/aka-nahal/mesic/releases/latest)
+
+![The Mesic admin dashboard: getting-started checklist and library totals](landing/public/img/docs/admin-dashboard.webp)
 
 - **Small:** about 17 MB of RAM at idle and a ~72 MB Docker image (audio-only ffmpeg built in).
 - **Fast streaming:** tracks are pre-encoded to AAC `.m4a` (faststart), so pressing play only reads a file.
-- **Private:** your files, your server. Stream links are signed and expire after a few minutes.
-
-## What's inside
-
-| Part | Path | Stack |
-|---|---|---|
-| Server | `crates/server` | Axum, Tokio, SQLite (sqlx, WAL), lofty, symphonia, ebur128 |
-| Shared types | `crates/core` | serde types shared by server and app (incl. WebSocket messages) |
-| API client | `crates/api-client` | typed reqwest client used by the app |
-| App | `app/` | Tauri 2, SvelteKit (static), TypeScript, Tailwind |
-| Deploy | `deploy/` | Dockerfile, docker-compose, Coolify notes |
-| CI | `.github/workflows` | tests, clippy, GHCR image, app builds |
-
-## Features
-
-**Server**
-- Library scan: incremental (mtime + size), live file watcher, covers (embedded or `cover.jpg`), loudness (ReplayGain tags, else EBU R128).
-- Streaming: AAC tiers Low 96 / Normal 160 / High 256 kbps, pre-built in a low-priority background job, built on first play when missing. Range requests, ETag, signed short-lived URLs. Optional original-file tier.
-- APIs: JSON API at `/api/v1` (OpenAPI at `/api/docs`), OpenSubsonic API at `/rest`.
-- Auth: argon2 passwords, JWT access + refresh tokens for apps, cookie sessions for the admin panel and the web player (separate, never interchangeable), admin/user roles, login rate limit.
-- Search: SQLite FTS5 trigram (typo-tolerant), grouped results, recent searches.
-- Synced lyrics: embedded → `.lrc` file → LRCLIB lookup, cached.
-- Home feed, liked songs, saved albums, followed artists, playlists.
-
-**App**
-- Login to any server URL; browse, search, queue (reorder, shuffle, repeat), Now Playing with synced lyrics and cover-tinted background.
-- Desktop playback in Rust (symphonia + rodio) with media keys / MPRIS; mobile playback via native ExoPlayer / AVPlayer with lock-screen controls.
-- Encrypted offline downloads (AES-256-GCM, key in the OS keychain), served to the player by a local decrypting server; downloads lock if the device doesn't check in for 30 days or is revoked.
-- Quality per network, sleep timer, resume where you left off.
-
-## Status
-
-| Area | State |
-|---|---|
-| Server core, streaming, transcoding, lyrics | Done, tested |
-| OpenSubsonic `/rest` | Done, tested with a third-party client library |
-| Admin panel | Done, tested in a browser |
-| Web player at `/` (browse, search, play; no downloads, Connect or group play) | Done, tested in Chrome (desktop and phone-sized) |
-| Connect + group play (Jam, listen together) | Done; server tested with scripted clients, sync simulated within ~60 ms |
-| Radio, autoplay, daily mixes, Discover Weekly | Done, tested on a 120-track library |
-| Smart/collaborative playlists, share links, scrobbling, Wrapped | Done, tested |
-| Docker image + Coolify deploy | Done: 72 MB image, ~17 MB idle RAM |
-| App (desktop + mobile) | Built and unit-tested; not yet run on real phones or desktops |
+- **Private:** your files, your server. Stream links are signed and expire after 10 minutes.
 
 ## Run it
 
@@ -60,17 +21,18 @@ cd deploy
 ADMIN_USER=admin ADMIN_PASSWORD=change-me docker compose up -d
 ```
 
-Put music in `deploy/music` (mounted read-write at `/music`, so the file manager and tag editor can change it; add `:ro` to lock it). Open
-`http://localhost:8080/admin` to manage it, or `http://localhost:8080/` to listen in a browser. Data (database, covers, transcodes)
+Put music in `deploy/music`. It is mounted read-write at `/music`, so the file manager and tag
+editor can change it; add `:ro` to lock it. Open `http://localhost:8080/admin` to manage the
+server, or `http://localhost:8080/` to listen in a browser. Data (database, covers, transcodes)
 lives in the `mesic-data` volume at `/data`.
 
 Prebuilt images: `ghcr.io/aka-nahal/mesic:stable` (newest release) or `:latest` (`main`).
 
 ### Coolify
 
-Use the **Dockerfile** build pack with `deploy/Dockerfile` (base directory `/`), or
-point Coolify at the GHCR image so your server doesn't compile Rust. Full steps,
-volumes and backups: [`deploy/README.md`](deploy/README.md).
+Use the **Dockerfile** build pack with `deploy/Dockerfile` (base directory `/`), or point
+Coolify at the GHCR image so your server doesn't compile Rust. Full steps, volumes and backups:
+[`deploy/README.md`](deploy/README.md).
 
 ### From source
 
@@ -86,19 +48,77 @@ cargo run -p mesic-server --release   # needs ffmpeg on PATH
 | `DATA_DIR` | `/data` | Database, covers, transcodes, uploads |
 | `PORT` | `8080` | HTTP port |
 | `PUBLIC_URL` | | External URL, used in share links |
-| `ADMIN_USER` / `ADMIN_PASSWORD` | | First admin, created on first start only |
+| `ADMIN_USER` | `admin` | First admin's name, created on first start only |
+| `ADMIN_PASSWORD` | random, printed in the log | First admin's password, first start only |
 | `JWT_SECRET` / `STREAM_SIGNING_KEY` | random, saved in `DATA_DIR` | Token and stream-URL signing keys |
 | `TRANSCODE_WORKERS` | `1` | Background encoders |
 | `PREBUILD_TIERS` | `normal` | Tiers built ahead of time |
 | `FFMPEG_PATH` | `ffmpeg` | ffmpeg binary |
-| `RUST_LOG` | `info` | Log level |
+| `RUST_LOG` | `info` in the image | Log level (`info,sqlx=warn,symphonia=warn` when unset) |
 
-API keys are not environment variables: set the Last.fm API key and secret and the Coolify
-deploy webhook URL and API token in the admin panel under **Settings → Integrations**. They are
+API keys are not environment variables. Set the Last.fm API key and secret, and the Coolify
+deploy webhook URL and API token, in the admin panel under **Settings → Integrations**. They are
 stored in the database, apply without a restart, and are never shown again once saved. An
 install that still has `LASTFM_API_KEY`, `LASTFM_API_SECRET` or `UPDATE_WEBHOOK_*` set has them
 copied there once on the first start of this version (with a deprecation warning in the log);
 remove the variables afterwards.
+
+![Admin settings, Integrations: Last.fm keys and the Coolify deploy webhook](landing/public/img/docs/admin-settings.webp)
+
+## Features
+
+**Server**
+- Library scan: incremental (mtime + size), live file watcher, covers (embedded or `cover.jpg`), loudness (ReplayGain tags, else EBU R128).
+- Streaming: AAC tiers Low 96 / Normal 160 / High 256 kbps, pre-built in a low-priority background job, built on first play when missing. Range requests, ETag, signed short-lived URLs. Optional original-file tier.
+- APIs: JSON API at `/api/v1` (OpenAPI at `/api/docs`), OpenSubsonic API at `/rest`.
+- Auth: argon2 passwords, JWT access + refresh tokens for apps, cookie sessions for the admin panel and the web player (separate, never interchangeable), admin/user roles, login rate limit.
+- Search: SQLite FTS5 trigram (typo-tolerant), grouped results, recent searches.
+- Synced lyrics: embedded → `.lrc` file → LRCLIB lookup, cached.
+- Home feed, liked songs, saved albums, followed artists, playlists.
+
+**Admin panel** at `/admin`
+- Dashboard, library browser (artists, albums, tracks, a *Missing metadata* filter), file manager, online metadata lookup.
+- Users and their devices, listening stats, playlists, share links, transcode queue, logs and settings.
+
+![An album in the admin library: cover, tracks, and Edit tags and Look up buttons](landing/public/img/docs/admin-library.webp)
+
+**App**
+- Login to any server URL; browse, search, queue (reorder, shuffle, repeat), Now Playing with synced lyrics and cover-tinted background.
+- Desktop playback in Rust (symphonia + rodio) with media keys / MPRIS; mobile playback via native ExoPlayer / AVPlayer with lock-screen controls.
+- Encrypted offline downloads (AES-256-GCM, key in the OS keychain), served to the player by a local decrypting server; downloads lock if the device doesn't check in for 30 days or is revoked.
+- Quality per network, sleep timer, resume where you left off.
+
+## File manager & metadata lookup
+
+![The admin file manager on the music folder, with Uploads and Trash tabs](landing/public/img/docs/admin-files.webp)
+
+The admin panel's **Files** page browses three folders: Uploads (`DATA_DIR/uploads`), the
+music folder (`MUSIC_DIR`) and the Trash (`DATA_DIR/trash`). It creates folders, renames, and
+moves, copies or deletes several items at once. Moves and renames keep library tracks with their
+likes, plays and playlists. Copies become new tracks. Existing files are never overwritten.
+Deleted items go to the Trash (one folder per delete). To restore an item, move it back. The
+Trash is never scanned. If `/music` is mounted with `:ro`, the music folder shows a read-only
+badge: you can browse it and copy files from it, but you can't change it.
+
+![Look up online for one track: candidates from MusicBrainz and iTunes, ranked by score](landing/public/img/docs/admin-lookup.webp)
+
+**Look up online** (on a track page, an album page, or selected tracks in the Library's
+*Missing metadata* filter) searches MusicBrainz, the iTunes Search API and Deezer for each
+track (no API keys). It uses the track's tags or, for untagged files, a guess from the file name
+such as `Artist/Album/NN - Title.ext` or `Artist - Title.ext`. Decorations like `(feat. X)`,
+`- Remastered 2011` or `(Official Video)` are left out of the search. Candidates from all three are ranked together by title and artist match, by how close their duration is to the file's, and official albums before compilations and bootlegs. Each is labelled by source. You see the
+changes field by field and choose which ones to apply. Tags and the cover (Cover Art Archive
+first, else the official iTunes or Deezer artwork) are written into writable files. For
+read-only files they are stored in the library database. MusicBrainz gets at most one request
+per second, iTunes one per three seconds. The **Metadata** setting turns the feature off.
+`MUSICBRAINZ_URL`, `COVERART_URL`, `ITUNES_URL` and `DEEZER_URL` override the service URLs.
+
+## Using Subsonic apps
+
+Point Symfonium, Feishin or Tempo at your server URL. Plain password login works with your
+account password. Apps that use token login (Feishin and most others) need a **Subsonic app
+password**: set one with `POST /api/v1/me/subsonic-password` (or from the admin panel's users
+page) and use that in the app.
 
 ## Updates
 
@@ -114,37 +134,6 @@ Details: [`deploy/README.md`](deploy/README.md#updates).
 **Check for updates** in Settings), then downloads, installs and restarts. Android shows a link
 to the new APK on the release page. iOS has no in-app updates.
 
-## File manager & metadata lookup
-
-The admin panel's **Files** page browses three folders: Uploads (`DATA_DIR/uploads`), the
-music folder (`MUSIC_DIR`) and the Trash (`DATA_DIR/trash`). It creates folders, renames, and
-moves, copies or deletes several items at once. Moves and renames keep library tracks with their
-likes, plays and playlists. Copies become new tracks. Existing files are never overwritten.
-Deleted items go to the Trash (one folder per delete). To restore an item, move it back. The
-Trash is never scanned. If `/music` is mounted with `:ro`, the music folder shows a read-only
-badge: you can browse it and copy files from it, but you can't change it.
-
-**Look up online** (on a track page, an album page, or selected tracks in the Library's
-*Missing metadata* filter) searches MusicBrainz, the iTunes Search API and Deezer for each
-track (no API keys), using its tags or, for untagged files, a guess from the file name such as
-`Artist/Album/NN - Title.ext` or `Artist - Title.ext`. Decorations like `(feat. X)`,
-`- Remastered 2011` or `(Official Video)` are left out of the search. Candidates from all three
-are ranked together, labelled by source, by title and artist match, how close their duration
-is to the file's, and official albums over compilations and bootlegs. You see the changes
-field by field and choose which ones to apply. Tags and the cover (Cover Art Archive first,
-else the official iTunes or Deezer artwork) are written into writable files. For read-only
-files they are stored in the library database. MusicBrainz gets at most one request per
-second, iTunes one per three seconds. The **Metadata** setting turns the feature off.
-`MUSICBRAINZ_URL`, `COVERART_URL`, `ITUNES_URL` and `DEEZER_URL` override the service URLs.
-
-## Using Subsonic apps
-
-Point Symfonium, Feishin or Tempo at your server URL. Plain password login works
-with your account password. Apps that use token login (Feishin and most others)
-need a **Subsonic app password**: set one with
-`POST /api/v1/me/subsonic-password` (or from the admin panel's users page) and use
-that in the app.
-
 ## Backups
 
 The image includes a safe snapshot command (SQLite `VACUUM INTO`):
@@ -154,6 +143,33 @@ docker compose exec mesic /app/mesic-server backup
 ```
 
 It writes `/data/backups/mesic-<timestamp>.db`. Schedule it as a Coolify scheduled task.
+Restore steps: [`deploy/README.md`](deploy/README.md#restore).
+
+## Status
+
+| Area | State |
+|---|---|
+| Server core, streaming, transcoding, lyrics | Done, tested |
+| OpenSubsonic `/rest` | Done, tested with a third-party client library |
+| Admin panel | Done, tested in a browser |
+| Web player at `/` (browse, search, play; no downloads, Connect or group play) | Done, tested in Chrome (desktop and phone-sized) |
+| Connect + group play (Jam, listen together) | Done; server tested with scripted clients, sync simulated within ~60 ms |
+| Radio, autoplay, daily mixes, Discover Weekly | Done, tested on a 120-track library |
+| Smart/collaborative playlists, share links, scrobbling, Wrapped | Done, tested |
+| Docker image + Coolify deploy | Done: 72 MB image, ~17 MB idle RAM |
+| App (desktop + mobile) | Built and unit-tested; not yet run on real phones or desktops |
+
+## What's inside
+
+| Part | Path | Stack |
+|---|---|---|
+| Server | `crates/server` | Axum, Tokio, SQLite (sqlx, WAL), lofty, symphonia, ebur128 |
+| Shared types | `crates/core` | serde types shared by server and app (incl. WebSocket messages) |
+| API client | `crates/api-client` | typed reqwest client used by the app |
+| App | `app/` | Tauri 2, SvelteKit (static), TypeScript, Tailwind |
+| Deploy | `deploy/` | Dockerfile, docker-compose, Coolify notes |
+| Website | `landing/` | static landing page and docs, served by a Cloudflare Worker |
+| CI | `.github/workflows` | tests, clippy, GHCR image, app builds |
 
 ## Development
 
@@ -167,8 +183,8 @@ cd app && npm ci && npm run check && npm test && npm run build
 npx tauri dev                                   # desktop app
 ```
 
-Building the app for Android/iOS runs in CI (`.github/workflows/app.yml`,
-start it manually for a debug APK).
+Building the app for Android/iOS runs in CI (`.github/workflows/app.yml`, start it manually for
+a debug APK).
 
 ## Releasing
 
