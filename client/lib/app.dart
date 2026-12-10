@@ -2,6 +2,8 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'core/platform/system_accent.dart';
+import 'core/platform/update_ui.dart';
 import 'core/router/router.dart';
 import 'core/theme/app_theme.dart';
 import 'core/theme/theme_settings.dart';
@@ -13,15 +15,18 @@ class MesicApp extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final router = ref.watch(routerProvider);
     final theme = ref.watch(themeSettingsProvider);
+    final accent = theme.dynamicColor ? ref.watch(systemAccentProvider).value : null;
     return MaterialApp.router(
       title: 'Mesic',
       debugShowCheckedModeBanner: false,
       routerConfig: router,
       themeMode: theme.mode,
-      theme: MesicTheme.light(),
-      darkTheme: MesicTheme.dark(trueBlack: theme.trueBlack),
+      theme: MesicTheme.light(accent: accent),
+      darkTheme: MesicTheme.dark(trueBlack: theme.trueBlack, accent: accent),
       themeAnimationDuration: const Duration(milliseconds: 280),
       scrollBehavior: const MesicScrollBehavior(),
+      // "Update available" banner over everything (core/platform/update_ui.dart).
+      builder: (context, child) => UpdateBannerHost(child: child ?? const SizedBox.shrink()),
     );
   }
 }

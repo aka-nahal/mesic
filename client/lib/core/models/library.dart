@@ -2,6 +2,7 @@
 import 'package:flutter/foundation.dart';
 
 import 'json.dart';
+import 'tier.dart';
 
 typedef Id = int;
 
@@ -403,13 +404,43 @@ class LyricsHit {
 }
 
 /// `GET tracks/{id}/stream-url` → short-lived (10 min) signed URL, already absolute here.
+/// Newer servers also say what the URL serves ([tier], [codec], [bitrateKbps], [sampleRate],
+/// [lossless]); older ones leave those null.
 @immutable
 class StreamUrl {
-  const StreamUrl({required this.url, required this.expiresAt});
+  const StreamUrl({
+    required this.url,
+    required this.expiresAt,
+    this.tier,
+    this.codec,
+    this.bitrateKbps,
+    this.sampleRate,
+    this.lossless = false,
+  });
   final String url;
 
   /// Unix seconds.
   final int expiresAt;
+  final Tier? tier;
+
+  /// "AAC" for transcoded tiers; the source codec ("FLAC", "MP3", "ALAC", ...) for originals.
+  final String? codec;
+  final int? bitrateKbps;
+
+  /// Hz (44100, 48000, 96000, ...).
+  final int? sampleRate;
+  final bool lossless;
+
+  /// The same stream description with another (e.g. resolved absolute) [url].
+  StreamUrl withUrl(String url) => StreamUrl(
+    url: url,
+    expiresAt: expiresAt,
+    tier: tier,
+    codec: codec,
+    bitrateKbps: bitrateKbps,
+    sampleRate: sampleRate,
+    lossless: lossless,
+  );
 
   DateTime get expires => DateTime.fromMillisecondsSinceEpoch(expiresAt * 1000);
 
@@ -417,7 +448,15 @@ class StreamUrl {
   bool expiresSoon({DateTime? now, Duration margin = const Duration(seconds: 30)}) =>
       expires.difference(now ?? DateTime.now()) < margin;
 
-  factory StreamUrl.fromJson(Json j) => StreamUrl(url: asString(j['url']), expiresAt: asInt(j['expires_at']));
+  factory StreamUrl.fromJson(Json j) => StreamUrl(
+    url: asString(j['url']),
+    expiresAt: asInt(j['expires_at']),
+    tier: Tier.tryParse(j['tier']),
+    codec: asStringOrNull(j['codec']),
+    bitrateKbps: asIntOrNull(j['bitrate_kbps']),
+    sampleRate: asIntOrNull(j['sample_rate']),
+    lossless: asBool(j['lossless']),
+  );
 }
 
 /// Report of a play, sent when a track ends or is skipped.

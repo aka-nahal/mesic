@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="ic_launcher_background">#FF0A0A0A</color>
+    <!-- The app's dark background (MesicColors.dark), so launch → first frame has no flash. -->
+    <color name="mesic_background">#FF09090B</color>
+</resources>

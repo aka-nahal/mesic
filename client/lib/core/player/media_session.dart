@@ -1,7 +1,7 @@
 // OS media integration through audio_service: Android media notification, lock screen,
 // headset/Bluetooth buttons and background playback; MPRIS on Linux (audio_service_mpris);
-// Now Playing on macOS. Windows has no audio_service backend: the in-app controls and
-// keyboard shortcuts still work there.
+// System Media Transport Controls on Windows (audio_service_win: media keys, the volume
+// flyout and lock screen); Now Playing on macOS.
 import 'dart:async';
 
 import 'package:audio_service/audio_service.dart';
@@ -48,7 +48,7 @@ class MesicAudioHandler extends BaseAudioHandler with SeekHandler {
         playing: s.playing,
         updatePosition: _c.position,
         bufferedPosition: _c.positionState.buffered,
-        speed: 1.0,
+        speed: s.speed,
         queueIndex: s.index < 0 ? null : s.index,
         repeatMode: switch (s.repeat) {
           QueueRepeat.off => AudioServiceRepeatMode.none,
@@ -83,6 +83,8 @@ class MesicAudioHandler extends BaseAudioHandler with SeekHandler {
   }
 
   @override
+  Future<void> setSpeed(double speed) => _c.setSpeed(speed);
+  @override
   Future<void> skipToNext() => _c.next();
   @override
   Future<void> skipToPrevious() => _c.previous();
@@ -102,9 +104,9 @@ class MesicAudioHandler extends BaseAudioHandler with SeekHandler {
 }
 
 /// Registers [handler] with the OS. Never throws: playback works without OS integration
-/// (Windows, or Linux without a D-Bus session).
+/// (e.g. Linux without a D-Bus session bus).
 Future<bool> initMediaSession(MesicAudioHandler handler) async {
-  if (kIsWeb || defaultTargetPlatform == TargetPlatform.windows) return false;
+  if (kIsWeb) return false;
   try {
     await AudioService.init(
       builder: () => handler,

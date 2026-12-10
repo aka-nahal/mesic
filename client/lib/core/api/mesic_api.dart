@@ -94,10 +94,12 @@ class MesicApi {
     Map<String, Object?>? query,
     T Function(Object? json)? parse,
     bool auth = true,
+    CancelToken? cancelToken,
   }) async {
     try {
       final res = await _dio.request<Object?>(
         path.replaceFirst(RegExp('^/+'), ''),
+        cancelToken: cancelToken,
         data: body,
         queryParameters: query == null
             ? null
@@ -113,8 +115,13 @@ class MesicApi {
     }
   }
 
-  Future<T> _get<T>(String path, T Function(Object? json) parse, {Map<String, Object?>? query, bool auth = true}) =>
-      request<T>('GET', path, query: query, parse: parse, auth: auth);
+  Future<T> _get<T>(
+    String path,
+    T Function(Object? json) parse, {
+    Map<String, Object?>? query,
+    bool auth = true,
+    CancelToken? cancelToken,
+  }) => request<T>('GET', path, query: query, parse: parse, auth: auth, cancelToken: cancelToken);
 
   Future<void> _send(String method, String path, {Object? body, Map<String, Object?>? query}) =>
       request<void>(method, path, body: body, query: query, parse: (_) {});
@@ -215,16 +222,17 @@ class MesicApi {
 
   Future<Lyrics> lyrics(Id id) => _get('tracks/$id/lyrics', _obj(Lyrics.fromJson));
 
-  Future<SearchResults> search(String q, {int? limit}) =>
-      _get('search', _obj(SearchResults.fromJson), query: {'q': q, 'limit': limit});
+  /// [cancelToken] aborts an outdated search-as-you-type request (throws [CancelledException]).
+  Future<SearchResults> search(String q, {int? limit, CancelToken? cancelToken}) =>
+      _get('search', _obj(SearchResults.fromJson), query: {'q': q, 'limit': limit}, cancelToken: cancelToken);
 
   Future<List<String>> recentSearches() => _get('search/recent', asStringList);
 
   Future<void> clearRecentSearches() => _send('DELETE', 'search/recent');
 
   /// Songs whose lyrics contain [q] (at least 3 characters).
-  Future<List<LyricsHit>> searchLyrics(String q, {int? limit}) =>
-      _get('search/lyrics', _list(LyricsHit.fromJson), query: {'q': q, 'limit': limit});
+  Future<List<LyricsHit>> searchLyrics(String q, {int? limit, CancelToken? cancelToken}) =>
+      _get('search/lyrics', _list(LyricsHit.fromJson), query: {'q': q, 'limit': limit}, cancelToken: cancelToken);
 
   Future<void> setLiked(Id trackId, bool liked) => _send(liked ? 'PUT' : 'DELETE', 'tracks/$trackId/like');
 
@@ -329,7 +337,7 @@ class MesicApi {
   /// [Tier.original] answers 403 unless the server admin allows originals.
   Future<StreamUrl> streamUrl(Id trackId, Tier tier) async {
     final s = await _get('tracks/$trackId/stream-url', _obj(StreamUrl.fromJson), query: {'tier': tier.wire});
-    return StreamUrl(url: resolve(s.url).toString(), expiresAt: s.expiresAt);
+    return s.withUrl(resolve(s.url).toString());
   }
 
   /// A group session track's stream URL (works for tracks other members queued).
@@ -339,7 +347,7 @@ class MesicApi {
       _obj(StreamUrl.fromJson),
       query: {'tier': tier.wire},
     );
-    return StreamUrl(url: resolve(s.url).toString(), expiresAt: s.expiresAt);
+    return s.withUrl(resolve(s.url).toString());
   }
 
   // ---------- stats and social ----------

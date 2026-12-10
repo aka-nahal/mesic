@@ -4,9 +4,12 @@ import 'package:material_ui/material_ui.dart';
 
 import '../auth/session.dart';
 import '../models/models.dart';
+import '../offline/offline_source.dart';
 import '../player/player_providers.dart';
 import '../router/routes.dart';
+import 'add_to_playlist.dart';
 import 'context_menu.dart';
+import 'download_button.dart';
 import 'toast.dart';
 
 /// Likes changed in this session (track id → liked), layered over `Track.liked` from the
@@ -27,7 +30,7 @@ class LikeOverrides extends Notifier<Map<Id, bool>> {
     final next = !isLiked(t);
     state = {...state, t.id: next};
     try {
-      await ref.read(apiProvider).setLiked(t.id, next);
+      await ref.read(offlineSourceProvider).setLiked(t.id, next); // queued while offline
       return next;
     } catch (_) {
       state = {...state, t.id: !next};
@@ -78,12 +81,18 @@ List<MenuAction> trackMenuActions(BuildContext context, WidgetRef ref, Track t, 
       },
     ),
     MenuAction(
+      label: 'Add to playlist',
+      icon: Icons.playlist_add_rounded,
+      onSelected: () => showAddToPlaylist(context, [t]),
+    ),
+    MenuAction(
       label: liked ? 'Remove from Liked Songs' : 'Add to Liked Songs',
       icon: liked ? Icons.favorite_rounded : Icons.favorite_border_rounded,
       onSelected: () => toggleLike(context, ref, t),
     ),
     MenuAction(label: 'Go to album', icon: Icons.album_rounded, onSelected: () => context.openAlbum(t.albumId)),
     MenuAction(label: 'Go to artist', icon: Icons.person_rounded, onSelected: () => context.openArtist(t.artistId)),
+    ...downloadMenuActions(context, ref, t),
     ...extra,
   ];
 }

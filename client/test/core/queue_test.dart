@@ -29,11 +29,11 @@ void main() {
     expect(q.index, 2);
   });
 
-  test('play next inserts after the current track, enqueue appends', () {
+  test('play next inserts after the current track, enqueue goes after the queued songs', () {
     final q = queueOf(3, start: 1);
     q.playNext([track(10), track(11)]);
     q.enqueue([track(20)]);
-    expect(ids(q), [1, 2, 10, 11, 3, 20]);
+    expect(ids(q), [1, 2, 10, 11, 20, 3]);
     expect(q.current!.id, 2);
     expect(q.upcoming!.id, 10);
   });
@@ -60,7 +60,7 @@ void main() {
     expect(ids(q).toSet(), {1, 2, 3, 4, 5, 6});
     q.enqueue([track(7)]);
     q.setShuffle(false);
-    expect(ids(q), [1, 2, 3, 4, 5, 6, 7]);
+    expect(ids(q), [1, 2, 3, 4, 7, 5, 6], reason: 'queued songs stay right after the current track');
     expect(q.current!.id, 4);
   });
 

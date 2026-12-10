@@ -2,16 +2,20 @@
 library;
 
 export '../shell/shell_state.dart' show ShellInsets, ShellInsetsContext, nowPlayingPanelProvider;
+export 'add_to_playlist.dart';
 export 'artwork.dart';
 export 'backdrop.dart';
 export 'buttons.dart';
 export 'cards.dart';
 export 'chips.dart';
 export 'context_menu.dart';
+export 'download_button.dart';
 export 'equalizer_bars.dart';
 export 'logo.dart';
+export 'offline_banner.dart';
 export 'page.dart';
 export 'placeholder_screen.dart';
+export 'playlist_artwork.dart';
 export 'pressable.dart';
 export 'seek_bar.dart';
 export 'sheet.dart';

@@ -12,6 +12,8 @@ import '../../core/theme/app_theme.dart';
 import '../../core/theme/palette.dart';
 import '../../core/theme/tokens.dart';
 import '../../core/widgets/widgets.dart';
+import '../settings/settings_state.dart';
+import 'onboarding_shell.dart';
 
 class LoginScreen extends ConsumerStatefulWidget {
   const LoginScreen({super.key});
@@ -61,13 +63,14 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
       setState(() => _serverError = reason);
       return;
     }
-    final uri = (parsed as ValidServerUrl).uri;
+    var uri = (parsed as ValidServerUrl).uri;
     setState(() {
       _busy = true;
       _serverError = null;
     });
     try {
-      final v = await ref.read(sessionProvider.notifier).probe(uri);
+      final (found, v) = await _probe(uri, typedScheme: _server.text.trim().contains('://'));
+      uri = found;
       if (!mounted) return;
       setState(() {
         _uri = uri;
@@ -95,6 +98,23 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     }
   }
 
+  /// Probes [uri]; when the user typed no scheme and it can't be reached, tries the other one
+  /// (https first for public names, http first on the LAN).
+  Future<(Uri, VersionInfo)> _probe(Uri uri, {required bool typedScheme}) async {
+    final session = ref.read(sessionProvider.notifier);
+    try {
+      return (uri, await session.probe(uri));
+    } on Object catch (e) {
+      if (typedScheme || ApiException.from(e) is! NetworkException) rethrow;
+      final other = uri.replace(scheme: uri.scheme == 'https' ? 'http' : 'https');
+      try {
+        return (other, await session.probe(other));
+      } on Object {
+        throw e;
+      }
+    }
+  }
+
   Future<void> _signIn() async {
     if (_user.text.trim().isEmpty || _pass.text.isEmpty) {
       setState(() => _loginError = 'Enter your username and password.');
@@ -104,10 +124,14 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
       _busy = true;
       _loginError = null;
     });
+    final prefs = ref.read(sharedPreferencesProvider);
     try {
+      // A device that never finished first-run setup gets it after this sign-in (router gate).
+      await markSetupPendingIfNew(prefs);
       await ref.read(sessionProvider.notifier).login(_uri!, _user.text, _pass.text);
-      // The router redirects to Home.
+      // The router redirects to setup or Home.
     } catch (e) {
+      await clearSetupPending(prefs);
       if (mounted) setState(() => _loginError = ApiException.from(e).message);
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -181,6 +205,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
       key: const ValueKey('server'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        const StepHeader(step: 1),
+        const SizedBox(height: Space.xl),
         Text('Connect to your server', style: t.titleLarge),
         const SizedBox(height: 6),
         Text('The address you open Mesic at in a browser.', style: t.body.copyWith(color: c.textSecondary)),
@@ -222,6 +248,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
         key: const ValueKey('account'),
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          StepHeader(step: 2, onBack: _busy ? null : () => setState(() => _step = _Step.server)),
+          const SizedBox(height: Space.xl),
           Text('Sign in', style: t.titleLarge),
           const SizedBox(height: Space.md),
           Container(
@@ -383,6 +411,31 @@ class _Hero extends StatelessWidget {
           title,
           const SizedBox(height: Space.xl),
           ConstrainedBox(constraints: const BoxConstraints(maxWidth: 460), child: sub),
+          const SizedBox(height: Space.x3),
+          for (final (icon, text) in const [
+            (Icons.graphic_eq_rounded, 'Choose the quality for Wi-Fi and mobile data'),
+            (Icons.devices_rounded, 'Pick up on another device where you left off'),
+            (Icons.download_for_offline_rounded, 'Download music for offline listening'),
+            (Icons.groups_rounded, 'Listen together with friends, in sync'),
+          ])
+            Padding(
+              padding: const EdgeInsets.only(bottom: Space.md),
+              child: Row(
+                children: [
+                  Container(
+                    width: 32,
+                    height: 32,
+                    decoration: BoxDecoration(
+                      color: Colors.white.withValues(alpha: 0.1),
+                      borderRadius: Radii.circular(Radii.sm),
+                    ),
+                    child: Icon(icon, size: 18, color: Colors.white),
+                  ),
+                  const SizedBox(width: Space.md),
+                  Text(text, style: t.body.copyWith(color: Colors.white.withValues(alpha: 0.85))),
+                ],
+              ),
+            ),
           const Spacer(),
           Text('Self-hosted · Open source', style: t.overline.copyWith(color: c.textSecondary)),
         ],

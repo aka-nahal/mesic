@@ -1,8 +1,8 @@
 # Mesic
 
 Self-hosted music streaming, written in Rust. One small server binary scans your library,
-streams it, and serves an admin panel and a browser web player. One Tauri app runs on Windows,
-macOS, Linux, Android and iOS. Existing Subsonic apps (Symfonium, Feishin, Tempo) work too.
+streams it, and serves an admin panel and a browser web player. A Flutter app runs on Android,
+Linux, Windows and macOS. Existing Subsonic apps (Symfonium, Feishin, Tempo) work too.
 
 [Website](https://mesic.lonedetective.moe) · [Docs](https://mesic.lonedetective.moe/docs/) · [Download](https://github.com/aka-nahal/mesic/releases/latest)
 
@@ -82,11 +82,12 @@ remove the variables afterwards.
 
 ![An album in the admin library: cover, tracks, and Edit tags and Look up buttons](landing/public/img/docs/admin-library.webp)
 
-**App**
-- Login to any server URL; browse, search, queue (reorder, shuffle, repeat), Now Playing with synced lyrics and cover-tinted background.
-- Desktop playback in Rust (symphonia + rodio) with media keys / MPRIS; mobile playback via native ExoPlayer / AVPlayer with lock-screen controls.
+**App** (Flutter, in `client/`)
+- Login to any server URL, then a short first-run setup; browse, search, queue (reorder, shuffle, repeat), Now Playing with synced lyrics and cover-tinted background.
+- Playback via just_audio (ExoPlayer on Android, libmpv on Linux and Windows, AVPlayer on macOS) with media keys, MPRIS, Windows media controls and Android lock-screen controls.
 - Encrypted offline downloads (AES-256-GCM, key in the OS keychain), served to the player by a local decrypting server; downloads lock if the device doesn't check in for 30 days or is revoked.
-- Quality per network, sleep timer, resume where you left off.
+- Quality per network, sleep timer, resume where you left off, listen together with a tap-to-calibrate latency offset.
+- `mesic://join/CODE` invite links open the app on Android and desktop.
 
 ## File manager & metadata lookup
 
@@ -130,9 +131,10 @@ GHCR and has Coolify redeploy it. **Update automatically** does this once per re
 webhook, redeploy in Coolify or run `docker compose pull && docker compose up -d`.
 Details: [`deploy/README.md`](deploy/README.md#updates).
 
-**App.** The desktop app checks for a signed update at launch (at most once a day; toggle and
-**Check for updates** in Settings), then downloads, installs and restarts. Android shows a link
-to the new APK on the release page. iOS has no in-app updates.
+**App.** The app asks GitHub for the latest release at most once a day (toggle and **Check for
+updates** under Settings, **About & updates**). On Android it downloads the new APK and hands it
+to the system installer. On desktop it shows an "update available" prompt that opens the right
+download (`.deb` or `.tar.gz` on Linux, `.zip` on Windows, `.dmg` on macOS).
 
 ## Backups
 
@@ -157,7 +159,7 @@ Restore steps: [`deploy/README.md`](deploy/README.md#restore).
 | Radio, autoplay, daily mixes, Discover Weekly | Done, tested on a 120-track library |
 | Smart/collaborative playlists, share links, scrobbling, Wrapped | Done, tested |
 | Docker image + Coolify deploy | Done: 72 MB image, ~17 MB idle RAM |
-| App (desktop + mobile) | Built and unit-tested; not yet run on real phones or desktops |
+| App (Android, Linux, Windows, macOS) | Built and widget-tested; Linux and Android debug builds run; not yet run on real phones, Windows or macOS |
 
 ## What's inside
 
@@ -166,7 +168,8 @@ Restore steps: [`deploy/README.md`](deploy/README.md#restore).
 | Server | `crates/server` | Axum, Tokio, SQLite (sqlx, WAL), lofty, symphonia, ebur128 |
 | Shared types | `crates/core` | serde types shared by server and app (incl. WebSocket messages) |
 | API client | `crates/api-client` | typed reqwest client used by the app |
-| App | `app/` | Tauri 2, SvelteKit (static), TypeScript, Tailwind |
+| App | `client/` | Flutter, Riverpod, go_router, just_audio |
+| Web player | `app/` | SvelteKit (static), TypeScript, Tailwind (the Tauri shell in `app/src-tauri` is retired) |
 | Deploy | `deploy/` | Dockerfile, docker-compose, Coolify notes |
 | Website | `landing/` | static landing page and docs, served by a Cloudflare Worker |
 | CI | `.github/workflows` | tests, clippy, GHCR image, app builds |
@@ -179,25 +182,37 @@ cargo clippy --workspace --all-targets -- -D warnings
 bash scripts/gen-test-library.sh /tmp/lib 120   # tagged test files in 5 formats
 python3 scripts/subsonic-smoke.py --url http://127.0.0.1:8080 --user admin --password secret  # pip install py-opensonic
 
-cd app && npm ci && npm run check && npm test && npm run build
-npx tauri dev                                   # desktop app
+cd app && npm ci && npm run check && npm test && npm run build   # web player
 ```
 
-Building the app for Android/iOS runs in CI (`.github/workflows/app.yml`, start it manually for
-a debug APK).
+The app needs Flutter 3.50.2. On Linux also install `clang cmake ninja-build pkg-config
+libgtk-3-dev libmpv-dev libsecret-1-dev libjsoncpp-dev`.
+
+```sh
+cd client && flutter pub get
+flutter analyze && flutter test
+flutter run -d linux                            # or windows, macos, an Android device
+flutter build apk --release                     # signed if android/key.properties exists
+```
+
+`client/android/key.properties` (git-ignored) holds `storeFile`, `storePassword`, `keyAlias` and
+`keyPassword`; CI uses the same values from the environment instead. Without either, release
+builds are signed with the debug key.
 
 ## Releasing
 
-Bump the version in `Cargo.toml` (workspace), `app/src-tauri/tauri.conf.json` and
-`app/package.json`, then `git tag vX.Y.Z && git push --tags`. CI publishes the image
-(`X.Y.Z`, `stable`) and the "Mesic vX.Y.Z" release with signed desktop bundles, `latest.json`
-and `mesic-android.apk`.
+Bump the version in `Cargo.toml` (workspace), `client/pubspec.yaml` and `app/package.json`,
+then `git tag vX.Y.Z && git push --tags`. CI publishes the image (`X.Y.Z`, `stable`) and the
+"Mesic vX.Y.Z" release with `mesic-android.apk`, `mesic-android.aab`, `mesic-linux-x64.tar.gz`,
+`mesic-linux-amd64.deb`, `mesic-windows-x64.zip` and `mesic-macos.dmg`. The app's version comes
+from the tag.
 
-Repository secrets: `TAURI_SIGNING_PRIVATE_KEY`, `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` (also
-needed for local `npx tauri build`), and `ANDROID_KEYSTORE`, `ANDROID_KEYSTORE_PASSWORD`,
-`ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`. Android only installs an update signed with the same
-keystore. Back up the updater key and the keystore: losing the updater key strands installed
-desktop apps on their current version.
+Repository secrets: `ANDROID_KEYSTORE` (base64), `ANDROID_KEYSTORE_PASSWORD`,
+`ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`. These are the same keystore the old Tauri app used,
+and the package name is still `app.mesic.player`, so the new APK installs over the old one.
+Android only installs an update signed with the same keystore: back it up. The old Tauri desktop
+app's updater reads `latest.json`, which releases no longer include; desktop users of the old app
+install the new one by hand once. The Windows and macOS builds are not code-signed.
 
 ## Contributors
 

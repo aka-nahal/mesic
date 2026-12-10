@@ -14,6 +14,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../features/now_playing/now_playing_view.dart';
+import '../../features/social/social_host.dart';
 import '../player/player_providers.dart';
 import '../router/routes.dart';
 import '../theme/app_theme.dart';
@@ -40,10 +41,12 @@ class AppShell extends ConsumerWidget {
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop) ref.read(nowPlayingPanelProvider.notifier).collapse();
       },
-      child: _ShellShortcuts(
-        child: desktop
-            ? _DesktopShell(location: location, child: child)
-            : _PhoneShell(location: location, child: child),
+      child: SocialHost(
+        child: _ShellShortcuts(
+          child: desktop
+              ? _DesktopShell(location: location, child: child)
+              : _PhoneShell(location: location, child: child),
+        ),
       ),
     );
   }
@@ -350,7 +353,7 @@ class _BottomNav extends StatelessWidget {
 // Keyboard shortcuts
 
 /// Space play/pause · ←/→ seek 5 s · Ctrl+←/→ previous/next · Ctrl+↑/↓ volume · media keys ·
-/// Esc closes the now-playing view · Ctrl+F / "/" search · Ctrl+L likes the current track.
+/// Esc closes the now-playing view · Ctrl+F / Ctrl+K / "/" search · Ctrl+L likes the current track.
 /// Ignored while a text field has focus.
 class _ShellShortcuts extends ConsumerStatefulWidget {
   const _ShellShortcuts({required this.child});
@@ -421,7 +424,8 @@ class _ShellShortcutsState extends ConsumerState<_ShellShortcuts> {
       ref.read(nowPlayingPanelProvider.notifier).collapse();
       return true;
     }
-    if ((ctrl && key == LogicalKeyboardKey.keyF) || (!ctrl && key == LogicalKeyboardKey.slash)) {
+    if ((ctrl && (key == LogicalKeyboardKey.keyF || key == LogicalKeyboardKey.keyK)) ||
+        (!ctrl && key == LogicalKeyboardKey.slash)) {
       context.goTo(AppRoutes.search);
       return true;
     }

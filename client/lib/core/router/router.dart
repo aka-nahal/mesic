@@ -18,6 +18,8 @@ import '../../features/collections/playlist_screen.dart';
 import '../../features/now_playing/lyrics_screen.dart';
 import '../../features/now_playing/queue_screen.dart';
 import '../../features/onboarding/login_screen.dart';
+import '../../features/onboarding/setup_screen.dart';
+import '../../features/settings/calibrate_screen.dart';
 import '../../features/settings/settings_screen.dart';
 import '../../features/social/friends_screen.dart';
 import '../../features/social/group_screen.dart';
@@ -25,7 +27,9 @@ import '../../features/social/join_screen.dart';
 import '../../features/social/wrapped_screen.dart';
 import '../auth/session.dart';
 import '../shell/app_shell.dart';
+import '../storage/prefs.dart';
 import '../theme/tokens.dart';
+import '../widgets/offline_banner.dart';
 import 'routes.dart';
 
 final rootNavigatorKey = GlobalKey<NavigatorState>(debugLabel: 'root');
@@ -55,13 +59,20 @@ final routerProvider = Provider<GoRouter>((ref) {
         final from = uri.queryParameters['from'];
         return (from != null && from.startsWith('/') && !from.startsWith(AppRoutes.login)) ? from : AppRoutes.home;
       }
+      // First-run setup after a new sign-in on this device (features/onboarding/setup_screen.dart).
+      if (uri.path != AppRoutes.setup && (ref.read(sharedPreferencesProvider).getBool(PrefKeys.setupPending) ?? false)) {
+        final from = uri.path == AppRoutes.home ? null : uri.toString();
+        return from == null ? AppRoutes.setup : '${AppRoutes.setup}?from=${Uri.encodeComponent(from)}';
+      }
       return null;
     },
     routes: [
       GoRoute(path: AppRoutes.login, pageBuilder: (context, state) => _fade(state, const LoginScreen())),
+      GoRoute(path: AppRoutes.setup, pageBuilder: (context, state) => _fade(state, const SetupScreen())),
+      GoRoute(path: AppRoutes.calibrate, pageBuilder: (context, state) => _fade(state, const CalibrateScreen())),
       ShellRoute(
         navigatorKey: shellNavigatorKey,
-        builder: (context, state, child) => AppShell(location: state.uri.path, child: child),
+        builder: (context, state, child) => AppShell(location: state.uri.path, child: OfflineBanner(child: child)),
         routes: [
           _r(AppRoutes.home, (s) => const HomeScreen()),
           _r(AppRoutes.search, (s) => const SearchScreen()),

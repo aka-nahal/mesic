@@ -11,15 +11,20 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../auth/session.dart';
 import '../models/models.dart';
+import '../offline/offline_source.dart';
 import '../storage/prefs.dart';
+import 'audio_settings.dart';
 import 'engine.dart';
+import 'playback_remote.dart';
 import 'player_controller.dart';
 import 'quality.dart';
 import 'queue.dart';
 
+export 'audio_settings.dart';
+export 'playback_remote.dart';
 export 'player_controller.dart' show PlayerSnapshot, PositionState;
 export 'quality.dart';
-export 'queue.dart' show QueueEntry, QueueRepeat;
+export 'queue.dart' show QueueEntry, QueueOrigin, QueueRepeat;
 
 // ---------- quality & network ----------
 
@@ -38,6 +43,7 @@ class QualityPrefsNotifier extends Notifier<QualityPrefs> {
   void setWifi(TierChoice c) => set(state.copyWith(wifi: c));
   void setMobile(TierChoice c) => set(state.copyWith(mobile: c));
   void setDownload(TierChoice c) => set(state.copyWith(download: c));
+  void setDataSaver(bool on) => set(state.copyWith(dataSaver: on));
 
   /// Sets the preference of the network type in use right now.
   void setForCurrentNetwork(TierChoice c) =>
@@ -82,10 +88,20 @@ class NetworkKindNotifier extends Notifier<NetworkKind> {
 
 // ---------- engine & controller ----------
 
+/// The engine: one just_audio player, plus a second deck created when crossfade is first used.
 final audioEngineProvider = Provider<AudioEngine>((ref) {
-  final e = JustAudioEngine();
+  final e = CrossfadeEngine(JustAudioEngine(), createDeck: JustAudioEngine.new);
   ref.onDispose(e.dispose);
   return e;
+});
+
+/// Whether this server allows Original-quality streams (`GET me`, newer servers); null while
+/// unknown. The player then knows before any 403.
+final originalAllowedProvider = FutureProvider<bool?>((ref) async {
+  final user = ref.watch(sessionProvider.select((s) => s.isSignedIn ? s.user?.id : null));
+  if (user == null) return null;
+  final me = await ref.read(apiProvider).me();
+  return me.allowOriginal;
 });
 
 final queueStoreProvider = Provider<QueueStore>((ref) => PrefsQueueStore(ref.read(sharedPreferencesProvider)));
@@ -95,8 +111,9 @@ final queueStoreProvider = Provider<QueueStore>((ref) => PrefsQueueStore(ref.rea
 final playerControllerProvider = Provider<PlayerController>((ref) {
   final c = PlayerController(
     engine: ref.read(audioEngineProvider),
-    resolveStreamUrl: (t, tier) => ref.read(apiProvider).streamUrl(t.id, tier),
-    reportPlay: (r) => ref.read(apiProvider).reportPlay(r),
+    // Offline hook (core/offline/offline_source.dart): downloaded copies first, plays queued offline.
+    resolveStreamUrl: (t, tier) => ref.read(offlineSourceProvider).streamUrl(t, tier),
+    reportPlay: (r) => ref.read(offlineSourceProvider).reportPlay(r),
     autoplayResolver: (recent) => ref.read(apiProvider).autoplay(recent, limit: 20),
     probe: probeStream,
     store: ref.read(queueStoreProvider),
@@ -104,6 +121,17 @@ final playerControllerProvider = Provider<PlayerController>((ref) {
     network: ref.read(networkKindProvider),
   );
   c.autoplay = ref.read(sharedPreferencesProvider).getBool(PrefKeys.autoplay) ?? true;
+  final audio = ref.read(audioSettingsProvider);
+  c.normalize = audio.normalize;
+  c.setCrossfade(audio.crossfade);
+  ref.listen(audioSettingsProvider, (_, next) {
+    unawaited(c.setNormalize(next.normalize));
+    c.setCrossfade(next.crossfade);
+  });
+  ref.listen(originalAllowedProvider, (_, next) {
+    final allowed = next.value;
+    if (allowed != null) unawaited(c.setOriginalAllowed(allowed));
+  });
   ref.listen(qualityPrefsProvider, (_, next) => c.setQualityPrefs(next));
   ref.listen(networkKindProvider, (_, next) => c.setNetwork(next));
   ref.listen(sessionProvider.select((s) => s.isSignedIn), (was, now) {
@@ -127,25 +155,46 @@ class PlayerNotifier extends Notifier<PlayerSnapshot> {
     return c.state;
   }
 
+  /// A group session or another Connect device driving playback (see playback_remote.dart).
+  PlaybackRemote? get _remote {
+    final r = ref.read(playbackRemoteProvider);
+    return r != null && r.handlesTransport ? r : null;
+  }
+
   /// Replaces the queue with [tracks] and plays [start] (or a random track when [shuffle]).
-  Future<void> playTracks(List<Track> tracks, {int start = 0, bool shuffle = false}) =>
-      _c.playTracks(tracks, start: start, shuffle: shuffle);
-  Future<void> playNext(List<Track> tracks) => _c.playNext(tracks);
-  Future<void> enqueue(List<Track> tracks) => _c.enqueue(tracks);
+  Future<void> playTracks(List<Track> tracks, {int start = 0, bool shuffle = false}) async {
+    if (await _remote?.playTracks(tracks, start: start, shuffle: shuffle) ?? false) return;
+    await _c.playTracks(tracks, start: start, shuffle: shuffle);
+  }
+
+  /// Replaces the queue and loads [start] at [position], playing or paused (no remote routing).
+  Future<void> playTracksAt(List<Track> tracks, {int start = 0, Duration position = Duration.zero, bool play = true}) =>
+      _c.playTracksAt(tracks, start: start, position: position, play: play);
+
+  Future<void> playNext(List<Track> tracks) async {
+    if (await _remote?.enqueue(tracks) ?? false) return;
+    await _c.playNext(tracks);
+  }
+
+  Future<void> enqueue(List<Track> tracks) async {
+    if (await _remote?.enqueue(tracks) ?? false) return;
+    await _c.enqueue(tracks);
+  }
+
   Future<void> jump(int index) => _c.jump(index);
   Future<void> remove(int index) => _c.remove(index);
   void move(int from, int to) => _c.move(from, to);
   void clearUpcoming() => _c.clearUpcoming();
 
-  Future<void> toggle() => _c.toggle();
-  Future<void> play() => _c.play();
-  Future<void> pause() => _c.pause();
-  Future<void> next() => _c.next();
-  Future<void> previous() => _c.previous();
-  Future<void> seek(Duration position) => _c.seek(position);
+  Future<void> toggle() => _remote?.toggle() ?? _c.toggle();
+  Future<void> play() => _remote?.play() ?? _c.play();
+  Future<void> pause() => _remote?.pause() ?? _c.pause();
+  Future<void> next() => _remote?.next() ?? _c.next();
+  Future<void> previous() => _remote?.previous() ?? _c.previous();
+  Future<void> seek(Duration position) => _remote?.seek(position) ?? _c.seek(position);
 
   /// Relative seek (keyboard arrows, double-tap gestures).
-  Future<void> seekBy(Duration delta) => _c.seek(_c.position + delta);
+  Future<void> seekBy(Duration delta) => seek(_c.position + delta);
   Future<void> setVolume(double volume) => _c.setVolume(volume);
   void setShuffle(bool on) => _c.setShuffle(on);
   void toggleShuffle() => _c.toggleShuffle();
@@ -154,6 +203,28 @@ class PlayerNotifier extends Notifier<PlayerSnapshot> {
 
   /// Quality for the current network type; swaps the stream mid-track keeping the position.
   void setTier(TierChoice choice) => ref.read(qualityPrefsProvider.notifier).setForCurrentNetwork(choice);
+
+  /// Puts [tracks] back at queue position [index] (undo of a removal).
+  Future<void> insertAt(int index, List<Track> tracks, {bool queued = false}) =>
+      _c.insertAt(index, tracks, queued: queued);
+
+  /// Removes only the songs the user queued ("Next up").
+  void clearQueued() => _c.clearQueued();
+
+  /// Moves queue slot [index] right after the current track.
+  void moveToNext(int index) => _c.moveToNext(index);
+
+  /// Marks queue slot [index] as user-queued ("Next up") or part of the album/playlist.
+  void setQueued(int index, bool queued) => _c.setQueued(index, queued);
+
+  /// Sleep timer: fade out and pause after [after]; null turns it off. Session only.
+  void setSleepTimer(Duration? after) => _c.setSleepTimer(after);
+
+  /// Sleep timer: pause when the current track ends.
+  void setSleepAtEndOfTrack(bool on) => _c.setSleepAtEndOfTrack(on);
+
+  /// 0.5x to 2x (session only).
+  Future<void> setSpeed(double speed) => _c.setSpeed(speed);
 
   void setAutoplay(bool on) {
     _c.autoplay = on;

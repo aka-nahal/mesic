@@ -1,0 +1,180 @@
+// Playlist page state: the detail with optimistic edits (remove, reorder, rename), and the
+// per-device smart shuffle preference with its shuffled list.
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../core/api/api_error.dart';
+import '../../../core/auth/session.dart';
+import '../../../core/models/models.dart';
+import '../../../core/shell/sidebar.dart' show sidebarPlaylistsProvider;
+import '../../../core/storage/prefs.dart';
+import '../../../core/widgets/playlist_artwork.dart';
+
+final playlistProvider = AsyncNotifierProvider.autoDispose.family<PlaylistController, PlaylistDetail, Id>(
+  PlaylistController.new,
+);
+
+/// Copy of [p] with counts recomputed from [tracks] (and optionally a new name / flag).
+Playlist playlistWith(Playlist p, {List<Track>? tracks, String? name, bool? collaborative, Object? smartRules}) =>
+    Playlist(
+      id: p.id,
+      name: name ?? p.name,
+      ownerId: p.ownerId,
+      owner: p.owner,
+      trackCount: tracks?.length ?? p.trackCount,
+      durationMs: tracks == null ? p.durationMs : tracks.fold(0, (a, t) => a + t.durationMs),
+      collaborative: collaborative ?? p.collaborative,
+      smartRules: smartRules ?? p.smartRules,
+      coverId: p.coverId,
+    );
+
+/// [list] with the item at [from] moved to [to] (server semantics: remove, then insert at
+/// [to] in the shortened list).
+List<T> moved<T>(List<T> list, int from, int to) {
+  final out = [...list];
+  final e = out.removeAt(from);
+  out.insert(to, e);
+  return out;
+}
+
+class PlaylistController extends AsyncNotifier<PlaylistDetail> {
+  PlaylistController(this.id);
+  final Id id;
+
+  @override
+  Future<PlaylistDetail> build() {
+    // Edits made elsewhere (add to playlist from any menu) refetch.
+    ref.watch(playlistRevisionProvider.select((m) => m[id]));
+    return ref.watch(apiProvider).playlist(id);
+  }
+
+  PlaylistDetail? get _now => state.value;
+
+  void _set(PlaylistDetail d) => state = AsyncData(d);
+
+  void _setTracks(List<Track> tracks) {
+    final d = _now;
+    if (d != null) _set(PlaylistDetail(playlist: playlistWith(d.playlist, tracks: tracks), tracks: tracks));
+  }
+
+  /// Other views (collage, sidebar counts) refresh without refetching this page.
+  void _notifyOthers() {
+    ref.invalidate(playlistCoverIdsProvider(id));
+    ref.invalidate(sidebarPlaylistsProvider);
+  }
+
+  /// Removes the entries at [positions] (optimistic; reverts and rethrows on failure).
+  Future<void> remove(List<int> positions) async {
+    final d = _now;
+    if (d == null || positions.isEmpty) return;
+    final drop = positions.toSet();
+    _setTracks([
+      for (var i = 0; i < d.tracks.length; i++)
+        if (!drop.contains(i)) d.tracks[i],
+    ]);
+    try {
+      await ref.read(apiProvider).playlistRemove(id, positions.toList()..sort());
+      _notifyOthers();
+    } catch (_) {
+      _set(d);
+      rethrow;
+    }
+  }
+
+  /// Puts [tracks] back at [positions] (undo of [remove]); positions ascending.
+  Future<void> restore(List<int> positions, List<Track> tracks) async {
+    final api = ref.read(apiProvider);
+    for (var i = 0; i < positions.length; i++) {
+      await api.playlistAdd(id, [tracks[i].id], position: positions[i]);
+    }
+    _notifyOthers();
+    ref.invalidateSelf();
+  }
+
+  /// Moves one entry (optimistic). [to] uses server semantics, see [moved].
+  Future<void> reorder(int from, int to) async {
+    final d = _now;
+    if (d == null || from == to) return;
+    _setTracks(moved(d.tracks, from, to));
+    try {
+      await ref.read(apiProvider).playlistReorder(id, from, to);
+      if (from < 4 || to < 4) ref.invalidate(playlistCoverIdsProvider(id));
+    } catch (_) {
+      _set(d);
+      rethrow;
+    }
+  }
+
+  Future<void> rename(String name) async {
+    final p = await ref.read(apiProvider).updatePlaylist(id, name: name);
+    final d = _now;
+    if (d != null) _set(PlaylistDetail(playlist: playlistWith(d.playlist, name: p.name), tracks: d.tracks));
+    ref.invalidate(sidebarPlaylistsProvider);
+  }
+
+  Future<void> setCollaborative(bool on) async {
+    final d = _now;
+    if (d != null) _set(PlaylistDetail(playlist: playlistWith(d.playlist, collaborative: on), tracks: d.tracks));
+    try {
+      await ref.read(apiProvider).updatePlaylist(id, collaborative: on);
+      ref.invalidate(sidebarPlaylistsProvider);
+    } catch (_) {
+      if (d != null) _set(d);
+      rethrow;
+    }
+  }
+
+  Future<void> saveRules(Map<String, Object?> rules) async {
+    await ref.read(apiProvider).updatePlaylist(id, smartRules: rules);
+    ref.invalidate(playlistCoverIdsProvider(id));
+    ref.invalidateSelf();
+    await future;
+  }
+
+  Future<void> delete() async {
+    await ref.read(apiProvider).deletePlaylist(id);
+    ref.invalidate(sidebarPlaylistsProvider);
+  }
+}
+
+// ---------- smart shuffle (per playlist, this device only) ----------
+
+/// Smart shuffle on/off for one playlist, stored on this device under [PrefKeys.smartShuffle]
+/// as `{"<id>": bool}` like the old app.
+final smartShuffleProvider = NotifierProvider.autoDispose.family<SmartShuffleSetting, bool, Id>(
+  SmartShuffleSetting.new,
+);
+
+class SmartShuffleSetting extends Notifier<bool> {
+  SmartShuffleSetting(this.id);
+  final Id id;
+
+  @override
+  bool build() => readSmartShuffle(ref.read(sharedPreferencesProvider).getJson(PrefKeys.smartShuffle), id);
+
+  /// Turns it on/off and remembers the choice.
+  Future<void> set(bool on) async {
+    state = on;
+    final prefs = ref.read(sharedPreferencesProvider);
+    await prefs.setJson(PrefKeys.smartShuffle, {...?prefs.getJson(PrefKeys.smartShuffle), '$id': on});
+  }
+
+  /// Turns it off for now without forgetting the saved choice (server can't smart shuffle).
+  void suspend() => state = false;
+}
+
+bool readSmartShuffle(Map<String, dynamic>? stored, Id id) => stored?['$id'] == true;
+
+/// The smart-shuffled order (recommendations mixed in). Null when the server has no smart
+/// shuffle. Invalidate to reshuffle.
+final smartShuffleListProvider = FutureProvider.autoDispose.family<List<ShuffleItem>?, Id>((ref, id) async {
+  try {
+    return await ref.watch(apiProvider).smartShuffle(id);
+  } on NotFoundException {
+    return null;
+  }
+});
+
+/// People who may edit a playlist (collaborators sheet).
+final playlistCollaboratorsProvider = FutureProvider.autoDispose.family<List<User>, Id>(
+  (ref, id) => ref.watch(apiProvider).playlistCollaborators(id),
+);

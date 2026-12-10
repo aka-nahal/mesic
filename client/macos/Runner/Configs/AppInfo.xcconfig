@@ -11,4 +11,4 @@ PRODUCT_NAME = Mesic
 PRODUCT_BUNDLE_IDENTIFIER = app.mesic.player
 
 // The copyright displayed in application information
-PRODUCT_COPYRIGHT = Copyright © 2026 app.mesic. All rights reserved.
+PRODUCT_COPYRIGHT = Copyright © 2026 Mesic contributors

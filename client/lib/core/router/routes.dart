@@ -9,6 +9,12 @@ import '../shell/shell_state.dart';
 abstract final class AppRoutes {
   static const login = '/login';
 
+  /// First-run setup after a new sign-in (full screen, outside the shell).
+  static const setup = '/setup';
+
+  /// "Tap on the beat" latency calibration (full screen, outside the shell).
+  static const calibrate = '/settings/calibrate';
+
   // Top-level destinations (sidebar / bottom nav): reached with `go`.
   static const home = '/';
   static const search = '/search';

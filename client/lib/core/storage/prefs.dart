@@ -21,6 +21,36 @@ abstract final class PrefKeys {
   static const autoplay = 'mesic.autoplay';
 
   /// Feature agents: add your keys here as `mesic.<feature>.<name>`.
+
+  /// Audio settings: `{crossfade_s: int, normalize: bool}` (now playing).
+  static const audio = 'mesic.nowPlaying.audio';
+
+  /// The group session this device is in (`{"code": "K7M2PQ"}`), rejoined on launch.
+  static const groupSession = 'mesic.social.group';
+
+  /// Output latency (ms) applied to group sync on this device (int).
+  static const syncLatencyMs = 'mesic.social.latencyMs';
+
+  /// Settings & onboarding: first-run setup done on this device; a fresh sign-in still owes it;
+  /// the user flipped autoplay (server default no longer applies); system accent instead of
+  /// brand pink.
+  static const onboarded = 'mesic.settings.onboarded';
+  static const setupPending = 'mesic.settings.setupPending';
+  static const autoplaySet = 'mesic.settings.autoplaySet';
+  static const dynamicColor = 'mesic.settings.dynamicColor';
+
+  /// Update checks: `{auto: bool, lastCheck: ms}` (same key and shape as the old app).
+  static const updates = 'mesic.updates';
+
+  /// Smart shuffle on/off per playlist, this device only: `{"<playlist id>": bool}` (same key
+  /// and shape as the old app).
+  static const smartShuffle = 'mesic.smartShuffle';
+
+  /// Library view: tab, sort per tab, grid/list per tab (JSON).
+  static const libraryView = 'mesic.collections.libraryView';
+
+  /// Liked Songs sort (string).
+  static const likedSort = 'mesic.collections.likedSort';
 }
 
 extension PrefsJson on SharedPreferences {

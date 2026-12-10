@@ -4,6 +4,7 @@
 // next one, preloaded for a gapless transition.
 import 'dart:async';
 import 'dart:io' show Platform;
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:just_audio/just_audio.dart';
@@ -213,6 +214,296 @@ class JustAudioEngine implements AudioEngine {
     await _completed.close();
     await _errors.close();
   }
+}
+
+/// Engines that can overlap the end of a track with the start of the next one.
+abstract interface class CrossfadeCapable {
+  /// 0 = gapless hand-over (no overlap).
+  Duration get crossfade;
+  set crossfade(Duration value);
+}
+
+/// Two decks behind one [AudioEngine]: with [crossfade] off it is the primary deck (gapless
+/// through its own playlist); with it on, the next source is preloaded paused on the other
+/// deck, started [crossfade] before the end and blended with an equal-power curve (port of
+/// the desktop engine's crossfade, app/src-tauri/src/audio_deck.rs). Only the active deck's
+/// events reach the controller; the second deck is created on first use.
+class CrossfadeEngine implements AudioEngine, CrossfadeCapable {
+  CrossfadeEngine(AudioEngine primary, {required this.createDeck, this.tick = const Duration(milliseconds: 40)}) {
+    _attach(primary);
+  }
+
+  /// Builds the second deck (another just_audio player in the app; a fake in tests).
+  final AudioEngine Function() createDeck;
+
+  /// Volume ramp step.
+  final Duration tick;
+
+  final List<AudioEngine> _decks = [];
+  final List<StreamSubscription<Object?>> _subs = [];
+  final _positions = StreamController<Duration>.broadcast();
+  final _bufferedCtl = StreamController<Duration>.broadcast();
+  final _playingCtl = StreamController<bool>.broadcast();
+  final _statesCtl = StreamController<EngineState>.broadcast();
+  final _advanced = StreamController<int>.broadcast();
+  final _completed = StreamController<void>.broadcast();
+  final _errors = StreamController<String>.broadcast();
+
+  int _active = 0;
+  Duration _crossfade = Duration.zero;
+  double _volume = 1;
+  double _speed = 1;
+
+  /// The next source the controller asked for (either mode).
+  EngineSource? _want;
+
+  /// Crossfade mode: [_want] is loaded, paused and silent, on the idle deck.
+  bool _prepared = false;
+  int _prepareSeq = 0;
+  _Fade? _fade;
+
+  AudioEngine get _deck => _decks[_active];
+  int get _idleIndex => 1 - _active;
+
+  /// Overlap in progress (for tests and traces).
+  bool get fading => _fade != null;
+
+  void _attach(AudioEngine d) {
+    final i = _decks.length;
+    _decks.add(d);
+    bool on() => i == _active;
+    _subs.addAll([
+      d.positionStream.listen((p) {
+        if (!on()) return;
+        _positions.add(p);
+        _maybeStartFade(p);
+      }),
+      d.bufferedStream.listen((b) => on() ? _bufferedCtl.add(b) : null),
+      d.playingStream.listen((v) => on() ? _playingCtl.add(v) : null),
+      d.stateStream.listen((s) => on() ? _statesCtl.add(s) : null),
+      d.advancedStream.listen((k) => on() ? _advanced.add(k) : null),
+      d.completedStream.listen((_) => on() ? _completed.add(null) : null),
+      d.errorStream.listen((e) {
+        if (on()) {
+          _errors.add(e);
+        } else if (_prepared && _want != null) {
+          // The silent next track failed to load: fall back to a plain gapless hand-over.
+          _prepared = false;
+          unawaited(_deck.setNext(_want).catchError((_) {}));
+        }
+      }),
+    ]);
+  }
+
+  AudioEngine _idleDeck() {
+    if (_decks.length < 2) {
+      final d = createDeck();
+      _attach(d);
+      unawaited(d.setSpeed(_speed).catchError((_) {}));
+    }
+    return _decks[_idleIndex];
+  }
+
+  @override
+  Duration get crossfade => _crossfade;
+
+  @override
+  set crossfade(Duration value) {
+    final v = value < Duration.zero ? Duration.zero : value;
+    if (v == _crossfade) return;
+    final wasOn = _crossfade > Duration.zero;
+    _crossfade = v;
+    final want = _want;
+    _want = null;
+    if (wasOn && v == Duration.zero) {
+      _cancelPrepared();
+    }
+    // Re-route the pending next track through the new mode.
+    unawaited(setNext(want).catchError((_) {}));
+  }
+
+  void _cancelPrepared() {
+    _prepareSeq++;
+    if (_prepared && _decks.length > 1 && _fade == null) {
+      unawaited(_decks[_idleIndex].stop().catchError((_) {}));
+    }
+    _prepared = false;
+  }
+
+  void _maybeStartFade(Duration pos) {
+    if (_crossfade <= Duration.zero || _fade != null || !_prepared || _want == null) return;
+    final d = _deck.duration;
+    if (d == null || d <= Duration.zero || !_deck.playing) return;
+    final remaining = d - pos;
+    if (remaining > _crossfade || remaining < const Duration(milliseconds: 300)) return;
+    _startFade(remaining);
+  }
+
+  void _startFade(Duration length) {
+    final next = _want!;
+    final outIndex = _active;
+    final f = _Fade(outIndex, _volume, length);
+    _want = null;
+    _prepared = false;
+    _fade = f;
+    _active = _idleIndex;
+    playerTrace(() => 'crossfade ${length.inMilliseconds} ms into ${next.key}');
+    unawaited(_deck.setVolume(0).catchError((_) {}));
+    unawaited(_deck.play().catchError((_) {}));
+    _advanced.add(next.key);
+    f.timer = Timer.periodic(tick, (_) => _step(f));
+  }
+
+  void _step(_Fade f) {
+    if (!identical(_fade, f)) return;
+    final t = f.length.inMilliseconds <= 0
+        ? 1.0
+        : (f.watch.elapsedMilliseconds / f.length.inMilliseconds).clamp(0.0, 1.0);
+    unawaited(_decks[f.out].setVolume(f.outVolume * math.cos(t * math.pi / 2)).catchError((_) {}));
+    unawaited(_deck.setVolume(_volume * math.sin(t * math.pi / 2)).catchError((_) {}));
+    if (t >= 1) _finishFade();
+  }
+
+  /// Ends an overlap at once (pause, seek, load, or the ramp finished).
+  void _finishFade() {
+    final f = _fade;
+    if (f == null) return;
+    _fade = null;
+    f.timer?.cancel();
+    unawaited(_decks[f.out].stop().catchError((_) {}));
+    unawaited(_deck.setVolume(_volume).catchError((_) {}));
+    // A next track requested during the overlap waits for the outgoing deck to free up.
+    final want = _want;
+    if (want != null && _crossfade > Duration.zero && !_prepared) {
+      _want = null;
+      unawaited(setNext(want).catchError((_) {}));
+    }
+  }
+
+  @override
+  Stream<Duration> get positionStream => _positions.stream;
+  @override
+  Duration get position => _deck.position;
+  @override
+  Duration? get duration => _deck.duration;
+  @override
+  Stream<Duration> get bufferedStream => _bufferedCtl.stream;
+  @override
+  Stream<bool> get playingStream => _playingCtl.stream;
+  @override
+  bool get playing => _deck.playing;
+  @override
+  Stream<EngineState> get stateStream => _statesCtl.stream;
+  @override
+  Stream<int> get advancedStream => _advanced.stream;
+  @override
+  Stream<void> get completedStream => _completed.stream;
+  @override
+  Stream<String> get errorStream => _errors.stream;
+
+  @override
+  Future<void> load(EngineSource current, {Duration position = Duration.zero, EngineSource? next}) async {
+    _finishFade();
+    _cancelPrepared();
+    _want = null;
+    if (_crossfade <= Duration.zero) {
+      _want = next;
+      await _deck.setVolume(_volume);
+      return _deck.load(current, position: position, next: next);
+    }
+    await _deck.setVolume(_volume);
+    await _deck.load(current, position: position);
+    if (next != null) await setNext(next);
+  }
+
+  @override
+  Future<void> setNext(EngineSource? next) async {
+    if (_crossfade <= Duration.zero) {
+      _want = next;
+      return _deck.setNext(next);
+    }
+    if (next?.key == _want?.key && next?.url == _want?.url && (_prepared || next == null)) return;
+    await _deck.setNext(null);
+    _cancelPrepared();
+    _want = next;
+    if (next == null || _fade != null) return;
+    final seq = _prepareSeq;
+    final idle = _idleDeck();
+    try {
+      await idle.setVolume(0);
+      await idle.load(next);
+      await idle.pause();
+      if (seq == _prepareSeq && identical(_want, next)) _prepared = true;
+    } catch (e) {
+      playerTrace(() => 'crossfade prepare failed: $e');
+      if (seq == _prepareSeq && identical(_want, next)) await _deck.setNext(next);
+    }
+  }
+
+  @override
+  Future<void> play() => _deck.play();
+
+  @override
+  Future<void> pause() async {
+    _finishFade();
+    await _deck.pause();
+  }
+
+  @override
+  Future<void> seek(Duration position) async {
+    _finishFade();
+    await _deck.seek(position);
+  }
+
+  @override
+  Future<void> setVolume(double volume) async {
+    _volume = volume.clamp(0.0, 1.0);
+    if (_fade == null) await _deck.setVolume(_volume);
+  }
+
+  @override
+  Future<void> setSpeed(double speed) async {
+    _speed = speed;
+    for (final d in _decks) {
+      await d.setSpeed(speed);
+    }
+  }
+
+  @override
+  Future<void> setLoopOne(bool on) => _deck.setLoopOne(on);
+
+  @override
+  Future<void> stop() async {
+    _finishFade();
+    _cancelPrepared();
+    _want = null;
+    for (final d in _decks) {
+      await d.stop();
+    }
+  }
+
+  @override
+  Future<void> dispose() async {
+    _fade?.timer?.cancel();
+    for (final s in _subs) {
+      await s.cancel();
+    }
+    for (final d in _decks) {
+      await d.dispose();
+    }
+    for (final c in [_positions, _bufferedCtl, _playingCtl, _statesCtl, _advanced, _completed, _errors]) {
+      await c.close();
+    }
+  }
+}
+
+class _Fade {
+  _Fade(this.out, this.outVolume, this.length);
+  final int out;
+  final double outVolume;
+  final Duration length;
+  final Stopwatch watch = Stopwatch()..start();
+  Timer? timer;
 }
 
 class EngineException implements Exception {

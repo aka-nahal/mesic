@@ -1,5 +1,11 @@
 name: App
 
+# A v* tag builds the Flutter app (client/) for every platform and attaches it to that tag's
+# GitHub release. The in-app updater looks for these asset names (lib/core/platform/releases.dart),
+# so keep them stable: mesic-android.apk, mesic-android.aab, mesic-linux-x64.tar.gz,
+# mesic-linux-amd64.deb, mesic-windows-x64.zip, mesic-macos.dmg.
+# workflow_dispatch builds everything as workflow artifacts without publishing.
+
 on:
   push:
     tags: ["v*"]
@@ -11,6 +17,9 @@ permissions:
 concurrency:
   group: app-${{ github.ref }}
   cancel-in-progress: true
+
+env:
+  FLUTTER_VERSION: 3.50.2
 
 jobs:
   # One published release per tag, created up front so the parallel jobs below only upload to it.
@@ -29,87 +38,18 @@ jobs:
             gh release create "$TAG" -R "$GITHUB_REPOSITORY" --verify-tag --title "Mesic $TAG" --generate-notes \
               $([[ "$TAG" == *-* ]] && echo --prerelease)
 
-  desktop:
-    name: Desktop (${{ matrix.name }})
-    needs: release
-    if: ${{ !cancelled() && needs.release.result != 'failure' }}
-    permissions:
-      contents: write # tauri-action uploads the bundles and latest.json to the release
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - name: linux
-            os: ubuntu-22.04
-            args: --bundles appimage,deb
-            rust_targets: ""
-          - name: windows
-            os: windows-latest
-            args: --bundles msi
-            rust_targets: ""
-          - name: macos
-            os: macos-latest
-            args: --target universal-apple-darwin --bundles app,dmg
-            rust_targets: aarch64-apple-darwin,x86_64-apple-darwin
-    runs-on: ${{ matrix.os }}
-    steps:
-      - uses: actions/checkout@v6
-      - name: Linux system deps
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf \
-            libasound2-dev libdbus-1-dev libssl-dev libxdo-dev
-      - uses: actions/setup-node@v6
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: app/package-lock.json
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: ${{ matrix.rust_targets }}
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: app/src-tauri -> target
-          key: ${{ matrix.name }}
-      - run: npm ci
-        working-directory: app
-      - uses: tauri-apps/tauri-action@v0
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          # Signs the updater bundles (.sig); the public key is in tauri.conf.json.
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-        with:
-          projectPath: app
-          tauriScript: npx tauri
-          args: ${{ matrix.args }}
-          tagName: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || '' }}
-          releaseName: Mesic ${{ github.ref_name }}
-          releaseDraft: false
-          prerelease: false
-          # latest.json at releases/latest/download/latest.json is the app's update feed.
-          includeUpdaterJson: true
-      - uses: actions/upload-artifact@v6
-        with:
-          name: desktop-${{ matrix.name }}
-          path: |
-            app/src-tauri/target/**/release/bundle/appimage/*.AppImage
-            app/src-tauri/target/**/release/bundle/deb/*.deb
-            app/src-tauri/target/**/release/bundle/msi/*.msi
-            app/src-tauri/target/**/release/bundle/dmg/*.dmg
-          if-no-files-found: error
-
   android:
     name: Android
     needs: release
     if: ${{ !cancelled() && needs.release.result != 'failure' }}
     permissions:
-      contents: write # attaches mesic-android.apk to the release
+      contents: write # attaches the APK and AAB to the release
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: client
     env:
-      NDK_VERSION: 27.2.12479018
+      # Same secrets (and so the same key) as the Tauri builds: the new APK installs over the old app.
       ANDROID_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }} # base64 of the .jks
       ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
       ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
@@ -120,141 +60,222 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
-      - uses: android-actions/setup-android@v3
+      - uses: subosito/flutter-action@v2
         with:
-          packages: platform-tools # the default also asks for 'tools', which new cmdline-tools no longer have
-      - name: Install NDK
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+      - name: Release keystore
+        if: env.ANDROID_KEYSTORE != ''
         run: |
-          sdkmanager --install "ndk;${NDK_VERSION}"
-          echo "NDK_HOME=${ANDROID_HOME}/ndk/${NDK_VERSION}" >> "$GITHUB_ENV"
-      - uses: actions/setup-node@v6
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: app/package-lock.json
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: app/src-tauri -> target
-          key: android
-      - run: npm ci
-        working-directory: app
-      - name: Generate Android project
-        working-directory: app
-        run: npx tauri android init --ci && bash src-tauri/mobile/android/patch.sh
-      - name: Build debug APK
-        if: github.event_name == 'workflow_dispatch'
-        working-directory: app
-        run: npx tauri android build --ci --debug --apk --target aarch64 --target armv7 --target x86_64
-      - name: Build release AAB + APK (unsigned)
-        if: startsWith(github.ref, 'refs/tags/v')
-        working-directory: app
-        run: npx tauri android build --ci --aab --apk --target aarch64 --target armv7 --target x86_64
-      - name: Sign release artifacts
-        if: startsWith(github.ref, 'refs/tags/v') && env.ANDROID_KEYSTORE != ''
-        working-directory: app/src-tauri/gen/android/app/build/outputs
-        run: |
-          set -euo pipefail
           echo "$ANDROID_KEYSTORE" | base64 -d > "$RUNNER_TEMP/release.jks"
+          echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+      - name: Version from the tag
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            echo "BUILD_ARGS=--build-name=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
+          fi
+      - run: flutter pub get
+      - name: Build APK and AAB
+        # Signed with the release key from the environment (android/app/build.gradle.kts);
+        # without it the debug key is used and nothing is published.
+        run: |
+          flutter build apk --release $BUILD_ARGS
+          flutter build appbundle --release $BUILD_ARGS
+          mkdir -p dist
+          cp build/app/outputs/flutter-apk/app-release.apk dist/mesic-android.apk
+          cp build/app/outputs/bundle/release/app-release.aab dist/mesic-android.aab
+      - name: Check the signature
+        if: env.ANDROID_KEYSTORE != ''
+        run: |
           bt=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
-          for aab in $(find bundle -name '*release*.aab'); do
-            jarsigner -keystore "$RUNNER_TEMP/release.jks" -storepass "$ANDROID_KEYSTORE_PASSWORD" \
-              -keypass "$ANDROID_KEY_PASSWORD" "$aab" "$ANDROID_KEY_ALIAS"
-          done
-          for apk in $(find apk -name '*release-unsigned.apk'); do
-            aligned="${apk%-unsigned.apk}-aligned.apk"
-            "$bt/zipalign" -f -p 4 "$apk" "$aligned"
-            "$bt/apksigner" sign --ks "$RUNNER_TEMP/release.jks" --ks-pass env:ANDROID_KEYSTORE_PASSWORD \
-              --ks-key-alias "$ANDROID_KEY_ALIAS" --key-pass env:ANDROID_KEY_PASSWORD \
-              --out "${apk%-unsigned.apk}-signed.apk" "$aligned"
-            rm "$aligned"
-          done
-          rm -f "$RUNNER_TEMP/release.jks"
-      # Stable name so the app can link releases/latest/download/mesic-android.apk. Android only
-      # installs it over the current app when it is signed with the same keystore every release.
-      - name: Attach APK to the release
+          "$bt/apksigner" verify --print-certs dist/mesic-android.apk | grep -i "certificate DN"
+      # Stable name: releases/latest/download/mesic-android.apk is what the Tauri app and this
+      # app download to update, and Android only installs it over them with the same key.
+      - name: Attach to the release
         if: startsWith(github.ref, 'refs/tags/v') && env.ANDROID_KEYSTORE != ''
-        working-directory: app/src-tauri/gen/android/app/build/outputs
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          set -euo pipefail
-          apk=$(find apk -name '*release-signed.apk' | sort | head -1)
-          cp "$apk" "$RUNNER_TEMP/mesic-android.apk"
-          gh release upload "$GITHUB_REF_NAME" "$RUNNER_TEMP/mesic-android.apk" --clobber -R "$GITHUB_REPOSITORY"
+        run: gh release upload "$GITHUB_REF_NAME" dist/mesic-android.apk dist/mesic-android.aab --clobber -R "$GITHUB_REPOSITORY"
+      - name: Forget the keystore
+        if: always()
+        run: rm -f "$RUNNER_TEMP/release.jks"
       - uses: actions/upload-artifact@v6
         with:
           name: android
-          path: |
-            app/src-tauri/gen/android/app/build/outputs/apk/**/*.apk
-            app/src-tauri/gen/android/app/build/outputs/bundle/**/*.aab
+          path: client/dist/*
           if-no-files-found: error
 
-  ios:
-    name: iOS
-    runs-on: macos-latest
-    env:
-      # Build only when signing material exists; otherwise the job is a no-op.
-      IOS_CERTIFICATE: ${{ secrets.IOS_CERTIFICATE }} # base64 .p12
-      IOS_CERTIFICATE_PASSWORD: ${{ secrets.IOS_CERTIFICATE_PASSWORD }}
-      IOS_MOBILE_PROVISION: ${{ secrets.IOS_MOBILE_PROVISION }} # base64 .mobileprovision
-      APPLE_DEVELOPMENT_TEAM: ${{ secrets.APPLE_DEVELOPMENT_TEAM }}
+  linux:
+    name: Linux
+    needs: release
+    if: ${{ !cancelled() && needs.release.result != 'failure' }}
+    permissions:
+      contents: write
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: client
     steps:
-      - id: gate
-        run: |
-          if [ -n "$IOS_CERTIFICATE" ] && [ -n "$IOS_MOBILE_PROVISION" ] && [ -n "$APPLE_DEVELOPMENT_TEAM" ]; then
-            echo "enabled=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "enabled=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::iOS signing secrets not set; skipping iOS build."
-          fi
       - uses: actions/checkout@v6
-        if: steps.gate.outputs.enabled == 'true'
-      - uses: actions/setup-node@v6
-        if: steps.gate.outputs.enabled == 'true'
+      - uses: subosito/flutter-action@v2
         with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: app/package-lock.json
-      - uses: dtolnay/rust-toolchain@stable
-        if: steps.gate.outputs.enabled == 'true'
-        with:
-          targets: aarch64-apple-ios
-      - uses: Swatinem/rust-cache@v2
-        if: steps.gate.outputs.enabled == 'true'
-        with:
-          workspaces: app/src-tauri -> target
-          key: ios
-      - name: Install signing certificate and provisioning profile
-        if: steps.gate.outputs.enabled == 'true'
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+      - name: Build deps
         run: |
-          kc="$RUNNER_TEMP/signing.keychain-db"
-          kc_pw="$(openssl rand -hex 16)"
-          echo "$IOS_CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/cert.p12"
-          security create-keychain -p "$kc_pw" "$kc"
-          security set-keychain-settings -lut 21600 "$kc"
-          security unlock-keychain -p "$kc_pw" "$kc"
-          security import "$RUNNER_TEMP/cert.p12" -P "$IOS_CERTIFICATE_PASSWORD" -A -t cert -f pkcs12 -k "$kc"
-          security set-key-partition-list -S apple-tool:,apple: -k "$kc_pw" "$kc"
-          security list-keychains -d user -s "$kc" $(security list-keychains -d user | tr -d '"')
-          rm -f "$RUNNER_TEMP/cert.p12"
-          profiles="$HOME/Library/MobileDevice/Provisioning Profiles"
-          mkdir -p "$profiles"
-          echo "$IOS_MOBILE_PROVISION" | base64 --decode > "$RUNNER_TEMP/profile.mobileprovision"
-          uuid="$(security cms -D -i "$RUNNER_TEMP/profile.mobileprovision" | plutil -extract UUID raw -)"
-          mv "$RUNNER_TEMP/profile.mobileprovision" "$profiles/$uuid.mobileprovision"
-      - name: Build IPA
-        if: steps.gate.outputs.enabled == 'true'
-        working-directory: app
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev \
+            libmpv-dev libsecret-1-dev libjsoncpp-dev
+      - name: Version
         run: |
-          npm ci
-          npx tauri ios init --ci
-          npx tauri ios build --ci
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            echo "VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
+            echo "BUILD_ARGS=--build-name=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
+          else
+            echo "VERSION=$(sed -n 's/^version: *\([^+]*\).*/\1/p' pubspec.yaml)" >> "$GITHUB_ENV"
+          fi
+      - run: flutter pub get
+      - run: flutter build linux --release $BUILD_ARGS
+      - name: Tarball
+        run: |
+          mkdir -p dist
+          tar -C build/linux/x64/release -czf dist/mesic-linux-x64.tar.gz --transform 's,^bundle,mesic,' bundle
+      - name: Debian package
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/deb"
+          mkdir -p "$root/DEBIAN" "$root/opt" "$root/usr/bin" "$root/usr/share/applications" \
+            "$root/usr/share/icons/hicolor/512x512/apps"
+          cp -r build/linux/x64/release/bundle "$root/opt/mesic"
+          ln -s /opt/mesic/mesic "$root/usr/bin/mesic"
+          cp linux/runner/app_icon.png "$root/usr/share/icons/hicolor/512x512/apps/app.mesic.player.png"
+          cat > "$root/usr/share/applications/app.mesic.player.desktop" <<'DESKTOP'
+          [Desktop Entry]
+          Type=Application
+          Name=Mesic
+          GenericName=Music player
+          Comment=Your music, your server
+          Exec=/opt/mesic/mesic %u
+          Icon=app.mesic.player
+          Terminal=false
+          Categories=AudioVideo;Audio;Player;
+          MimeType=x-scheme-handler/mesic;
+          StartupWMClass=app.mesic.player
+          DESKTOP
+          cat > "$root/DEBIAN/control" <<CONTROL
+          Package: mesic
+          Version: ${VERSION}
+          Architecture: amd64
+          Maintainer: Mesic <noreply@github.com>
+          Depends: libgtk-3-0t64 | libgtk-3-0, libmpv2, libsecret-1-0, libjsoncpp25
+          Section: sound
+          Priority: optional
+          Homepage: https://github.com/${GITHUB_REPOSITORY}
+          Description: Music player for your self-hosted Mesic server
+           Streams your Mesic library in the quality you choose, with offline downloads,
+           lyrics and listening together.
+          CONTROL
+          dpkg-deb --build --root-owner-group "$root" dist/mesic-linux-amd64.deb
+          dpkg-deb --info dist/mesic-linux-amd64.deb
+      - name: Attach to the release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release upload "$GITHUB_REF_NAME" dist/* --clobber -R "$GITHUB_REPOSITORY"
       - uses: actions/upload-artifact@v6
-        if: steps.gate.outputs.enabled == 'true'
         with:
-          name: ios
-          path: app/src-tauri/gen/apple/build/**/*.ipa
+          name: linux
+          path: client/dist/*
+          if-no-files-found: error
+
+  windows:
+    name: Windows
+    needs: release
+    if: ${{ !cancelled() && needs.release.result != 'failure' }}
+    permissions:
+      contents: write
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: client
+        shell: bash
+    steps:
+      - uses: actions/checkout@v6
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+      - name: Version from the tag
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            echo "BUILD_ARGS=--build-name=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
+          fi
+      - run: flutter pub get
+      - run: flutter build windows --release $BUILD_ARGS
+      - name: Zip
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Copy-Item -Recurse build/windows/x64/runner/Release "$env:RUNNER_TEMP/Mesic"
+          Compress-Archive -Path "$env:RUNNER_TEMP/Mesic" -DestinationPath dist/mesic-windows-x64.zip
+      - name: Attach to the release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release upload "$GITHUB_REF_NAME" dist/mesic-windows-x64.zip --clobber -R "$GITHUB_REPOSITORY"
+      - uses: actions/upload-artifact@v6
+        with:
+          name: windows
+          path: client/dist/*
+          if-no-files-found: error
+
+  macos:
+    name: macOS
+    needs: release
+    if: ${{ !cancelled() && needs.release.result != 'failure' }}
+    permissions:
+      contents: write
+    runs-on: macos-latest
+    defaults:
+      run:
+        working-directory: client
+    steps:
+      - uses: actions/checkout@v6
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+      - name: Version from the tag
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            echo "BUILD_ARGS=--build-name=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
+          fi
+      - run: flutter pub get
+      # Release builds are universal (arm64 + x86_64). Not notarized: first launch needs
+      # right-click > Open (or System Settings > Privacy & Security > Open Anyway).
+      - run: flutter build macos --release $BUILD_ARGS
+      - name: Disk image
+        run: |
+          set -euo pipefail
+          app=build/macos/Build/Products/Release/Mesic.app
+          lipo -archs "$app/Contents/MacOS/Mesic"
+          stage="$RUNNER_TEMP/dmg"
+          mkdir -p "$stage" dist
+          cp -R "$app" "$stage/"
+          ln -s /Applications "$stage/Applications"
+          hdiutil create -volname Mesic -srcfolder "$stage" -ov -format UDZO dist/mesic-macos.dmg
+      - name: Attach to the release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release upload "$GITHUB_REF_NAME" dist/mesic-macos.dmg --clobber -R "$GITHUB_REPOSITORY"
+      - uses: actions/upload-artifact@v6
+        with:
+          name: macos
+          path: client/dist/*
           if-no-files-found: error

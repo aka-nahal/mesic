@@ -11,6 +11,10 @@ import '../../core/theme/palette.dart';
 import '../../core/theme/tokens.dart';
 import '../../core/util/format.dart';
 import '../../core/widgets/widgets.dart';
+import '../social/group/lobby.dart' show showStartGroupSheet;
+import 'widgets/collection_common.dart' show shareLink;
+import 'widgets/track_row.dart';
+import 'widgets/track_selection.dart';
 
 final albumDetailProvider = FutureProvider.autoDispose.family<AlbumDetail, Id>(
   (ref, id) => ref.watch(apiProvider).album(id),
@@ -64,12 +68,26 @@ class AlbumScreen extends ConsumerWidget {
   }
 }
 
-class _AlbumView extends ConsumerWidget {
+class _AlbumView extends ConsumerStatefulWidget {
   const _AlbumView({required this.detail});
   final AlbumDetail detail;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_AlbumView> createState() => _AlbumViewState();
+}
+
+class _AlbumViewState extends ConsumerState<_AlbumView> {
+  final _selection = TrackSelection();
+
+  @override
+  void dispose() {
+    _selection.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final detail = widget.detail;
     final album = detail.album;
     final tracks = detail.tracks;
     final c = context.colors;
@@ -105,17 +123,19 @@ class _AlbumView extends ConsumerWidget {
       }
       lastDisc = disc;
       rows.add(
-        TrackTile(
+        CollectionTrackRow(
           track: t,
+          index: i,
+          selection: _selection,
           number: t.trackNo ?? i + 1,
           showArtwork: false,
           showArtist: t.artist != album.artist,
-          onTap: () => play(i),
+          onPlay: () => play(i),
         ),
       );
     }
 
-    return MesicPage(
+    final page = MesicPage(
       title: album.title,
       barColor: barColor,
       revealAt: desktop ? 300 : (width * 0.62).clamp(0, 300) + 220,
@@ -144,6 +164,12 @@ class _AlbumView extends ConsumerWidget {
         ),
         SliverToBoxAdapter(child: _MoreBy(album: album)),
       ],
+    );
+    return SelectionScope(
+      selection: _selection,
+      length: tracks.length,
+      actions: () => standardBulkActions(context, ref, tracks),
+      child: ListenableBuilder(listenable: _selection, builder: (context, _) => page),
     );
   }
 }
@@ -268,9 +294,26 @@ class _Actions extends ConsumerWidget {
       MenuAction(label: 'Play next', icon: Icons.playlist_play_rounded, onSelected: () => player.playNext(tracks)),
       MenuAction(label: 'Add to queue', icon: Icons.queue_music_rounded, onSelected: () => player.enqueue(tracks)),
       MenuAction(
+        label: 'Add to playlist',
+        icon: Icons.playlist_add_rounded,
+        enabled: tracks.isNotEmpty,
+        onSelected: () => showAddToPlaylist(context, tracks),
+      ),
+      MenuAction(
         label: 'Go to artist',
         icon: Icons.person_rounded,
         onSelected: () => context.openArtist(album.artistId),
+      ),
+      MenuAction(
+        label: 'Start a group session',
+        icon: Icons.groups_rounded,
+        enabled: tracks.isNotEmpty,
+        onSelected: () => showStartGroupSheet(context, tracks: tracks, from: album.title),
+      ),
+      MenuAction(
+        label: 'Share',
+        icon: Icons.ios_share_rounded,
+        onSelected: () => shareLink(context, ref, ShareKind.album, album.id),
       ),
     ];
     return Padding(
@@ -297,6 +340,17 @@ class _Actions extends ConsumerWidget {
               }
             },
           ),
+          if (tracks.isNotEmpty)
+            DownloadButton(
+              DownloadKind.album,
+              album.id,
+              tracks: tracks,
+              title: album.title,
+              subtitle: album.artist,
+              coverId: album.coverId,
+              size: 44,
+              color: c.textSecondary,
+            ),
           Builder(
             builder: (ctx) => CircleIconButton(
               icon: Icons.more_horiz_rounded,

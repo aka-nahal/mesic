@@ -12,15 +12,23 @@ enum Role {
 
 @immutable
 class User {
-  const User({required this.id, required this.username, this.role = Role.user});
+  const User({required this.id, required this.username, this.role = Role.user, this.allowOriginal});
   final Id id;
   final String username;
   final Role role;
 
+  /// `GET me` only (newer servers): whether Original-quality streams are allowed. Null when
+  /// unknown (login answers, older servers).
+  final bool? allowOriginal;
+
   bool get isAdmin => role == Role.admin;
 
-  factory User.fromJson(Json j) =>
-      User(id: asInt(j['id']), username: asString(j['username']), role: Role.parse(j['role']));
+  factory User.fromJson(Json j) => User(
+    id: asInt(j['id']),
+    username: asString(j['username']),
+    role: Role.parse(j['role']),
+    allowOriginal: j['allow_original'] is bool ? j['allow_original'] as bool : null,
+  );
   Json toJson() => {'id': id, 'username': username, 'role': role.name};
 }
 

@@ -3,6 +3,7 @@
 import 'dart:ui' show lerpDouble;
 
 import 'package:flutter/services.dart';
+import 'package:material_color_utilities/material_color_utilities.dart' show Hct;
 import 'package:material_ui/material_ui.dart';
 
 import 'tokens.dart';
@@ -117,7 +118,7 @@ class MesicColors extends ThemeExtension<MesicColors> {
   );
 
   @override
-  MesicColors copyWith({Color? accent}) => MesicColors(
+  MesicColors copyWith({Color? accent, Color? accentStrong, Color? accentSoft}) => MesicColors(
     brightness: brightness,
     background: background,
     surface: surface,
@@ -129,9 +130,9 @@ class MesicColors extends ThemeExtension<MesicColors> {
     textSecondary: textSecondary,
     textTertiary: textTertiary,
     accent: accent ?? this.accent,
-    accentStrong: accentStrong,
+    accentStrong: accentStrong ?? this.accentStrong,
     onAccent: onAccent,
-    accentSoft: accentSoft,
+    accentSoft: accentSoft ?? this.accentSoft,
     success: success,
     warning: warning,
     danger: danger,
@@ -281,8 +282,20 @@ extension MesicThemeContext on BuildContext {
 }
 
 abstract final class MesicTheme {
-  static ThemeData dark({bool trueBlack = false}) => _build(MesicColors.dark(trueBlack: trueBlack));
-  static ThemeData light() => _build(MesicColors.light);
+  /// [accent]: optional system accent (Settings > Appearance > Dynamic colour) replacing brand pink.
+  static ThemeData dark({bool trueBlack = false, Color? accent}) =>
+      _build(_seeded(MesicColors.dark(trueBlack: trueBlack), accent));
+  static ThemeData light({Color? accent}) => _build(_seeded(MesicColors.light, accent));
+
+  /// Re-tones [seed] to sit where brand pink does (vivid mid tone), so white text stays legible.
+  static MesicColors _seeded(MesicColors c, Color? seed) {
+    if (seed == null) return c;
+    final hct = Hct.fromInt(seed.toARGB32());
+    final chroma = hct.chroma < 36 ? 36.0 : hct.chroma;
+    final accent = Color(Hct.from(hct.hue, chroma, 48).toInt());
+    final strong = Color(Hct.from(hct.hue, chroma, c.isDark ? 62 : 38).toInt());
+    return c.copyWith(accent: accent, accentStrong: strong, accentSoft: accent.withValues(alpha: c.isDark ? 0.2 : 0.12));
+  }
 
   static ThemeData _build(MesicColors c) {
     final t = MesicText.of(c);

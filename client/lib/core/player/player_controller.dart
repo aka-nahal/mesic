@@ -49,6 +49,10 @@ class PlayerSnapshot {
     this.error,
     this.originalAllowed = true,
     this.ended = false,
+    this.switching = false,
+    this.speed = 1.0,
+    this.sleepAt,
+    this.sleepAtEndOfTrack = false,
   });
 
   final List<QueueEntry> queue;
@@ -70,6 +74,20 @@ class PlayerSnapshot {
 
   /// The queue ran out; Play restarts the current track.
   final bool ended;
+
+  /// A quality change is swapping the stream mid-track (position is kept).
+  final bool switching;
+
+  /// Playback speed (1.0 = normal).
+  final double speed;
+
+  /// Sleep timer: playback fades out and pauses at this time (session only).
+  final DateTime? sleepAt;
+
+  /// Sleep timer: pause when the current track ends.
+  final bool sleepAtEndOfTrack;
+
+  bool get sleepTimerOn => sleepAt != null || sleepAtEndOfTrack;
 
   QueueEntry? get currentEntry => index >= 0 && index < queue.length ? queue[index] : null;
   Track? get track => currentEntry?.track;
@@ -151,9 +169,40 @@ class PlayerController {
   NetworkKind _network;
   bool _originalAllowed = true;
   double _volume = 1.0;
+  double _speed = 1.0;
 
-  /// Apply ReplayGain / R128 track gain (attenuation only).
+  /// Extra volume factor for fades (quality swap, sleep timer).
+  double _fadeFactor = 1.0;
+  bool _switching = false;
+
+  /// Auto's own ceiling after stalls (null = none).
+  Tier? _autoCap;
+  final List<DateTime> _stalls = [];
+  DateTime? _lastStall;
+  Timer? _stallTimer;
+
+  DateTime? _sleepAt;
+  bool _sleepEndOfTrack = false;
+  Timer? _sleepTimer;
+
+  /// Apply ReplayGain / R128 track gain (see [setNormalize]).
   bool normalize = true;
+
+  /// Volume ramp around a mid-track quality swap (0 in tests).
+  Duration swapFade = const Duration(milliseconds: 180);
+
+  /// Fade-out before the sleep timer pauses.
+  Duration sleepFade = const Duration(seconds: 8);
+
+  /// Auto steps down a tier when one stall lasts this long...
+  Duration stallTimeout = const Duration(seconds: 4);
+
+  /// ...or after this many stalls within [stallWindow].
+  int stallLimit = 3;
+  Duration stallWindow = const Duration(minutes: 1);
+
+  /// Auto tries its usual tier again on a new track after this long without stalls.
+  Duration autoRecovery = const Duration(minutes: 10);
 
   /// Keep playing similar tracks when the queue runs out.
   bool autoplay = true;
@@ -203,6 +252,20 @@ class PlayerController {
     _report(finished: false);
     _q.setTracks(tracks, start: start, shuffle: shuffle);
     await _loadCurrent(Duration.zero, autoplay: true);
+  }
+
+  /// Replaces the queue with [tracks] and loads [start] at [position], playing or paused
+  /// (Connect hand-over, group sessions joining mid-track).
+  Future<void> playTracksAt(
+    List<Track> tracks, {
+    int start = 0,
+    Duration position = Duration.zero,
+    bool play = true,
+  }) async {
+    if (tracks.isEmpty) return;
+    _report(finished: false);
+    _q.setTracks(tracks, start: start);
+    await _loadCurrent(position, autoplay: play);
   }
 
   /// Inserts right after the current track.
@@ -270,6 +333,35 @@ class PlayerController {
     for (var i = _q.length - 1; i > _q.index; i--) {
       _q.remove(i);
     }
+    _changed();
+  }
+
+  /// Puts [tracks] back at queue position [index] (undo of a removal).
+  Future<void> insertAt(int index, List<Track> tracks, {bool queued = false}) async {
+    final empty = _q.isEmpty;
+    _q.insertAt(index, tracks, origin: queued ? QueueOrigin.queued : QueueOrigin.context);
+    await _afterAdd(empty);
+  }
+
+  /// Removes only the songs the user queued ("Next up"), keeping the rest of the album/playlist.
+  void clearQueued() {
+    _q.removeUpcoming((e) => e.isQueued);
+    _changed();
+  }
+
+  /// Moves slot [i] right after the current track as a queued song ("Play next" from the queue).
+  void moveToNext(int i) {
+    if (i <= _q.index || i >= _q.length) return;
+    final key = _q.items[i].key;
+    _q.move(i, _q.index + 1);
+    _q.setOrigin(_q.items.indexWhere((e) => e.key == key), QueueOrigin.queued);
+    _changed();
+  }
+
+  /// Marks slot [i] as queued by the user or as part of the album/playlist (after a drag
+  /// between the queue's sections).
+  void setQueued(int i, bool queued) {
+    _q.setOrigin(i, queued ? QueueOrigin.queued : QueueOrigin.context);
     _changed();
   }
 
@@ -355,10 +447,10 @@ class PlayerController {
   // ---------- quality ----------
 
   /// Sets the preference for the current network type and swaps the stream if needed.
-  Future<void> setTier(TierChoice choice) =>
-      setQualityPrefs(_network == NetworkKind.mobile ? _prefs.copyWith(mobile: choice) : _prefs.copyWith(wifi: choice));
+  Future<void> setTier(TierChoice choice) => setQualityPrefs(_prefs.withChoice(_network, choice));
 
   Future<void> setQualityPrefs(QualityPrefs prefs) async {
+    if (prefs.forNetwork(_network) != _prefs.forNetwork(_network)) _autoCap = null;
     _prefs = prefs;
     await _applyQuality();
   }
@@ -366,11 +458,102 @@ class PlayerController {
   Future<void> setNetwork(NetworkKind network) async {
     if (network == _network) return;
     _network = network;
+    _autoCap = null;
+    _stalls.clear();
     if (network != NetworkKind.offline) await _applyQuality();
   }
 
+  /// What the server says about originals (`GET me`), so selectors know before any 403.
+  Future<void> setOriginalAllowed(bool allowed) async {
+    if (allowed == _originalAllowed) return;
+    _originalAllowed = allowed;
+    await _applyQuality();
+  }
+
+  bool get originalAllowed => _originalAllowed;
+
   /// The tier the current track would stream at right now.
-  Tier get effectiveTier => resolveStreamTier(_prefs, _network, originalAllowed: _originalAllowed);
+  Tier get effectiveTier => resolveStreamTier(_prefs, _network, originalAllowed: _originalAllowed, autoCap: _autoCap);
+
+  /// The tier the current choice gives without Auto's stall limit.
+  Tier get _uncappedTier => resolveStreamTier(_prefs, _network, originalAllowed: _originalAllowed);
+
+  bool get _dataSaverActive => _prefs.dataSaver && _network == NetworkKind.mobile;
+
+  bool get _lowered => effectiveTier != _uncappedTier;
+
+  // ---------- audio ----------
+
+  /// ReplayGain / R128 normalisation on or off (applies at once).
+  Future<void> setNormalize(bool on) async {
+    normalize = on;
+    await _applyVolume();
+  }
+
+  /// Overlap between tracks (0 = gapless). No-op on engines without crossfade.
+  void setCrossfade(Duration d) {
+    if (_engine case final CrossfadeCapable e) e.crossfade = d;
+  }
+
+  Duration get crossfade => switch (_engine) {
+    final CrossfadeCapable e => e.crossfade,
+    _ => Duration.zero,
+  };
+
+  bool get supportsCrossfade => _engine is CrossfadeCapable;
+
+  Future<void> setSpeed(double speed) async {
+    _speed = speed.clamp(0.5, 2.0);
+    await _engine.setSpeed(_speed);
+    _changed(persist: false);
+  }
+
+  /// Sleep timer: fade out and pause after [after] (null turns it off). Session only.
+  void setSleepTimer(Duration? after) {
+    _sleepTimer?.cancel();
+    _sleepTimer = null;
+    _sleepEndOfTrack = false;
+    _sleepAt = after == null ? null : _now().add(after);
+    if (after != null) _sleepTimer = Timer(after, () => unawaited(_sleepNow()));
+    _changed(persist: false);
+  }
+
+  /// Sleep timer: pause when the current track ends ([on] false turns it off).
+  void setSleepAtEndOfTrack(bool on) {
+    _sleepTimer?.cancel();
+    _sleepTimer = null;
+    _sleepAt = null;
+    _sleepEndOfTrack = on;
+    _changed(persist: false);
+  }
+
+  Future<void> _sleepNow() async {
+    _sleepTimer = null;
+    _sleepAt = null;
+    if (_playing) {
+      await _fadeTo(0, sleepFade);
+      await pause();
+      _fadeFactor = 1;
+      await _applyVolume();
+    }
+    _changed(persist: false);
+  }
+
+  /// Ramps the fade factor to [target] over [d].
+  Future<void> _fadeTo(double target, Duration d) async {
+    const steps = 12;
+    if (d <= Duration.zero) {
+      _fadeFactor = target;
+      return _applyVolume();
+    }
+    final from = _fadeFactor;
+    for (var i = 1; i <= steps; i++) {
+      await Future<void>.delayed(d ~/ steps);
+      if (_disposed) return;
+      _fadeFactor = from + (target - from) * i / steps;
+      await _applyVolume();
+    }
+  }
 
   Future<void> _applyQuality() async {
     final entry = _q.currentEntry;
@@ -383,14 +566,12 @@ class PlayerController {
     // The preloaded next track was signed for the old tier.
     _preloaded = null;
     if (effectiveTier == loaded.tier) {
-      loaded.quality = StreamQuality(
-        tier: loaded.tier,
+      loaded.quality = loaded.quality.copyWith(
         choice: choice,
         network: _network,
-        codec: loaded.quality.codec,
-        kbps: loaded.quality.kbps,
-        estimated: loaded.quality.estimated,
-        fellBack: loaded.quality.fellBack,
+        lowered: _lowered,
+        dataSaver: _dataSaverActive,
+        fellBack: !_originalAllowed && choice.tier == Tier.original && !_dataSaverActive,
       );
       await _engine.setNext(null);
       return _changed(persist: false);
@@ -402,14 +583,19 @@ class PlayerController {
   /// at the position reached by then. Not a new play: listen time carries on.
   Future<void> _swapStream(QueueEntry entry) async {
     final seq = ++_loadSeq;
-    _buffering = true;
+    _switching = true;
     _changed(persist: false);
     try {
       final r = await _resolve(entry);
       if (seq != _loadSeq || _disposed) return;
       final wasPlaying = _playing;
+      // A short dip instead of a click: fade out, swap at the position reached, fade in.
+      if (wasPlaying) await _fadeTo(0, swapFade);
+      if (seq != _loadSeq || _disposed) return;
       final at = _engine.position;
+      _buffering = true;
       _engineLoaded = false;
+      _changed(persist: false);
       await _engine.load(
         EngineSource(key: entry.key, url: r.uri),
         position: at,
@@ -424,10 +610,18 @@ class PlayerController {
       await _applyVolume();
       if (wasPlaying) await _engine.play();
       _probe(r);
+      if (wasPlaying) await _fadeTo(1, swapFade);
     } catch (e) {
       if (seq == _loadSeq) _error = _message(e);
     } finally {
-      if (seq == _loadSeq) _buffering = false;
+      if (_fadeFactor != 1 && !_disposed) {
+        _fadeFactor = 1;
+        unawaited(_applyVolume());
+      }
+      if (seq == _loadSeq) {
+        _buffering = false;
+        _switching = false;
+      }
       _changed(persist: false);
     }
   }
@@ -445,8 +639,8 @@ class PlayerController {
 
   Future<_Resolved> _resolve(QueueEntry entry) async {
     final choice = _prefs.forNetwork(_network);
-    var tier = resolveTier(choice, _network, originalAllowed: _originalAllowed);
-    var fellBack = !_originalAllowed && choice.tier == Tier.original;
+    var tier = effectiveTier;
+    var fellBack = !_originalAllowed && choice.tier == Tier.original && !_dataSaverActive;
     StreamUrl url;
     try {
       url = await resolveStreamUrl(entry.track, tier);
@@ -463,11 +657,20 @@ class PlayerController {
       track: entry.track,
       url: url,
       tier: tier,
-      quality: StreamQuality.forTier(tier, choice, _network, fellBack: fellBack),
+      quality: StreamQuality.fromStream(
+        url,
+        tier,
+        choice,
+        _network,
+        fellBack: fellBack,
+        lowered: _lowered,
+        dataSaver: _dataSaverActive,
+      ),
     );
   }
 
   Future<void> _loadCurrent(Duration start, {required bool autoplay}) async {
+    _maybeRecoverAuto();
     playerTrace(() => 'load ${_q.current?.title} at $start (autoplay $autoplay, tier $effectiveTier)');
     final entry = _q.currentEntry;
     if (entry == null) return;
@@ -560,7 +763,7 @@ class PlayerController {
   Future<void> _preloadNext() async {
     if (!_engineLoaded || _stopped || _preloading || _disposed) return;
     final loaded = _loaded;
-    final upcoming = _q.repeat == QueueRepeat.one ? null : _q.upcomingEntry;
+    final upcoming = _q.repeat == QueueRepeat.one || _sleepEndOfTrack ? null : _q.upcomingEntry;
     final want = upcoming == null || loaded == null || upcoming.key == loaded.key ? null : upcoming;
     final pre = _preloaded;
     if (want == null) {
@@ -622,6 +825,11 @@ class PlayerController {
     _recoveries = 0;
     unawaited(_applyVolume());
     if (_loaded != null) _probe(_loaded!);
+    if (_sleepEndOfTrack) {
+      _sleepEndOfTrack = false;
+      _playing = false;
+      unawaited(_engine.pause());
+    }
     _changed();
   }
 
@@ -629,6 +837,12 @@ class PlayerController {
     playerTrace(() => 'completed at $_position/$_duration');
     if (!_engineLoaded || _stopped) return;
     _report(finished: true);
+    if (_sleepEndOfTrack) {
+      // Sleep timer "end of track": stop here, ready to play the next song.
+      _sleepEndOfTrack = false;
+      if (_q.advance(auto: false)) return _loadCurrent(Duration.zero, autoplay: false);
+      return _stop();
+    }
     if (_q.advance(auto: true)) {
       await _loadCurrent(Duration.zero, autoplay: true);
     } else {
@@ -661,10 +875,53 @@ class PlayerController {
   void _onEngineState(EngineState s) {
     if (!_engineLoaded) return;
     final b = s == EngineState.loading || s == EngineState.buffering;
+    if (b && !_buffering) _onStall();
+    if (!b) {
+      _stallTimer?.cancel();
+      _stallTimer = null;
+    }
     if (b != _buffering) {
       _buffering = b;
       _changed(persist: false);
     }
+  }
+
+  /// The stream stopped to buffer mid-track. Auto steps down a tier when one stall drags on
+  /// or they keep coming; fixed choices are left alone.
+  void _onStall() {
+    if (!_playing || _switching || _position < const Duration(seconds: 1)) return;
+    final now = _now();
+    _lastStall = now;
+    _stalls
+      ..add(now)
+      ..removeWhere((t) => now.difference(t) > stallWindow);
+    playerTrace(() => 'stall ${_stalls.length} at $_position');
+    if (_stalls.length >= stallLimit) return _stepDown();
+    _stallTimer?.cancel();
+    _stallTimer = Timer(stallTimeout, () {
+      if (_buffering && _playing) _stepDown();
+    });
+  }
+
+  void _stepDown() {
+    _stallTimer?.cancel();
+    _stallTimer = null;
+    final entry = _q.currentEntry;
+    final loaded = _loaded;
+    if (_prefs.forNetwork(_network) != TierChoice.auto || entry == null || loaded == null) return;
+    final lower = lowerTier(loaded.tier);
+    if (lower == null) return;
+    playerTrace(() => 'auto steps down to $lower');
+    _autoCap = lower;
+    _stalls.clear();
+    unawaited(_applyQuality());
+  }
+
+  /// A while without stalls: let Auto try its usual tier again (from the next track on).
+  void _maybeRecoverAuto() {
+    final last = _lastStall;
+    if (_autoCap == null || (last != null && _now().difference(last) < autoRecovery)) return;
+    _autoCap = null;
   }
 
   Future<void> _autoplayOrStop() async {
@@ -677,7 +934,7 @@ class PlayerController {
       final known = {for (final e in items) e.track.id};
       final more = (await resolver(recent)).where((t) => !known.contains(t.id)).toList();
       if (more.isEmpty) return await _stop();
-      _q.enqueue(more);
+      _q.append(more);
       _q.advance(auto: false);
       await _loadCurrent(Duration.zero, autoplay: true);
     } catch (_) {
@@ -700,13 +957,13 @@ class PlayerController {
   Future<void> _applyVolume() async {
     final gain = _loaded?.track.gainDb;
     final g = normalize && gain != null ? math.pow(10, gain / 20).toDouble() : 1.0;
-    await _engine.setVolume((_volume * g).clamp(0.0, 1.0));
+    await _engine.setVolume((_volume * g * _fadeFactor).clamp(0.0, 1.0));
   }
 
   /// Labels an original stream with its real codec and bitrate (HEAD request).
   void _probe(_Resolved r) {
     final p = probe;
-    if (r.tier != Tier.original || p == null) return;
+    if (r.tier != Tier.original || p == null || !r.quality.probing) return;
     unawaited(
       p(r.uri)
           .then((info) {
@@ -772,7 +1029,14 @@ class PlayerController {
         ? loaded.quality
         : entry == null
         ? null
-        : StreamQuality.forTier(effectiveTier, _prefs.forNetwork(_network), _network);
+        : StreamQuality.forTier(
+            effectiveTier,
+            _prefs.forNetwork(_network),
+            _network,
+            fellBack: !_originalAllowed && _prefs.forNetwork(_network) == TierChoice.original && !_dataSaverActive,
+            lowered: _lowered,
+            dataSaver: _dataSaverActive,
+          );
     return PlayerSnapshot(
       queue: _q.items,
       index: _q.index,
@@ -785,6 +1049,10 @@ class PlayerController {
       error: _error,
       originalAllowed: _originalAllowed,
       ended: _stopped,
+      switching: _switching,
+      speed: _speed,
+      sleepAt: _sleepAt,
+      sleepAtEndOfTrack: _sleepEndOfTrack,
     );
   }
 
@@ -821,6 +1089,8 @@ class PlayerController {
   Future<void> dispose() async {
     _persist();
     _disposed = true;
+    _sleepTimer?.cancel();
+    _stallTimer?.cancel();
     for (final s in _subs) {
       await s.cancel();
     }

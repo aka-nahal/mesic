@@ -1,0 +1,171 @@
+// Playback: volume, autoplay, crossfade, loudness, speed, sleep timer (the controls from
+// now_playing/audio_panels.dart), and Listen together sync (latency + calibration).
+import 'dart:async';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../../core/player/player_providers.dart';
+import '../../../core/realtime/sync_settings.dart';
+import '../../../core/router/routes.dart';
+import '../../../core/theme/app_theme.dart';
+import '../../../core/theme/tokens.dart';
+import '../../../core/widgets/widgets.dart';
+import '../../now_playing/audio_panels.dart';
+import '../settings_state.dart';
+import '../settings_widgets.dart';
+
+class PlaybackSection extends ConsumerWidget {
+  const PlaybackSection({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final autoplay = ref.watch(autoplaySettingProvider);
+    final audio = ref.watch(audioSettingsProvider);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const SettingsGroup(title: 'Output', children: [_VolumeBlock()]),
+        SettingsGroup(
+          title: 'Queue',
+          footer: 'Until you change it, your server decides whether autoplay starts on.',
+          children: [
+            SettingsSwitch(
+              icon: Icons.all_inclusive_rounded,
+              title: 'Autoplay',
+              subtitle: 'Keep playing similar songs when the queue runs out',
+              value: autoplay,
+              onChanged: ref.read(autoplaySettingProvider.notifier).set,
+            ),
+          ],
+        ),
+        SettingsGroup(
+          title: 'Sound',
+          children: [
+            const _CrossfadeBlock(),
+            SettingsSwitch(
+              icon: Icons.equalizer_rounded,
+              title: 'Even out loudness',
+              subtitle: 'Uses ReplayGain (or the server loudness scan) so every song plays at a similar level',
+              value: audio.normalize,
+              onChanged: ref.read(audioSettingsProvider.notifier).setNormalize,
+            ),
+            const SettingsBlock(icon: Icons.speed_rounded, title: 'Playback speed', child: SpeedPanel()),
+          ],
+        ),
+        const SettingsGroup(
+          title: 'Sleep timer',
+          children: [SettingsBlock(icon: Icons.bedtime_rounded, title: 'Fade out and pause', child: SleepTimerPanel())],
+        ),
+        const SettingsGroup(
+          title: 'Listen together',
+          footer: 'Starts playback this much earlier so a group session stays in sync on this device.',
+          children: [_LatencyBlock()],
+        ),
+      ],
+    );
+  }
+}
+
+class _VolumeBlock extends ConsumerWidget {
+  const _VolumeBlock();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final c = context.colors;
+    final volume = ref.watch(playerProvider.select((s) => s.volume));
+    final player = ref.read(playerProvider.notifier);
+    return SettingsBlock(
+      icon: volume == 0 ? Icons.volume_off_rounded : Icons.volume_up_rounded,
+      title: 'Volume',
+      subtitle: 'Mesic only; your system volume is separate',
+      trailing: Text('${(volume * 100).round()}%', style: context.text.numeric.copyWith(color: c.textSecondary)),
+      child: SliderTheme(
+        data: SliderTheme.of(context)
+            .copyWith(activeTrackColor: c.accent, thumbColor: c.accent, overlayColor: c.accent.withValues(alpha: 0.14)),
+        child: Slider(value: volume.clamp(0, 1), onChanged: (v) => unawaited(player.setVolume(v))),
+      ),
+    );
+  }
+}
+
+class _CrossfadeBlock extends ConsumerWidget {
+  const _CrossfadeBlock();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final c = context.colors;
+    final a = ref.watch(audioSettingsProvider);
+    final secs = a.crossfadeSeconds;
+    return SettingsBlock(
+      icon: Icons.compare_arrows_rounded,
+      title: 'Crossfade',
+      subtitle: secs == 0
+          ? 'Off: songs follow each other without a gap'
+          : 'The end of each song blends into the next over $secs seconds',
+      trailing: Text(
+        secs == 0 ? 'Off' : '$secs s',
+        style: context.text.numeric.copyWith(color: secs == 0 ? c.textSecondary : c.accentStrong),
+      ),
+      child: SliderTheme(
+        data: SliderTheme.of(context)
+            .copyWith(activeTrackColor: c.accent, thumbColor: c.accent, overlayColor: c.accent.withValues(alpha: 0.14)),
+        child: Slider(
+          value: secs.toDouble(),
+          max: AudioSettings.maxCrossfade.toDouble(),
+          divisions: AudioSettings.maxCrossfade,
+          label: secs == 0 ? 'Off' : '$secs s',
+          onChanged: (v) => ref.read(audioSettingsProvider.notifier).setCrossfade(v.round()),
+        ),
+      ),
+    );
+  }
+}
+
+class _LatencyBlock extends ConsumerWidget {
+  const _LatencyBlock();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final c = context.colors;
+    final ms = ref.watch(syncLatencyProvider);
+    return SettingsBlock(
+      icon: Icons.av_timer_rounded,
+      title: 'Output latency',
+      subtitle: 'Bluetooth speakers and headphones usually need 150–300 ms',
+      trailing: Text('$ms ms', style: context.text.numeric.copyWith(color: c.textSecondary)),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SliderTheme(
+            data: SliderTheme.of(context).copyWith(
+              activeTrackColor: c.accent,
+              thumbColor: c.accent,
+              overlayColor: c.accent.withValues(alpha: 0.14),
+              // 100 steps: tick marks would draw a dotted track.
+              activeTickMarkColor: Colors.transparent,
+              inactiveTickMarkColor: Colors.transparent,
+            ),
+            child: Slider(
+              value: ms.toDouble().clamp(0, syncLatencyMax.toDouble()),
+              max: syncLatencyMax.toDouble(),
+              divisions: syncLatencyMax ~/ syncLatencyStep,
+              label: '$ms ms',
+              onChanged: (v) => ref.read(syncLatencyProvider.notifier).set(v.round()),
+            ),
+          ),
+          const SizedBox(height: Space.xs),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: MesicButton.tonal(
+              label: 'Calibrate: tap on the beat',
+              icon: Icons.touch_app_rounded,
+              size: ButtonSize.small,
+              onPressed: () => context.open(AppRoutes.calibrate),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

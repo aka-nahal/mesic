@@ -2,7 +2,9 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../features/now_playing/lyrics_view.dart';
 import '../../features/now_playing/quality_sheet.dart';
+import '../../features/social/connect/device_picker.dart';
 import '../player/player_providers.dart';
 import '../router/routes.dart';
 import '../theme/app_theme.dart';
@@ -178,12 +180,15 @@ class _Right extends ConsumerWidget {
     final volume = ref.watch(playerProvider.select((s) => s.volume));
     final expanded = ref.watch(nowPlayingPanelProvider);
     final p = ref.read(playerProvider.notifier);
+    final trackId = ref.watch(currentTrackProvider)?.id;
+    final lyrics = trackId == null ? null : ref.watch(lyricsProvider(trackId));
+    final noLyrics = lyrics != null && lyrics.hasValue && !lyrics.isLoading && lyrics.value == null;
     return Row(
       mainAxisAlignment: MainAxisAlignment.end,
       children: [
         if (q != null)
           Flexible(
-            child: QualityChip(quality: q, dense: true, onTap: () => showQualitySheet(context)),
+            child: LiveQualityChip(dense: true, onTap: () => showQualitySheet(context)),
           ),
         const SizedBox(width: Space.xs),
         CircleIconButton(
@@ -191,8 +196,8 @@ class _Right extends ConsumerWidget {
           size: 34,
           iconSize: 19,
           iconColor: c.textSecondary,
-          tooltip: 'Lyrics',
-          onPressed: () => context.open(AppRoutes.lyrics),
+          tooltip: noLyrics ? 'No lyrics for this song' : 'Lyrics',
+          onPressed: noLyrics ? null : () => context.open(AppRoutes.lyrics),
         ),
         CircleIconButton(
           icon: Icons.queue_music_rounded,
@@ -202,6 +207,7 @@ class _Right extends ConsumerWidget {
           tooltip: 'Queue',
           onPressed: () => context.open(AppRoutes.queue),
         ),
+        const DevicesButton(),
         CircleIconButton(
           icon: volume == 0
               ? Icons.volume_off_rounded

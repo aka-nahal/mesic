@@ -1,5 +1,11 @@
-// The full now-playing view (first version; features/now_playing owns the redesign).
-// Phone: the expanded sheet. Desktop: the overlay above the content (the player bar stays).
+// The full now-playing view over the song's own colours.
+//  * Phone: the expanded sheet (drag down to close, handled by the shell). Song / Lyrics /
+//    Up next tabs share the top; title, seek bar and transport stay put below.
+//  * Desktop: an immersive stage above the content (the player bar keeps the transport):
+//    big swipeable cover, title, actions and the live quality chip, with Up next / Lyrics in
+//    a side panel when there is room.
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -10,7 +16,13 @@ import '../../core/theme/app_theme.dart';
 import '../../core/theme/tokens.dart';
 import '../../core/util/format.dart';
 import '../../core/widgets/widgets.dart';
+import 'audio_panels.dart';
+import 'lyrics_view.dart';
+import 'np_artwork.dart';
+import 'np_common.dart';
+import 'np_rating.dart';
 import 'quality_sheet.dart';
+import 'queue_list.dart';
 
 class NowPlayingView extends ConsumerWidget {
   const NowPlayingView({super.key});
@@ -32,23 +44,63 @@ class NowPlayingView extends ConsumerWidget {
 
 void _collapse(WidgetRef ref) => ref.read(nowPlayingPanelProvider.notifier).collapse();
 
-class _PhoneLayout extends ConsumerWidget {
+enum _Tab { song, lyrics, queue }
+
+/// Actions for the "more" menu on both layouts.
+List<MenuAction> _moreActions(BuildContext context, WidgetRef ref, Track track, {bool phone = false}) =>
+    trackMenuActions(
+      context,
+      ref,
+      track,
+      extra: [
+        MenuAction(label: 'Share', icon: Icons.ios_share_rounded, onSelected: () => shareTrack(context, ref, track)),
+        if (phone)
+          MenuAction(
+            label: 'Rate this song',
+            icon: Icons.star_outline_rounded,
+            onSelected: () => showRatingSheet(context, track),
+          ),
+        MenuAction(label: 'Sleep timer', icon: Icons.bedtime_outlined, onSelected: () => showSleepTimerSheet(context)),
+        MenuAction(
+          label: 'Speed, crossfade and loudness',
+          icon: Icons.tune_rounded,
+          onSelected: () => showPlaybackSheet(context),
+        ),
+        MenuAction(
+          label: 'Sound quality',
+          icon: Icons.high_quality_rounded,
+          onSelected: () => showQualitySheet(context),
+        ),
+      ],
+    );
+
+// ---------------------------------------------------------------------------------------------
+// Phone
+
+class _PhoneLayout extends ConsumerStatefulWidget {
   const _PhoneLayout({required this.track});
   final Track track;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final t = context.text;
-    final c = context.colors;
+  ConsumerState<_PhoneLayout> createState() => _PhoneLayoutState();
+}
+
+class _PhoneLayoutState extends ConsumerState<_PhoneLayout> {
+  _Tab _tab = _Tab.song;
+
+  @override
+  Widget build(BuildContext context) {
+    final track = widget.track;
     final size = MediaQuery.sizeOf(context);
-    final art = (size.width - 48).clamp(120.0, size.height * 0.46);
+    final queue = ref.watch(playerProvider.select((s) => s.queue));
+    final source = queueSource(queue);
+    final art = (size.width - Space.xxl * 2).clamp(140.0, size.height * 0.42);
     return SafeArea(
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: Space.xxl),
-        child: Column(
-          children: [
-            const SizedBox(height: Space.sm),
-            Row(
+      child: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(Space.md, Space.xs, Space.md, 0),
+            child: Row(
               children: [
                 CircleIconButton(
                   icon: Icons.keyboard_arrow_down_rounded,
@@ -57,185 +109,149 @@ class _PhoneLayout extends ConsumerWidget {
                   tooltip: 'Close',
                   onPressed: () => _collapse(ref),
                 ),
-                Expanded(
-                  child: Column(
-                    children: [
-                      Text(
-                        'PLAYING FROM ALBUM',
-                        style: t.overline.copyWith(color: c.textPrimary.withValues(alpha: 0.7), fontSize: 10),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(track.album, maxLines: 1, overflow: TextOverflow.ellipsis, style: t.label),
-                    ],
-                  ),
-                ),
+                Expanded(child: _SourceLabel(source: source, centered: true)),
                 CircleIconButton(
                   icon: Icons.more_horiz_rounded,
                   size: 44,
                   tooltip: 'More',
-                  onPressed: () => showContextMenu(context, actions: trackMenuActions(context, ref, track)),
+                  onPressed: () => showContextMenu(context, actions: _moreActions(context, ref, track, phone: true)),
                 ),
               ],
             ),
-            const Spacer(flex: 2),
-            _SwipeArt(track: track, size: art),
-            const Spacer(flex: 2),
-            _TitleRow(track: track),
-            const SizedBox(height: Space.lg),
-            const SeekBar(),
-            const SizedBox(height: Space.sm),
-            const _Transport(big: true),
-            const Spacer(),
-            const _BottomRow(),
-            const SizedBox(height: Space.md),
-          ],
-        ),
+          ),
+          const SizedBox(height: Space.sm),
+          _Tabs(selected: _tab, onChanged: (t) => setState(() => _tab = t)),
+          Expanded(
+            child: AnimatedSwitcher(
+              duration: Motion.medium,
+              switchInCurve: Motion.emphasized,
+              transitionBuilder: (child, a) => FadeTransition(
+                opacity: a,
+                child: ScaleTransition(scale: Tween(begin: 0.97, end: 1.0).animate(a), child: child),
+              ),
+              child: switch (_tab) {
+                _Tab.song => Center(
+                  key: const ValueKey('song'),
+                  child: SwipeArtwork(size: art),
+                ),
+                _Tab.lyrics => LyricsView(
+                  key: ValueKey('lyrics${track.id}'),
+                  track: track,
+                  fontSize: 24,
+                  showSource: false,
+                  padding: const EdgeInsets.fromLTRB(Space.xxl, Space.xl, Space.xxl, Space.lg),
+                ),
+                _Tab.queue => const CustomScrollView(
+                  key: ValueKey('queue'),
+                  slivers: [
+                    QueueSliver(compact: true, horizontalPadding: Space.sm),
+                    SliverToBoxAdapter(child: SizedBox(height: Space.xl)),
+                  ],
+                ),
+              },
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: Space.xxl),
+            child: Column(
+              children: [
+                const SizedBox(height: Space.md),
+                _TitleRow(track: track, thumbnail: _tab != _Tab.song),
+                const SizedBox(height: Space.md),
+                const SeekBar(),
+                const SizedBox(height: Space.xs),
+                const _Transport(),
+                const SizedBox(height: Space.sm),
+                _BottomRow(track: track),
+                const SizedBox(height: Space.sm),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }
 }
 
-class _DesktopLayout extends ConsumerWidget {
-  const _DesktopLayout({required this.track});
-  final Track track;
+class _SourceLabel extends StatelessWidget {
+  const _SourceLabel({required this.source, this.centered = false});
+  final ({String overline, String name}) source;
+  final bool centered;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final t = context.text;
     final c = context.colors;
-    final size = MediaQuery.sizeOf(context);
-    final art = (size.height * 0.56).clamp(200.0, 560.0);
-    final nextUp = ref.watch(playerProvider.select((s) => s.nextUp));
-    return Stack(
+    return Column(
+      crossAxisAlignment: centered ? CrossAxisAlignment.center : CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
       children: [
-        Positioned(
-          top: Space.xl,
-          left: Space.xl,
-          child: CircleIconButton(
-            icon: Icons.keyboard_arrow_down_rounded,
-            filled: true,
-            color: Colors.black.withValues(alpha: 0.25),
-            size: 44,
-            iconSize: 30,
-            tooltip: 'Close (Esc)',
-            onPressed: () => _collapse(ref),
-          ),
-        ),
-        Center(
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: Space.x6, vertical: Space.x4),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                _SwipeArt(track: track, size: art),
-                const SizedBox(width: Space.x5),
-                ConstrainedBox(
-                  constraints: BoxConstraints(maxWidth: (size.width - art - 220).clamp(280.0, 560.0)),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text('NOW PLAYING', style: t.overline.copyWith(color: c.textPrimary.withValues(alpha: 0.7))),
-                      const SizedBox(height: Space.md),
-                      Text(
-                        track.title,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: t.display.copyWith(fontSize: 48),
-                      ),
-                      const SizedBox(height: Space.sm),
-                      Pressable(
-                        onTap: () => context.openArtist(track.artistId),
-                        child: Text(
-                          track.artist,
-                          style: t.titleLarge.copyWith(color: c.textPrimary.withValues(alpha: 0.8)),
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      Pressable(
-                        onTap: () => context.openAlbum(track.albumId),
-                        child: Text(
-                          dotJoin([track.album, track.year?.toString()]),
-                          style: t.body.copyWith(color: c.textSecondary),
-                        ),
-                      ),
-                      const SizedBox(height: Space.xl),
-                      Consumer(
-                        builder: (context, ref, _) {
-                          final q = ref.watch(currentQualityProvider);
-                          return QualityChip(quality: q, onTap: () => showQualitySheet(context));
-                        },
-                      ),
-                      if (nextUp.isNotEmpty) ...[
-                        const SizedBox(height: Space.x3),
-                        Text('NEXT UP', style: t.overline),
-                        const SizedBox(height: Space.sm),
-                        for (final e in nextUp.take(4))
-                          TrackTile(
-                            track: e.track,
-                            queueKey: e.key,
-                            dense: true,
-                            onTap: () {
-                              final i = ref.read(playerProvider).queue.indexWhere((x) => x.key == e.key);
-                              if (i >= 0) ref.read(playerProvider.notifier).jump(i);
-                            },
-                          ),
-                      ],
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
+        Text(source.overline, style: t.overline.copyWith(color: c.textPrimary.withValues(alpha: 0.7), fontSize: 10)),
+        const SizedBox(height: 2),
+        Text(source.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: t.label),
       ],
     );
   }
 }
 
-/// Big artwork; swipe sideways for next/previous; cross-fades between tracks.
-class _SwipeArt extends ConsumerWidget {
-  const _SwipeArt({required this.track, required this.size});
-  final Track track;
-  final double size;
+/// Song · Lyrics · Up next, as a small glassy segmented control.
+class _Tabs extends StatelessWidget {
+  const _Tabs({required this.selected, required this.onChanged, this.tabs = _Tab.values});
+  final _Tab selected;
+  final ValueChanged<_Tab> onChanged;
+  final List<_Tab> tabs;
+
+  static String label(_Tab t) => switch (t) {
+    _Tab.song => 'Song',
+    _Tab.lyrics => 'Lyrics',
+    _Tab.queue => 'Up next',
+  };
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final playing = ref.watch(playerProvider.select((s) => s.playing));
-    return GestureDetector(
-      onHorizontalDragEnd: (d) {
-        final v = d.primaryVelocity ?? 0;
-        if (v < -300) ref.read(playerProvider.notifier).next();
-        if (v > 300) ref.read(playerProvider.notifier).previous();
-      },
-      child: AnimatedScale(
-        scale: playing ? 1 : 0.9,
-        duration: Motion.slow,
-        curve: Motion.soft,
-        child: AnimatedSwitcher(
-          duration: Motion.medium,
-          switchInCurve: Motion.emphasized,
-          transitionBuilder: (child, a) => FadeTransition(
-            opacity: a,
-            child: ScaleTransition(scale: Tween(begin: 0.96, end: 1.0).animate(a), child: child),
-          ),
-          child: Artwork(
-            key: ValueKey(track.coverId ?? track.id),
-            coverId: track.coverId,
-            size: size,
-            radius: Radii.artHero,
-            shadow: true,
-            seed: track.album,
-          ),
-        ),
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final t = context.text;
+    return Container(
+      padding: const EdgeInsets.all(3),
+      decoration: BoxDecoration(color: Colors.black.withValues(alpha: 0.18), borderRadius: Radii.circular(Radii.pill)),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (final tab in tabs)
+            Semantics(
+              selected: tab == selected,
+              button: true,
+              child: Pressable(
+                onTap: () => onChanged(tab),
+                borderRadius: Radii.circular(Radii.pill),
+                child: AnimatedContainer(
+                  duration: Motion.medium,
+                  curve: Motion.emphasized,
+                  padding: const EdgeInsets.symmetric(horizontal: Space.lg, vertical: 7),
+                  decoration: BoxDecoration(
+                    color: tab == selected ? c.textPrimary.withValues(alpha: 0.92) : Colors.transparent,
+                    borderRadius: Radii.circular(Radii.pill),
+                  ),
+                  child: Text(
+                    label(tab),
+                    style: t.label.copyWith(
+                      color: tab == selected ? c.background : c.textPrimary.withValues(alpha: 0.8),
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
       ),
     );
   }
 }
 
 class _TitleRow extends ConsumerWidget {
-  const _TitleRow({required this.track});
+  const _TitleRow({required this.track, this.thumbnail = false});
   final Track track;
+  final bool thumbnail;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -244,18 +260,29 @@ class _TitleRow extends ConsumerWidget {
     final liked = watchLiked(ref, track);
     return Row(
       children: [
+        AnimatedSize(
+          duration: Motion.medium,
+          curve: Motion.emphasized,
+          child: thumbnail
+              ? Padding(
+                  padding: const EdgeInsets.only(right: Space.md),
+                  child: Artwork(coverId: track.coverId, size: 48, radius: Radii.artSmall, seed: track.album),
+                )
+              : const SizedBox.shrink(),
+        ),
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               AnimatedSwitcher(
                 duration: Motion.medium,
+                layoutBuilder: (cur, prev) => Stack(alignment: Alignment.centerLeft, children: [...prev, ?cur]),
                 child: Text(
                   track.title,
                   key: ValueKey(track.id),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: t.titleLarge.copyWith(fontSize: 24, fontWeight: FontWeight.w800),
+                  style: t.titleLarge.copyWith(fontSize: 24, fontWeight: FontWeight.w800, letterSpacing: -0.3),
                 ),
               ),
               const SizedBox(height: 2),
@@ -272,6 +299,12 @@ class _TitleRow extends ConsumerWidget {
           ),
         ),
         CircleIconButton(
+          icon: Icons.playlist_add_rounded,
+          size: 44,
+          tooltip: 'Add to playlist',
+          onPressed: () => showAddToPlaylist(context, [track]),
+        ),
+        CircleIconButton(
           icon: liked ? Icons.favorite_rounded : Icons.favorite_border_rounded,
           iconColor: liked ? c.accentStrong : c.textPrimary,
           size: 44,
@@ -285,20 +318,20 @@ class _TitleRow extends ConsumerWidget {
 
 /// Shuffle · previous · play · next · repeat.
 class _Transport extends ConsumerWidget {
-  const _Transport({this.big = false});
-  final bool big;
+  const _Transport();
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final s = ref.watch(playerProvider);
     final p = ref.read(playerProvider.notifier);
+    final c = context.colors;
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
         CircleIconButton(
           icon: Icons.shuffle_rounded,
           active: s.shuffle,
-          tooltip: 'Shuffle',
+          tooltip: s.shuffle ? 'Shuffle: on' : 'Shuffle: off',
           size: 48,
           onPressed: p.toggleShuffle,
         ),
@@ -309,12 +342,23 @@ class _Transport extends ConsumerWidget {
           tooltip: 'Previous',
           onPressed: p.previous,
         ),
-        PlayButton(playing: s.playing, buffering: s.buffering, size: big ? 72 : 56, onPressed: p.toggle),
+        PlayButton(
+          playing: s.playing,
+          buffering: s.buffering,
+          size: 72,
+          color: c.textPrimary,
+          iconColor: c.background,
+          onPressed: p.toggle,
+        ),
         CircleIconButton(icon: Icons.skip_next_rounded, size: 56, iconSize: 38, tooltip: 'Next', onPressed: p.next),
         CircleIconButton(
           icon: s.repeat == QueueRepeat.one ? Icons.repeat_one_rounded : Icons.repeat_rounded,
           active: s.repeat != QueueRepeat.off,
-          tooltip: 'Repeat',
+          tooltip: switch (s.repeat) {
+            QueueRepeat.off => 'Repeat: off',
+            QueueRepeat.all => 'Repeat: all',
+            QueueRepeat.one => 'Repeat: this song',
+          },
           size: 48,
           onPressed: p.cycleRepeat,
         ),
@@ -324,11 +368,11 @@ class _Transport extends ConsumerWidget {
 }
 
 class _BottomRow extends ConsumerWidget {
-  const _BottomRow();
+  const _BottomRow({required this.track});
+  final Track track;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final q = ref.watch(currentQualityProvider);
     final error = ref.watch(playerProvider.select((s) => s.error));
     final c = context.colors;
     return Column(
@@ -345,25 +389,350 @@ class _BottomRow extends ConsumerWidget {
           ),
         Row(
           children: [
-            QualityChip(
-              quality: q,
-              onTap: () => showQualitySheet(context),
-              foreground: c.textPrimary.withValues(alpha: 0.8),
+            Expanded(
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: LiveQualityChip(detail: true, foreground: c.textPrimary.withValues(alpha: 0.85)),
+              ),
             ),
-            const Spacer(),
+            const SizedBox(width: Space.sm),
+            const _SleepButton(),
             CircleIconButton(
-              icon: Icons.lyrics_rounded,
-              tooltip: 'Lyrics',
-              onPressed: () => context.open(AppRoutes.lyrics),
-            ),
-            CircleIconButton(
-              icon: Icons.queue_music_rounded,
-              tooltip: 'Queue',
-              onPressed: () => context.open(AppRoutes.queue),
+              icon: Icons.ios_share_rounded,
+              tooltip: 'Share',
+              onPressed: () => shareTrack(context, ref, track),
             ),
           ],
         ),
       ],
+    );
+  }
+}
+
+/// Moon button; lit (with the minutes left) while the sleep timer runs.
+class _SleepButton extends ConsumerStatefulWidget {
+  const _SleepButton();
+
+  @override
+  ConsumerState<_SleepButton> createState() => _SleepButtonState();
+}
+
+class _SleepButtonState extends ConsumerState<_SleepButton> {
+  Timer? _tick;
+
+  @override
+  void dispose() {
+    _tick?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = ref.watch(playerProvider);
+    final on = s.sleepTimerOn;
+    if (on && _tick == null) {
+      _tick = Timer.periodic(const Duration(seconds: 20), (_) => mounted ? setState(() {}) : null);
+    } else if (!on && _tick != null) {
+      _tick!.cancel();
+      _tick = null;
+    }
+    final c = context.colors;
+    final label = sleepLabel(s, DateTime.now());
+    final at = s.sleepAt;
+    final short = s.sleepAtEndOfTrack
+        ? 'END'
+        : at == null
+        ? null
+        : '${(at.difference(DateTime.now()).inSeconds / 60).ceil().clamp(0, 999)}′';
+    return Tooltip(
+      message: label ?? 'Sleep timer',
+      child: Pressable(
+        onTap: () => showSleepTimerSheet(context),
+        borderRadius: Radii.circular(Radii.pill),
+        child: AnimatedContainer(
+          duration: Motion.medium,
+          height: 40,
+          padding: EdgeInsets.symmetric(horizontal: on ? Space.md : Space.sm),
+          decoration: BoxDecoration(
+            color: on ? c.accent.withValues(alpha: 0.18) : Colors.transparent,
+            borderRadius: Radii.circular(Radii.pill),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(on ? Icons.bedtime_rounded : Icons.bedtime_outlined, size: 22, color: on ? c.accentStrong : null),
+              if (short != null) ...[
+                const SizedBox(width: Space.xs),
+                Text(short, style: context.text.label.copyWith(color: c.accentStrong)),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Desktop
+
+class _DesktopLayout extends ConsumerStatefulWidget {
+  const _DesktopLayout({required this.track});
+  final Track track;
+
+  @override
+  ConsumerState<_DesktopLayout> createState() => _DesktopLayoutState();
+}
+
+class _DesktopLayoutState extends ConsumerState<_DesktopLayout> {
+  _Tab _panel = _Tab.queue;
+
+  @override
+  Widget build(BuildContext context) {
+    final track = widget.track;
+    final t = context.text;
+    final c = context.colors;
+    final size = MediaQuery.sizeOf(context);
+    final side = size.width >= 1180;
+    final queue = ref.watch(playerProvider.select((s) => s.queue));
+    final source = queueSource(queue);
+    final art = (size.height * 0.5).clamp(220.0, side ? 520.0 : 560.0);
+    final textMax = side ? 560.0 : 640.0;
+    return Stack(
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: Center(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.symmetric(horizontal: Space.x5, vertical: Space.x5),
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(maxWidth: textMax),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        SwipeArtwork(size: art),
+                        const SizedBox(height: Space.x4),
+                        AnimatedSwitcher(
+                          duration: Motion.medium,
+                          child: Text(
+                            track.title,
+                            key: ValueKey(track.id),
+                            maxLines: 2,
+                            textAlign: TextAlign.center,
+                            overflow: TextOverflow.ellipsis,
+                            style: t.display.copyWith(fontSize: 44, height: 1.05, letterSpacing: -1.2),
+                          ),
+                        ),
+                        const SizedBox(height: Space.sm),
+                        Wrap(
+                          alignment: WrapAlignment.center,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            _Link(text: track.artist, onTap: () => context.openArtist(track.artistId), strong: true),
+                            Text('  ·  ', style: t.title.copyWith(color: c.textSecondary)),
+                            _Link(
+                              text: dotJoin([track.album, track.year?.toString()]),
+                              onTap: () => context.openAlbum(track.albumId),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: Space.xl),
+                        _DesktopActions(track: track),
+                        const SizedBox(height: Space.lg),
+                        const LiveQualityChip(detail: true),
+                        Consumer(
+                          builder: (context, ref, _) {
+                            final reason = ref.watch(currentQualityProvider.select((q) => q?.reason));
+                            return reason == null
+                                ? const SizedBox.shrink()
+                                : Padding(
+                                    padding: const EdgeInsets.only(top: Space.sm),
+                                    child: Text(reason, style: t.caption.copyWith(color: c.warning)),
+                                  );
+                          },
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            if (side)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(0, Space.lg, Space.lg, Space.lg),
+                child: _SidePanel(track: track, tab: _panel, onTab: (t) => setState(() => _panel = t)),
+              ),
+          ],
+        ),
+        Positioned(
+          top: Space.lg,
+          left: Space.lg,
+          child: Row(
+            children: [
+              CircleIconButton(
+                icon: Icons.keyboard_arrow_down_rounded,
+                filled: true,
+                color: Colors.black.withValues(alpha: 0.25),
+                size: 44,
+                iconSize: 30,
+                tooltip: 'Close (Esc)',
+                onPressed: () => _collapse(ref),
+              ),
+              const SizedBox(width: Space.md),
+              _SourceLabel(source: source),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _Link extends StatelessWidget {
+  const _Link({required this.text, required this.onTap, this.strong = false});
+  final String text;
+  final VoidCallback onTap;
+  final bool strong;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.text;
+    final c = context.colors;
+    return HoverBuilder(
+      cursor: SystemMouseCursors.click,
+      builder: (context, hovered) => GestureDetector(
+        onTap: onTap,
+        child: Text(
+          text,
+          style: (strong ? t.title.copyWith(fontWeight: FontWeight.w700) : t.title).copyWith(
+            color: strong ? c.textPrimary.withValues(alpha: 0.9) : c.textSecondary,
+            decoration: hovered ? TextDecoration.underline : null,
+            decorationColor: c.textSecondary,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _DesktopActions extends ConsumerWidget {
+  const _DesktopActions({required this.track});
+  final Track track;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final c = context.colors;
+    final liked = watchLiked(ref, track);
+    final bg = Colors.black.withValues(alpha: 0.2);
+    return Wrap(
+      alignment: WrapAlignment.center,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      spacing: Space.sm,
+      runSpacing: Space.sm,
+      children: [
+        CircleIconButton(
+          icon: liked ? Icons.favorite_rounded : Icons.favorite_border_rounded,
+          iconColor: liked ? c.accentStrong : c.textPrimary,
+          filled: true,
+          color: bg,
+          size: 44,
+          tooltip: liked ? 'Remove from Liked Songs (Ctrl+L)' : 'Add to Liked Songs (Ctrl+L)',
+          onPressed: () => toggleLike(context, ref, track),
+        ),
+        CircleIconButton(
+          icon: Icons.playlist_add_rounded,
+          filled: true,
+          color: bg,
+          size: 44,
+          tooltip: 'Add to playlist',
+          onPressed: () => showAddToPlaylist(context, [track]),
+        ),
+        CircleIconButton(
+          icon: Icons.ios_share_rounded,
+          filled: true,
+          color: bg,
+          size: 44,
+          tooltip: 'Copy a share link',
+          onPressed: () => shareTrack(context, ref, track),
+        ),
+        Container(
+          height: 44,
+          padding: const EdgeInsets.symmetric(horizontal: Space.md),
+          decoration: BoxDecoration(color: bg, borderRadius: Radii.circular(Radii.pill)),
+          child: StarRating(track: track),
+        ),
+        const _SleepButton(),
+        CircleIconButton(
+          icon: Icons.more_horiz_rounded,
+          filled: true,
+          color: bg,
+          size: 44,
+          tooltip: 'More',
+          onPressed: () => showContextMenu(context, actions: _moreActions(context, ref, track)),
+        ),
+      ],
+    );
+  }
+}
+
+/// Up next / Lyrics on a frosted panel at the right.
+class _SidePanel extends StatelessWidget {
+  const _SidePanel({required this.track, required this.tab, required this.onTab});
+  final Track track;
+  final _Tab tab;
+  final ValueChanged<_Tab> onTab;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    return Container(
+      width: 400,
+      decoration: BoxDecoration(
+        color: Colors.black.withValues(alpha: 0.22),
+        borderRadius: Radii.circular(Radii.xl),
+        border: Border.all(color: c.textPrimary.withValues(alpha: 0.08)),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(Space.lg, Space.lg, Space.md, Space.sm),
+            child: Row(
+              children: [
+                _Tabs(selected: tab, onChanged: onTab, tabs: const [_Tab.queue, _Tab.lyrics]),
+                const Spacer(),
+                CircleIconButton(
+                  icon: tab == _Tab.queue ? Icons.open_in_new_rounded : Icons.fullscreen_rounded,
+                  size: 36,
+                  iconSize: 18,
+                  tooltip: tab == _Tab.queue ? 'Open the queue' : 'Full-screen lyrics',
+                  onPressed: () => context.open(tab == _Tab.queue ? AppRoutes.queue : AppRoutes.lyrics),
+                ),
+              ],
+            ),
+          ),
+          Expanded(
+            child: AnimatedSwitcher(
+              duration: Motion.medium,
+              child: tab == _Tab.queue
+                  ? const CustomScrollView(
+                      key: ValueKey('q'),
+                      slivers: [
+                        QueueSliver(compact: true, horizontalPadding: Space.sm),
+                        SliverToBoxAdapter(child: SizedBox(height: Space.xl)),
+                      ],
+                    )
+                  : LyricsView(
+                      key: ValueKey('l${track.id}'),
+                      track: track,
+                      fontSize: 24,
+                      padding: const EdgeInsets.fromLTRB(Space.xl, Space.lg, Space.xl, Space.lg),
+                    ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

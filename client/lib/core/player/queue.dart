@@ -19,12 +19,26 @@ enum QueueRepeat {
   static QueueRepeat parse(Object? v) => QueueRepeat.values.where((m) => m.name == v).firstOrNull ?? QueueRepeat.off;
 }
 
+/// Where a queue slot came from: the album/playlist/mix that was played, the user's own
+/// "Play next"/"Add to queue", or autoplay's similar songs.
+enum QueueOrigin {
+  context,
+  queued,
+  autoplay;
+
+  static QueueOrigin parse(Object? v) =>
+      QueueOrigin.values.where((o) => o.name == v).firstOrNull ?? QueueOrigin.context;
+}
+
 /// One queue slot. [key] is unique per slot, so the same track can be queued twice.
 @immutable
 class QueueEntry {
-  const QueueEntry(this.key, this.track);
+  const QueueEntry(this.key, this.track, [this.origin = QueueOrigin.context]);
   final int key;
   final Track track;
+  final QueueOrigin origin;
+
+  bool get isQueued => origin == QueueOrigin.queued;
 }
 
 class PlayQueue {
@@ -55,7 +69,19 @@ class PlayQueue {
     return true;
   }
 
-  static List<QueueEntry> _wrap(Iterable<Track> tracks) => [for (final t in tracks) QueueEntry(++_seq, t)];
+  static List<QueueEntry> _wrap(Iterable<Track> tracks, [QueueOrigin origin = QueueOrigin.context]) => [
+    for (final t in tracks) QueueEntry(++_seq, t, origin),
+  ];
+
+  /// Index just after the block of user-queued entries that follows the current track: where
+  /// "Add to queue" goes, so queued songs play before the rest of the album or playlist.
+  int get _queuedEnd {
+    var i = _index + 1;
+    while (i < _items.length && _items[i].isQueued) {
+      i++;
+    }
+    return i;
+  }
 
   void setTracks(List<Track> tracks, {int start = 0, bool shuffle = false, double Function()? random}) {
     _items = _wrap(tracks);
@@ -105,25 +131,65 @@ class PlayQueue {
   /// Entries after the current one (the "Next up" list).
   List<QueueEntry> get nextUp => _index < 0 ? const [] : List.unmodifiable(_items.sublist(_index + 1));
 
+  /// Inserts right after the current track (as user-queued entries).
   void playNext(List<Track> tracks) {
-    final added = _wrap(tracks);
-    final orig = _orig;
-    if (orig != null) {
-      // Shuffled: also place them after the current track in the original order, so they
-      // still come next once shuffle is turned off.
-      final cur = currentEntry;
-      final at = cur == null ? -1 : orig.indexWhere((e) => e.key == cur.key);
-      if (at >= 0) orig.insertAll(at + 1, added);
-    }
+    final added = _wrap(tracks, _index < 0 ? QueueOrigin.context : QueueOrigin.queued);
+    _insertOrig(added, afterQueued: false);
     _items.insertAll(_index + 1, added);
     if (_index < 0) _index = 0;
   }
 
+  /// "Add to queue": after the current track and the songs queued before (ahead of the rest
+  /// of the album/playlist). With an empty queue the tracks simply become the queue.
   void enqueue(List<Track> tracks) {
-    final added = _wrap(tracks);
+    if (_index < 0) {
+      _items.addAll(_wrap(tracks));
+      _orig?.addAll(_items);
+      if (_items.isNotEmpty) _index = 0;
+      return;
+    }
+    final added = _wrap(tracks, QueueOrigin.queued);
+    _insertOrig(added, afterQueued: true);
+    _items.insertAll(_queuedEnd, added);
+  }
+
+  /// Inserts [tracks] at queue position [at] (undo of a removal), after the current track at
+  /// the earliest.
+  void insertAt(int at, List<Track> tracks, {QueueOrigin origin = QueueOrigin.context}) {
+    final added = _wrap(tracks, origin);
+    final i = at.clamp(_index + 1, _items.length);
+    final orig = _orig;
+    if (orig != null) {
+      final before = i < _items.length ? orig.indexWhere((e) => e.key == _items[i].key) : -1;
+      orig.insertAll(before < 0 ? orig.length : before, added);
+    }
+    _items.insertAll(i, added);
+    if (_index < 0) _index = 0;
+  }
+
+  /// Autoplay's similar songs go at the very end.
+  void append(List<Track> tracks, {QueueOrigin origin = QueueOrigin.autoplay}) {
+    final added = _wrap(tracks, origin);
     _items.addAll(added);
     _orig?.addAll(added);
     if (_index < 0 && _items.isNotEmpty) _index = 0;
+  }
+
+  /// Shuffled: also place [added] after the current track (and its queued block) in the
+  /// original order, so they still come next once shuffle is turned off.
+  void _insertOrig(List<QueueEntry> added, {required bool afterQueued}) {
+    final orig = _orig;
+    final cur = currentEntry;
+    if (orig == null || cur == null) return;
+    var at = orig.indexWhere((e) => e.key == cur.key);
+    if (at < 0) return;
+    at++;
+    if (afterQueued) {
+      while (at < orig.length && orig[at].isQueued) {
+        at++;
+      }
+    }
+    orig.insertAll(at, added);
   }
 
   void move(int from, int to) {
@@ -132,6 +198,25 @@ class PlayQueue {
     final it = _items.removeAt(from);
     _items.insert(to.clamp(0, _items.length), it);
     _index = key == null ? -1 : _items.indexWhere((x) => x.key == key);
+  }
+
+  /// Changes where slot [i] counts as coming from (e.g. dragged into "Next up").
+  void setOrigin(int i, QueueOrigin origin) {
+    if (i < 0 || i >= _items.length || _items[i].origin == origin) return;
+    final e = QueueEntry(_items[i].key, _items[i].track, origin);
+    _items[i] = e;
+    final orig = _orig;
+    if (orig != null) {
+      final j = orig.indexWhere((x) => x.key == e.key);
+      if (j >= 0) orig[j] = e;
+    }
+  }
+
+  /// Removes every upcoming slot from [origin] (e.g. clear the user's queued songs).
+  void removeUpcoming(bool Function(QueueEntry e) test) {
+    for (var i = _items.length - 1; i > _index; i--) {
+      if (test(_items[i])) remove(i);
+    }
   }
 
   void remove(int i) {
@@ -149,14 +234,17 @@ class PlayQueue {
       if (_orig != null) return;
       final rand = random ?? _defaultRandom;
       _orig = [..._items];
-      final rest = _items.where((e) => e.key != cur?.key).toList();
+      // The user's queued songs stay next, in their order; everything else is shuffled.
+      final queued = [for (var i = _index + 1; i < _queuedEnd; i++) _items[i]];
+      final keep = {?cur?.key, for (final e in queued) e.key};
+      final rest = _items.where((e) => !keep.contains(e.key)).toList();
       for (var i = rest.length - 1; i > 0; i--) {
         final j = (rand() * (i + 1)).floor().clamp(0, i);
         final tmp = rest[i];
         rest[i] = rest[j];
         rest[j] = tmp;
       }
-      _items = [?cur, ...rest];
+      _items = [?cur, ...queued, ...rest];
       _index = cur == null ? -1 : 0;
     } else if (_orig != null) {
       final keys = {for (final e in _items) e.key};
@@ -176,6 +264,7 @@ class PlayQueue {
 
   Map<String, dynamic> toJson() => {
     'tracks': [for (final e in _items) e.track.toJson()],
+    'origins': [for (final e in _items) e.origin.name],
     'index': _index,
     'repeat': repeat.name,
     if (_orig != null) 'orig': [for (final e in _orig!) _items.indexWhere((x) => x.key == e.key)],
@@ -187,7 +276,15 @@ class PlayQueue {
       for (final t in (j['tracks'] as List? ?? const []))
         if (t is Map) Track.fromJson(t.cast()),
     ];
-    q._items = _wrap(tracks);
+    final origins = j['origins'];
+    q._items = [
+      for (var k = 0; k < tracks.length; k++)
+        QueueEntry(
+          ++_seq,
+          tracks[k],
+          origins is List && k < origins.length ? QueueOrigin.parse(origins[k]) : QueueOrigin.context,
+        ),
+    ];
     final i = j['index'];
     q._index = tracks.isEmpty ? -1 : (i is int ? i.clamp(0, tracks.length - 1) : 0);
     q.repeat = QueueRepeat.parse(j['repeat']);

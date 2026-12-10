@@ -12,6 +12,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'app.dart';
 import 'core/auth/session.dart';
+import 'core/platform/platform_bootstrap.dart';
 import 'core/player/engine.dart';
 import 'core/player/media_session.dart';
 import 'core/player/player_providers.dart';
@@ -56,6 +57,8 @@ Future<void> main() async {
   );
   unawaited(initMediaSession(handler));
   unawaited(_configureAudioSession());
+  // Deep links, update checks, onboarding flags (core/platform/platform_bootstrap.dart).
+  container.read(platformBootstrapProvider);
 
   runApp(UncontrolledProviderScope(container: container, child: const MesicApp()));
 }

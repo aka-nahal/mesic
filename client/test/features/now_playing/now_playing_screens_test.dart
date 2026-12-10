@@ -1,0 +1,212 @@
+// Now playing, quality sheet, queue and lyrics in the real app against a fake server.
+import 'dart:async';
+import 'dart:typed_data';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:mesic/app.dart';
+import 'package:mesic/core/api/mesic_api.dart';
+import 'package:mesic/core/auth/session.dart';
+import 'package:mesic/core/models/models.dart';
+import 'package:mesic/core/player/player_providers.dart';
+import 'package:mesic/core/router/router.dart';
+import 'package:mesic/core/shell/shell_state.dart';
+import 'package:mesic/core/storage/cover_cache.dart';
+import 'package:mesic/core/storage/prefs.dart';
+import 'package:mesic/core/storage/session_store.dart';
+import 'package:mesic/core/theme/app_theme.dart';
+import 'package:mesic/features/now_playing/quality_settings_panel.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../../helpers.dart';
+
+final _server = Uri.parse('http://music.test/');
+
+Map<String, Handler> routes() => {
+  'GET version': (r) => (200, {'version': '0.2.0', 'commit': null}),
+  'GET me': (r) => (200, {'id': 1, 'username': 'admin', 'role': 'admin', 'allow_original': false}),
+  'GET home': (r) => (200, <Object>[]),
+  'GET albums': (r) => (200, [albumJson(1)]),
+  'GET artists': (r) => (200, <Object>[]),
+  'GET mixes': (r) => (200, <Object>[]),
+  'GET playlists': (r) => (200, <Object>[]),
+  'POST plays': (r) => (204, null),
+  'GET tracks/1/rating': (r) => (200, {'rating': 4}),
+  'GET tracks/1/lyrics': (r) => (
+    200,
+    {
+      'synced': true,
+      'source': 'sidecar',
+      'lines': [
+        {'time_ms': 0, 'text': 'First line of the song'},
+        {'time_ms': 4000, 'text': 'Second line arrives'},
+      ],
+    },
+  ),
+  'GET tracks/2/lyrics': (r) => (404, {'error': 'not found'}),
+  for (final id in [1, 2, 3])
+    'GET tracks/$id/stream-url': (r) => (
+      200,
+      {
+        'url': '/api/v1/stream/$id?sig=x',
+        'expires_at': 4102444800,
+        'tier': r.uri.queryParameters['tier'],
+        'codec': 'AAC',
+        'bitrate_kbps': 256,
+        'sample_rate': 44100,
+      },
+    ),
+};
+
+Future<ProviderContainer> pump(WidgetTester tester, Size size) async {
+  tester.view.physicalSize = size;
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
+  SharedPreferences.setMockInitialValues({});
+  final sp = await SharedPreferences.getInstance();
+  final adapter = FakeAdapter(routes());
+  CoverImage.debugFetch = (_) async => Uint8List(0);
+  addTearDown(() => CoverImage.debugFetch = null);
+  final container = ProviderContainer(
+    overrides: [
+      sharedPreferencesProvider.overrideWithValue(sp),
+      sessionStoreProvider.overrideWithValue(MemorySessionStore()),
+      initialSessionProvider.overrideWithValue(
+        StoredSession(server: _server, tokens: TokenPair.fromJson(tokensJson())),
+      ),
+      apiFactoryProvider.overrideWithValue(
+        ({required server, tokens, onTokens, onSessionExpired}) => MesicApi(
+          server: server,
+          tokens: tokens,
+          onTokens: onTokens,
+          onSessionExpired: onSessionExpired,
+          adapter: adapter,
+        ),
+      ),
+      audioEngineProvider.overrideWithValue(FakeEngine()),
+    ],
+    retry: (_, _) => null,
+  );
+  addTearDown(container.dispose);
+  await tester.pumpWidget(UncontrolledProviderScope(container: container, child: const MesicApp()));
+  await pumpFor(tester, const Duration(milliseconds: 600));
+  return container;
+}
+
+Future<void> pumpFor(WidgetTester tester, [Duration d = const Duration(milliseconds: 800)]) async {
+  for (var t = Duration.zero; t < d; t += const Duration(milliseconds: 100)) {
+    await tester.pump(const Duration(milliseconds: 100));
+  }
+}
+
+/// Starts [tracks] and pumps until the player has settled (the load is real async work).
+Future<void> play(WidgetTester tester, ProviderContainer c, [List<int> ids = const [1, 2, 3]]) async {
+  final done = c.read(playerProvider.notifier).playTracks([for (final id in ids) track(id)]);
+  await pumpFor(tester);
+  await done;
+}
+
+void main() {
+  testWidgets('desktop: now playing shows the live quality and the sheet changes it', (tester) async {
+    final c = await pump(tester, const Size(1440, 900));
+    await play(tester, c);
+    c.read(nowPlayingPanelProvider.notifier).expand();
+    await pumpFor(tester);
+    expect(find.text('Track 1'), findsWidgets);
+    expect(find.text('Up next'), findsWidgets, reason: 'side panel tab');
+    expect(find.text('AUTO · HIGH'), findsWidgets);
+    expect(c.read(playerProvider).originalAllowed, isFalse, reason: 'from GET me');
+
+    await tester.tap(find.text('AUTO · HIGH').first);
+    await pumpFor(tester);
+    expect(find.text('Sound quality'), findsOneWidget);
+    expect(find.text('High · AAC 256 kbps · 44.1 kHz'), findsWidgets);
+    expect(find.text('NOT ON THIS SERVER'), findsOneWidget);
+    expect(find.text('Data saver'), findsOneWidget);
+
+    await tester.tap(find.text('Low').last);
+    await pumpFor(tester);
+    expect(c.read(qualityPrefsProvider).wifi, TierChoice.low);
+    expect(c.read(playerProvider).quality!.tier, Tier.low);
+
+    await tester.tap(find.text('Mobile data'));
+    await pumpFor(tester, const Duration(milliseconds: 300));
+    await tester.tap(find.text('Normal').last);
+    await pumpFor(tester, const Duration(milliseconds: 300));
+    expect(c.read(qualityPrefsProvider).mobile, TierChoice.normal);
+    expect(c.read(qualityPrefsProvider).wifi, TierChoice.low, reason: 'each network keeps its own');
+  });
+
+  testWidgets('phone: tabs switch between the cover, synced lyrics and up next', (tester) async {
+    final c = await pump(tester, const Size(400, 860));
+    await play(tester, c);
+    c.read(nowPlayingPanelProvider.notifier).expand();
+    await pumpFor(tester);
+    expect(find.text('PLAYING FROM ALBUM'), findsOneWidget);
+
+    await tester.tap(find.text('Lyrics'));
+    await pumpFor(tester);
+    expect(find.text('First line of the song'), findsOneWidget);
+
+    await tester.tap(find.text('Up next'));
+    await pumpFor(tester);
+    expect(find.text('Track 2'), findsWidgets);
+    expect(find.text('Track 3'), findsWidgets);
+  });
+
+  testWidgets('queue page: sections, clear the queued songs', (tester) async {
+    final c = await pump(tester, const Size(1440, 900));
+    await play(tester, c);
+    final queued = c.read(playerProvider.notifier).enqueue([track(3)]);
+    await pumpFor(tester, const Duration(milliseconds: 300));
+    await queued;
+    unawaited(c.read(routerProvider).push('/queue'));
+    await pumpFor(tester);
+    expect(find.text('NOW PLAYING'), findsOneWidget);
+    expect(find.text('NEXT UP'), findsOneWidget);
+    expect(find.text('LATER'), findsOneWidget);
+    expect(find.text('From Album 1'), findsOneWidget);
+
+    await tester.tap(find.text('Clear').first);
+    await pumpFor(tester);
+    expect([for (final e in c.read(playerProvider).queue) e.track.id], [1, 2, 3]);
+    expect(find.text('LATER'), findsNothing);
+  });
+
+  testWidgets('lyrics page: none for this song gets a calm empty state', (tester) async {
+    final c = await pump(tester, const Size(1440, 900));
+    await play(tester, c, [2]);
+    unawaited(c.read(routerProvider).push('/lyrics'));
+    await pumpFor(tester);
+    expect(find.text('Just listen to this one'), findsOneWidget);
+  });
+
+  testWidgets('the settings panel stands alone', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final sp = await SharedPreferences.getInstance();
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          sharedPreferencesProvider.overrideWithValue(sp),
+          audioEngineProvider.overrideWithValue(FakeEngine()),
+        ],
+        child: MaterialApp(
+          theme: MesicTheme.dark(),
+          home: const Scaffold(body: SingleChildScrollView(child: QualitySettingsPanel())),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.text('Wi-Fi'), findsOneWidget);
+    expect(find.text('Mobile data'), findsOneWidget);
+    expect(find.text('Downloads'), findsOneWidget);
+    expect(find.text('IN USE'), findsOneWidget);
+    await tester.ensureVisible(find.text('Original').last);
+    await tester.pump();
+    await tester.tap(find.text('Original').last);
+    await tester.pump();
+    final container = ProviderScope.containerOf(tester.element(find.byType(QualitySettingsPanel)));
+    expect(container.read(qualityPrefsProvider).download, TierChoice.original);
+  });
+}

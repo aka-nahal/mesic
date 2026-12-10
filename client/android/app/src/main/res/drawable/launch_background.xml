@@ -1,4 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Splash before Android 12: the Mesic bars centred on the app background. -->
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <item android:drawable="@android:color/black" />
+    <item android:drawable="@color/mesic_background" />
+    <item android:width="96dp" android:height="96dp" android:gravity="center"
+        android:drawable="@drawable/splash_mark" />
 </layer-list>
