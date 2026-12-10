@@ -2,7 +2,9 @@
 #define RUNNER_FLUTTER_WINDOW_H_
 
 #include <flutter/dart_project.h>
+#include <flutter/encodable_value.h>
 #include <flutter/flutter_view_controller.h>
+#include <flutter/method_channel.h>
 
 #include <memory>
 
@@ -28,6 +30,16 @@ class FlutterWindow : public Win32Window {
 
   // The Flutter instance hosted by this window.
   std::unique_ptr<flutter::FlutterViewController> flutter_controller_;
+
+  // "mesic/window" (lib/core/platform/window_mode.dart): full screen and keep-awake for the
+  // full-screen player.
+  std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>> window_channel_;
+  bool fullscreen_ = false;
+  WINDOWPLACEMENT saved_placement_{sizeof(WINDOWPLACEMENT)};
+  LONG_PTR saved_style_ = 0;
+
+  void SetFullScreen(bool on);
+  void SetKeepScreenOn(bool on);
 };
 
 #endif  // RUNNER_FLUTTER_WINDOW_H_

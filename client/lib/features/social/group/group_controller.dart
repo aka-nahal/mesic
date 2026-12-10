@@ -331,6 +331,14 @@ class GroupController extends Notifier<GroupSession> {
     }
   }
 
+  /// Enters [code] with the guest pass that `SessionController.startGuest` just set up (the
+  /// join screen asked the server for it).
+  Future<void> enterAsGuest(String code, String memberId, GroupState st) => _enter(
+    GroupJoined(code: code, shareUrl: _api.server.resolve('join/$code').toString(), memberId: memberId, state: st),
+  );
+
+  bool get _guest => ref.read(sessionProvider).isGuest;
+
   Future<void> _enter(GroupJoined r) async {
     _loadedItem = null;
     _anchor = '';
@@ -338,9 +346,12 @@ class GroupController extends Notifier<GroupSession> {
     _drift = DriftState();
     _chatOpen = false;
     state = GroupSession(code: r.code, memberId: r.memberId, shareUrl: r.shareUrl, st: r.state);
-    unawaited(
-      ref.read(sharedPreferencesProvider).setJson(PrefKeys.groupSession, {'code': r.code, 'account': _account()}),
-    );
+    // A guest pass isn't kept over a restart, so neither is its session.
+    if (!_guest) {
+      unawaited(
+        ref.read(sharedPreferencesProvider).setJson(PrefKeys.groupSession, {'code': r.code, 'account': _account()}),
+      );
+    }
     ref.read(connectProvider.notifier).setSuspended(true);
 
     final p = _player;
@@ -354,8 +365,11 @@ class GroupController extends Notifier<GroupSession> {
     }
     final code = r.code;
     final fallback = _savedResolver!;
-    // Session URLs work for tracks other members queued; members fall back to their own access.
-    p.resolveStreamUrl = (t, tier) => _api.groupStreamUrl(code, t.id, tier).catchError((Object _) => fallback(t, tier));
+    // Session URLs work for tracks other members queued; members fall back to their own access
+    // (guests have none: they stream with the guest pass only).
+    p.resolveStreamUrl = _guest
+        ? (t, tier) => _api.groupStreamUrl(code, t.id, tier)
+        : (t, tier) => _api.groupStreamUrl(code, t.id, tier).catchError((Object _) => fallback(t, tier));
     p.autoplay = false;
     await p.pause();
     ref.read(playbackRemoteProvider.notifier).set(_remote);
@@ -450,6 +464,13 @@ class GroupController extends Notifier<GroupSession> {
     if (reason == 'ended_by_host' && state.isHost) reason = 'ended_by_you';
     state = state.copyWith(ended: reason);
     _notices.add(endedText(reason));
+    if (_guest) {
+      // A guest pass is only good for this session: back to the sign-in screen.
+      await _teardown(restoreLocal: false);
+      await _player.reset();
+      ref.read(sessionProvider.notifier).endGuest(notice: reason == 'left' ? null : endedText(reason));
+      return;
+    }
     await _teardown();
     // Anyone who was in the session gets its recap, also after leaving it.
     if (state.recap == null) {
@@ -468,7 +489,7 @@ class GroupController extends Notifier<GroupSession> {
     }
   }
 
-  Future<void> _teardown() async {
+  Future<void> _teardown({bool restoreLocal = true}) async {
     _correctTimer?.cancel();
     _startTimer?.cancel();
     _verifyTimer?.cancel();
@@ -484,7 +505,7 @@ class GroupController extends Notifier<GroupSession> {
     _savedResolver = null;
     _savedAutoplay = null;
     unawaited(ref.read(audioEngineProvider).setSpeed(1).catchError((Object _) {}));
-    final local = _savedLocal;
+    final local = restoreLocal ? _savedLocal : null;
     _savedLocal = null;
     if (local != null) {
       await p.playTracksAt(local.tracks, start: local.index, position: local.position, play: false);

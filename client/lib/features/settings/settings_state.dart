@@ -146,16 +146,22 @@ class AutoplaySetting extends Notifier<bool> {
     unawaited(ref.read(sharedPreferencesProvider).setBool(PrefKeys.autoplaySet, true));
   }
 
-  /// Applies the server default unless the user chose.
+  /// Applies the server default unless the user chose. Only for a live session: the client
+  /// comes from the session itself (the sign-in listener runs before [apiProvider] has
+  /// rebuilt, so it could still hold the signed-out "Not signed in" error), and an answer
+  /// that lands after a sign-out or account switch is dropped.
   Future<void> applyServerDefault() async {
     if (userChose) return;
+    final api = ref.read(sessionProvider).api;
+    if (api == null) return;
+    bool live() => ref.read(sessionProvider).api == api;
     try {
-      final on = await ref.read(apiProvider).autoplayDefault();
-      if (userChose) return;
+      final on = await api.autoplayDefault();
+      if (userChose || !live()) return;
       state = on;
       ref.read(playerProvider.notifier).setAutoplay(on);
     } catch (e) {
-      debugPrint('Autoplay default: $e');
+      if (live()) debugPrint('Autoplay default: $e');
     }
   }
 }

@@ -10,6 +10,9 @@ fn main() -> anyhow::Result<()> {
         Some("loudness") => {
             mesic_server::scanner::loudness_cli(&std::env::args().skip(2).collect::<Vec<_>>())
         }
+        Some("spectrum-audio") => {
+            mesic_server::spectrum::spectrum_cli(&std::env::args().skip(2).collect::<Vec<_>>())
+        }
         _ => {}
     }
     use tracing_subscriber::prelude::*;

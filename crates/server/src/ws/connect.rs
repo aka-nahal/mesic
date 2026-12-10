@@ -186,6 +186,13 @@ impl Hub {
         }
     }
 
+    /// Sends `msg` to every connected device of a user (nothing when offline).
+    pub fn send_to_user(&self, user_id: Id, msg: &ServerMsg) {
+        if let Some(u) = self.0.users.lock().unwrap().get(&user_id) {
+            u.send_all(msg);
+        }
+    }
+
     /// Connected devices of a user.
     pub fn devices(&self, user_id: Id) -> Vec<DeviceInfo> {
         self.0

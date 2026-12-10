@@ -380,6 +380,11 @@ sealed class ServerMsg {
       'group_vote' => GroupVoteMsg(action: asString(j['action']), votes: asInt(j['votes']), needed: asInt(j['needed'])),
       'group_recap' => GroupRecapMsg(GroupRecap.fromJson(asJson(j['recap']))),
       'error' => ServerErrorMsg(code: asString(j['code']), message: asString(j['message'])),
+      'friend_update' => FriendUpdateMsg(
+        event: asString(j['event']),
+        userId: asInt(j['user_id']),
+        username: asString(j['username']),
+      ),
       _ => UnknownServerMsg(type, j),
     };
   }
@@ -470,6 +475,15 @@ class ServerErrorMsg extends ServerMsg {
   const ServerErrorMsg({required this.code, required this.message});
   final String code;
   final String message;
+}
+
+/// Friend requests or friendships changed: [event] is `request` ([username] asked to be
+/// friends), `accepted` ([username] accepted) or `changed` (anything else; refresh the lists).
+class FriendUpdateMsg extends ServerMsg {
+  const FriendUpdateMsg({required this.event, required this.userId, required this.username});
+  final String event;
+  final Id userId;
+  final String username;
 }
 
 class UnknownServerMsg extends ServerMsg {

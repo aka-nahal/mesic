@@ -2,6 +2,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../features/social/friends/friend_requests.dart' show incomingFriendRequestsProvider;
 import '../api/server_url.dart';
 import '../auth/session.dart';
 import '../models/models.dart';
@@ -26,6 +27,7 @@ class Sidebar extends ConsumerWidget {
     final c = context.colors;
     final t = context.text;
     final playlists = ref.watch(sidebarPlaylistsProvider);
+    final requests = ref.watch(incomingFriendRequestsProvider);
     return SizedBox(
       width: widthFor(context),
       child: Column(
@@ -35,26 +37,46 @@ class Sidebar extends ConsumerWidget {
             padding: EdgeInsets.fromLTRB(Space.xl, Space.xl, Space.lg, Space.lg),
             child: Align(alignment: Alignment.centerLeft, child: MesicLogo(size: 26)),
           ),
-          for (final d in Destinations.primary) _NavItem(d, location: location),
-          const _Section('Your music'),
-          for (final d in Destinations.yourMusic) _NavItem(d, location: location),
-          const _Section('Together'),
-          for (final d in Destinations.together) _NavItem(d, location: location),
-          const _Section('Playlists'),
+          // Destinations and playlists scroll together, so a short window (900x700) never
+          // pushes Settings and the account off the bottom.
           Expanded(
-            child: playlists.when(
-              data: (list) => list.isEmpty
-                  ? Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: Space.xl),
-                      child: Text('Playlists you make show up here.', style: t.caption.copyWith(color: c.textTertiary)),
-                    )
-                  : ListView.builder(
-                      padding: const EdgeInsets.only(bottom: Space.sm),
-                      itemCount: list.length,
-                      itemBuilder: (context, i) => _PlaylistItem(list[i], location: location),
+            child: CustomScrollView(
+              slivers: [
+                SliverList.list(
+                  children: [
+                    for (final d in Destinations.primary) _NavItem(d, location: location),
+                    const _Section('Your music'),
+                    for (final d in Destinations.yourMusic) _NavItem(d, location: location),
+                    const _Section('Together'),
+                    for (final d in Destinations.together)
+                      _NavItem(d, location: location, badge: d == Destinations.friends ? requests : 0),
+                    const _Section('Playlists'),
+                  ],
+                ),
+                ...switch (playlists.value) {
+                  null => const <Widget>[],
+                  final list when list.isEmpty => [
+                    SliverPadding(
+                      padding: const EdgeInsets.fromLTRB(Space.xl, 0, Space.xl, Space.sm),
+                      sliver: SliverToBoxAdapter(
+                        child: Text(
+                          'Playlists you make show up here.',
+                          style: t.caption.copyWith(color: c.textTertiary),
+                        ),
+                      ),
                     ),
-              loading: () => const SizedBox.shrink(),
-              error: (_, _) => const SizedBox.shrink(),
+                  ],
+                  final list => [
+                    SliverPadding(
+                      padding: const EdgeInsets.only(bottom: Space.sm),
+                      sliver: SliverList.builder(
+                        itemCount: list.length,
+                        itemBuilder: (context, i) => _PlaylistItem(list[i], location: location),
+                      ),
+                    ),
+                  ],
+                },
+              ],
             ),
           ),
           _NavItem(Destinations.settings, location: location),
@@ -77,9 +99,12 @@ class _Section extends StatelessWidget {
 }
 
 class _NavItem extends StatelessWidget {
-  const _NavItem(this.d, {required this.location});
+  const _NavItem(this.d, {required this.location, this.badge = 0});
   final Destination d;
   final String location;
+
+  /// Things waiting there (friend requests): a pink count after the label.
+  final int badge;
 
   @override
   Widget build(BuildContext context) {
@@ -89,6 +114,7 @@ class _NavItem extends StatelessWidget {
       onTap: () => context.goTo(d.route),
       leading: Icon(selected ? d.selectedIcon : d.icon, size: 22),
       label: d.label,
+      badge: badge,
     );
   }
 }
@@ -118,12 +144,14 @@ class _SideTile extends StatelessWidget {
     required this.leading,
     required this.label,
     this.dense = false,
+    this.badge = 0,
   });
   final bool selected;
   final VoidCallback onTap;
   final Widget leading;
   final String label;
   final bool dense;
+  final int badge;
 
   @override
   Widget build(BuildContext context) {
@@ -172,6 +200,20 @@ class _SideTile extends StatelessWidget {
                   ),
                 ),
               ),
+              if (badge > 0)
+                Semantics(
+                  label: '$badge waiting',
+                  child: Container(
+                    constraints: const BoxConstraints(minWidth: 20),
+                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                    decoration: BoxDecoration(color: c.accent, borderRadius: Radii.circular(Radii.pill)),
+                    child: Text(
+                      badge > 99 ? '99+' : '$badge',
+                      textAlign: TextAlign.center,
+                      style: t.caption.copyWith(color: c.onAccent, fontWeight: FontWeight.w800),
+                    ),
+                  ),
+                ),
             ],
           ),
         ),

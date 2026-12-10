@@ -64,6 +64,15 @@ class FakeAdapter implements HttpClientAdapter {
     final key = '${options.method} ${_path(options)}';
     final h = routes[key];
     final (status, body) = h == null ? (404, {'error': 'no route $key'}) : await h(options);
+    if (body is Uint8List) {
+      return ResponseBody.fromBytes(
+        body,
+        status,
+        headers: {
+          Headers.contentTypeHeader: ['application/octet-stream'],
+        },
+      );
+    }
     return ResponseBody.fromString(
       jsonEncode(body),
       status,
@@ -153,4 +162,39 @@ class FakeEngine implements AudioEngine {
 
   @override
   Future<void> dispose() async {}
+}
+
+/// A valid "MSPC" v1 spectrum body (see core/visualizer/spectrum.dart): [frames] frames at
+/// 25 fps. By default every band ramps with the frame index and every 12th frame is an onset.
+Uint8List spectrumBytes({int frames = 250, int bands = 32, int rate = 44100, int Function(int frame, int ch)? value}) {
+  final hop = rate ~/ 25;
+  final b = BytesBuilder();
+  final h = ByteData(24);
+  for (var i = 0; i < 4; i++) {
+    h.setUint8(i, 'MSPC'.codeUnitAt(i));
+  }
+  h.setUint8(4, 1);
+  h.setUint8(5, bands);
+  h.setUint8(6, 2);
+  h.setUint8(7, 0);
+  h.setUint32(8, rate, Endian.little);
+  h.setUint32(12, hop, Endian.little);
+  h.setUint32(16, frames, Endian.little);
+  h.setFloat32(20, -20, Endian.little);
+  b.add(h.buffer.asUint8List());
+  final body = Uint8List(frames * (bands + 2));
+  for (var f = 0; f < frames; f++) {
+    for (var c = 0; c < bands + 2; c++) {
+      final v = value != null
+          ? value(f, c)
+          : c < bands
+          ? (f * 7 + c * 3) % 256
+          : c == bands
+          ? 180
+          : (f % 12 == 0 ? 255 : 10);
+      body[f * (bands + 2) + c] = v.clamp(0, 255);
+    }
+  }
+  b.add(body);
+  return b.toBytes();
 }

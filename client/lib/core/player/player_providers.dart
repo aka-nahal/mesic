@@ -115,7 +115,11 @@ final playerControllerProvider = Provider<PlayerController>((ref) {
     engine: ref.read(audioEngineProvider),
     // Offline hook (core/offline/offline_source.dart): downloaded copies first, plays queued offline.
     resolveStreamUrl: (t, tier) => ref.read(offlineSourceProvider).streamUrl(t, tier),
-    reportPlay: (r) => ref.read(offlineSourceProvider).reportPlay(r),
+    // Plays count for accounts; a guest's group plays aren't anyone's history.
+    reportPlay: (r) async {
+      if (ref.read(sessionProvider).isGuest) return;
+      await ref.read(offlineSourceProvider).reportPlay(r);
+    },
     autoplayResolver: (recent) => ref.read(apiProvider).autoplay(recent, limit: 20),
     probe: probeStream,
     store: ref.read(queueStoreProvider),

@@ -23,6 +23,7 @@ import '../../features/settings/calibrate_screen.dart';
 import '../../features/settings/settings_screen.dart';
 import '../../features/social/friends_screen.dart';
 import '../../features/social/group_screen.dart';
+import '../../features/social/guest/guest_shell.dart';
 import '../../features/social/join_screen.dart';
 import '../../features/social/wrapped_screen.dart';
 import '../auth/session.dart';
@@ -39,19 +40,27 @@ final routerProvider = Provider<GoRouter>((ref) {
   final signedIn = ValueNotifier<bool>(ref.read(sessionProvider).isSignedIn);
   ref.listen(sessionProvider.select((s) => s.isSignedIn), (_, v) => signedIn.value = v);
   ref.onDispose(signedIn.dispose);
+  // Guests (one group session, no account): features/social/guest.
+  final guest = ValueNotifier<bool>(ref.read(sessionProvider).isGuest);
+  ref.listen(sessionProvider.select((s) => s.isGuest), (_, v) => guest.value = v);
+  ref.onDispose(guest.dispose);
 
   final router = GoRouter(
     navigatorKey: rootNavigatorKey,
     initialLocation: AppRoutes.home,
-    refreshListenable: signedIn,
+    refreshListenable: Listenable.merge([signedIn, guest]),
     debugLogDiagnostics: false,
     redirect: (context, state) {
       final uri = state.uri;
       // mesic://join/CODE and friends: the host is the first path segment.
       if (uri.scheme == 'mesic') return '/${uri.host}${uri.path}${uri.hasQuery ? '?${uri.query}' : ''}';
       final atLogin = uri.path == AppRoutes.login;
+      final atJoin = uri.path.startsWith('/join/');
+      // A guest pass reaches only the join and group screens.
+      if (guest.value) return atJoin || uri.path == AppRoutes.group ? null : AppRoutes.group;
       if (!signedIn.value) {
-        if (atLogin) return null;
+        // Invites open without an account too: join as a guest, or sign in from there.
+        if (atLogin || atJoin) return null;
         final from = uri.path == AppRoutes.home ? null : uri.toString();
         return from == null ? AppRoutes.login : '${AppRoutes.login}?from=${Uri.encodeComponent(from)}';
       }
@@ -73,10 +82,12 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(path: AppRoutes.calibrate, pageBuilder: (context, state) => _fade(state, const CalibrateScreen())),
       ShellRoute(
         navigatorKey: shellNavigatorKey,
-        builder: (context, state, child) => AppShell(
-          location: state.uri.path,
-          child: OfflineBanner(child: child),
-        ),
+        builder: (context, state, child) => ref.read(sessionProvider).isSignedIn
+            ? AppShell(
+                location: state.uri.path,
+                child: OfflineBanner(child: child),
+              )
+            : GuestShell(child: child),
         routes: [
           _r(AppRoutes.home, (s) => const HomeScreen()),
           _r(AppRoutes.search, (s) => const SearchScreen()),

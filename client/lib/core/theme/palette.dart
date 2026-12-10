@@ -73,6 +73,45 @@ class ArtworkPalette {
       b == Brightness.dark ? _tone(seed, 90, 78, minChroma: 40) : _tone(seed, 80, 38, minChroma: 40);
 
   Color onAccent(Brightness b) => b == Brightness.dark ? _tone(seed, 24, 10) : Colors.white;
+
+  /// Colours for the visualizer on the always-dark full-screen stage (chroma capped at 70).
+  VisualColors visualColors() => VisualColors(
+    primary: _tone(seed, 70, 72, minChroma: 48),
+    secondary: _tone(secondary, 70, 62, minChroma: 40),
+    glow: _tone(seed, 70, 55, minChroma: 36).withValues(alpha: 0.6),
+    spark: _tone(seed, 16, 90),
+  );
+}
+
+/// The visualizer's palette: [primary] and [secondary] for the shapes, [glow] for soft halos
+/// (translucent), [spark] for tiny highlights.
+@immutable
+class VisualColors {
+  const VisualColors({required this.primary, required this.secondary, required this.glow, required this.spark});
+  final Color primary;
+  final Color secondary;
+  final Color glow;
+  final Color spark;
+
+  static final VisualColors brand = ArtworkPalette.brand.visualColors();
+
+  static VisualColors lerp(VisualColors a, VisualColors b, double t) => VisualColors(
+    primary: Color.lerp(a.primary, b.primary, t)!,
+    secondary: Color.lerp(a.secondary, b.secondary, t)!,
+    glow: Color.lerp(a.glow, b.glow, t)!,
+    spark: Color.lerp(a.spark, b.spark, t)!,
+  );
+
+  @override
+  bool operator ==(Object other) =>
+      other is VisualColors &&
+      other.primary == primary &&
+      other.secondary == secondary &&
+      other.glow == glow &&
+      other.spark == spark;
+
+  @override
+  int get hashCode => Object.hash(primary, secondary, glow, spark);
 }
 
 /// Extracts (and caches) palettes. Covers are immutable, so a palette never changes.

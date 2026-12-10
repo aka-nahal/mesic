@@ -147,6 +147,8 @@ class DownloadManager {
     required this.backend,
     int Function()? clock,
     this.prefetchCover,
+    this.prefetchSpectrum,
+    this.forgetSpectrum,
     this.checkinEvery = const Duration(hours: 24),
     this.probeMin = const Duration(seconds: 5),
     this.probeEvery = const Duration(minutes: 1),
@@ -160,6 +162,12 @@ class DownloadManager {
 
   /// Warms the cover cache so downloaded music has art offline.
   final Future<void> Function(String coverId)? prefetchCover;
+
+  /// Keeps a downloaded song's visualizer timeline on the device (see core/visualizer).
+  final Future<void> Function(Id trackId)? prefetchSpectrum;
+
+  /// Drops it again; a null id drops all of them (sign-out).
+  final Future<void> Function(Id? trackId)? forgetSpectrum;
   final Duration checkinEvery;
 
   /// While the server doesn't answer it is probed again after [probeMin], doubling up to
@@ -557,6 +565,12 @@ class DownloadManager {
       _active[id]?.cancel();
     }
     await _deleteFiles(await _db.remove(ids));
+    final forget = forgetSpectrum;
+    if (forget != null) {
+      for (final id in ids) {
+        unawaited(forget(id).catchError((_) {}));
+      }
+    }
   }
 
   Future<void> retry(Iterable<Id> ids) async {
@@ -591,6 +605,7 @@ class DownloadManager {
     _cancelAll();
     await _deleteFiles(await _db.files());
     await _db.clear();
+    await forgetSpectrum?.call(null).catchError((_) {});
     await _keys.delete();
     _key = null;
     _lic = null;
@@ -673,6 +688,8 @@ class DownloadManager {
       _setOnline(true);
       if (await _db.finish(id, f.size, f.mime, _now(), format: f.format, tier: f.tier)) {
         await _enforceLimit(keep: id);
+        final spectrum = prefetchSpectrum;
+        if (spectrum != null) unawaited(spectrum(id).catchError((_) {}));
       } else {
         await _deleteFiles([f.name]); // removed or paused while finishing
       }

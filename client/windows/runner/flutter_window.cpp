@@ -2,6 +2,8 @@
 
 #include <optional>
 
+#include <flutter/standard_method_codec.h>
+
 #include "flutter/generated_plugin_registrant.h"
 
 FlutterWindow::FlutterWindow(const flutter::DartProject& project)
@@ -27,6 +29,29 @@ bool FlutterWindow::OnCreate() {
   RegisterPlugins(flutter_controller_->engine());
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
 
+  window_channel_ = std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
+      flutter_controller_->engine()->messenger(), "mesic/window",
+      &flutter::StandardMethodCodec::GetInstance());
+  window_channel_->SetMethodCallHandler(
+      [this](const flutter::MethodCall<flutter::EncodableValue>& call,
+             std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result) {
+        const auto* flag = std::get_if<bool>(call.arguments());
+        const bool on = flag != nullptr && *flag;
+        if (call.method_name() == "setFullScreen") {
+          SetFullScreen(on);
+          result->Success();
+        } else if (call.method_name() == "isFullScreen") {
+          result->Success(flutter::EncodableValue(fullscreen_));
+        } else if (call.method_name() == "setKeepScreenOn") {
+          SetKeepScreenOn(on);
+          result->Success();
+        } else if (call.method_name() == "isPowerSave") {
+          result->Success(flutter::EncodableValue(false));
+        } else {
+          result->NotImplemented();
+        }
+      });
+
   flutter_controller_->engine()->SetNextFrameCallback([&]() {
     this->Show();
   });
@@ -39,7 +64,40 @@ bool FlutterWindow::OnCreate() {
   return true;
 }
 
+void FlutterWindow::SetFullScreen(bool on) {
+  HWND hwnd = GetHandle();
+  if (hwnd == nullptr || on == fullscreen_) return;
+  if (on) {
+    saved_style_ = GetWindowLongPtr(hwnd, GWL_STYLE);
+    saved_placement_.length = sizeof(WINDOWPLACEMENT);
+    GetWindowPlacement(hwnd, &saved_placement_);
+    MONITORINFO monitor{sizeof(MONITORINFO)};
+    if (!GetMonitorInfo(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &monitor)) return;
+    SetWindowLongPtr(hwnd, GWL_STYLE, saved_style_ & ~WS_OVERLAPPEDWINDOW);
+    const RECT& r = monitor.rcMonitor;
+    SetWindowPos(hwnd, HWND_TOP, r.left, r.top, r.right - r.left, r.bottom - r.top,
+                 SWP_NOOWNERZORDER | SWP_FRAMECHANGED);
+  } else {
+    SetWindowLongPtr(hwnd, GWL_STYLE, saved_style_);
+    SetWindowPlacement(hwnd, &saved_placement_);
+    SetWindowPos(hwnd, nullptr, 0, 0, 0, 0,
+                 SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_FRAMECHANGED);
+  }
+  fullscreen_ = on;
+  if (window_channel_) {
+    window_channel_->InvokeMethod("fullScreenChanged",
+                                  std::make_unique<flutter::EncodableValue>(on));
+  }
+}
+
+void FlutterWindow::SetKeepScreenOn(bool on) {
+  SetThreadExecutionState(on ? (ES_CONTINUOUS | ES_DISPLAY_REQUIRED | ES_SYSTEM_REQUIRED)
+                             : ES_CONTINUOUS);
+}
+
 void FlutterWindow::OnDestroy() {
+  SetKeepScreenOn(false);
+  window_channel_ = nullptr;
   if (flutter_controller_) {
     flutter_controller_ = nullptr;
   }

@@ -4,6 +4,8 @@
 //  * Desktop: an immersive stage above the content (the player bar keeps the transport):
 //    big swipeable cover, title, actions and the live quality chip, with Up next / Lyrics in
 //    a side panel when there is room.
+// Both: a soft Halo follows the music around the cover (Settings > Appearance), and full screen
+// is one button (or a double-click on the cover on desktop) away.
 import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -15,7 +17,11 @@ import '../../core/router/routes.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/theme/tokens.dart';
 import '../../core/util/format.dart';
+import '../../core/visualizer/visualizer_providers.dart';
+import '../../core/visualizer/visualizer_settings.dart';
+import '../../core/visualizer/visualizer_view.dart';
 import '../../core/widgets/widgets.dart';
+import '../fullscreen/fullscreen_controller.dart';
 import 'audio_panels.dart';
 import 'lyrics_view.dart';
 import 'np_artwork.dart';
@@ -43,6 +49,48 @@ class NowPlayingView extends ConsumerWidget {
 }
 
 void _collapse(WidgetRef ref) => ref.read(nowPlayingPanelProvider.notifier).collapse();
+
+void _fullscreen(WidgetRef ref, {bool lyrics = false}) => ref.read(fullscreenProvider.notifier).enter(lyrics: lyrics);
+
+/// The swipeable cover, with the music's soft halo behind it when that's on (not in calm mode
+/// or battery saver). The halo only exists while Now Playing is open.
+class _AccentArtwork extends ConsumerWidget {
+  const _AccentArtwork({required this.size, this.onDoubleTap});
+  final double size;
+  final VoidCallback? onDoubleTap;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final s = ref.watch(visualizerSettingsProvider);
+    final show = s.on && s.accent && !calmOf(context, s) && !ref.watch(powerSaveProvider);
+    final art = SwipeArtwork(size: size, onDoubleTap: onDoubleTap);
+    if (!show) return art;
+    final edge = size * 0.25;
+    return SizedBox.square(
+      dimension: size,
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          Positioned(
+            left: -edge,
+            top: -edge,
+            width: size + edge * 2,
+            height: size + edge * 2,
+            child: IgnorePointer(
+              child: VisualizerView(
+                style: VisualizerStyle.halo,
+                accent: true,
+                intensity: 0.45,
+                focus: Rect.fromLTWH(edge, edge, size, size),
+              ),
+            ),
+          ),
+          art,
+        ],
+      ),
+    );
+  }
+}
 
 enum _Tab { song, lyrics, queue }
 
@@ -109,7 +157,15 @@ class _PhoneLayoutState extends ConsumerState<_PhoneLayout> {
                   tooltip: 'Close',
                   onPressed: () => _collapse(ref),
                 ),
+                const SizedBox(width: 44),
                 Expanded(child: _SourceLabel(source: source, centered: true)),
+                CircleIconButton(
+                  icon: Icons.fullscreen_rounded,
+                  size: 44,
+                  iconSize: 28,
+                  tooltip: 'Full screen',
+                  onPressed: () => _fullscreen(ref),
+                ),
                 CircleIconButton(
                   icon: Icons.more_horiz_rounded,
                   size: 44,
@@ -132,7 +188,7 @@ class _PhoneLayoutState extends ConsumerState<_PhoneLayout> {
               child: switch (_tab) {
                 _Tab.song => Center(
                   key: const ValueKey('song'),
-                  child: SwipeArtwork(size: art),
+                  child: _AccentArtwork(size: art),
                 ),
                 _Tab.lyrics => LyricsView(
                   key: ValueKey('lyrics${track.id}'),
@@ -505,13 +561,15 @@ class _DesktopLayoutState extends ConsumerState<_DesktopLayout> {
             Expanded(
               child: Center(
                 child: SingleChildScrollView(
+                  // The halo reaches past the cover.
+                  clipBehavior: Clip.none,
                   padding: const EdgeInsets.symmetric(horizontal: Space.x5, vertical: Space.x5),
                   child: ConstrainedBox(
                     constraints: BoxConstraints(maxWidth: textMax),
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        SwipeArtwork(size: art),
+                        _AccentArtwork(size: art, onDoubleTap: () => _fullscreen(ref)),
                         const SizedBox(height: Space.x4),
                         AnimatedSwitcher(
                           duration: Motion.medium,
@@ -578,6 +636,16 @@ class _DesktopLayoutState extends ConsumerState<_DesktopLayout> {
                 iconSize: 30,
                 tooltip: 'Close (Esc)',
                 onPressed: () => _collapse(ref),
+              ),
+              const SizedBox(width: Space.sm),
+              CircleIconButton(
+                icon: Icons.fullscreen_rounded,
+                filled: true,
+                color: Colors.black.withValues(alpha: 0.25),
+                size: 44,
+                iconSize: 26,
+                tooltip: 'Full screen (F)',
+                onPressed: () => _fullscreen(ref),
               ),
               const SizedBox(width: Space.md),
               _SourceLabel(source: source),
@@ -677,14 +745,14 @@ class _DesktopActions extends ConsumerWidget {
 }
 
 /// Up next / Lyrics on a frosted panel at the right.
-class _SidePanel extends StatelessWidget {
+class _SidePanel extends ConsumerWidget {
   const _SidePanel({required this.track, required this.tab, required this.onTab});
   final Track track;
   final _Tab tab;
   final ValueChanged<_Tab> onTab;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final c = context.colors;
     return Container(
       width: 400,
@@ -707,7 +775,7 @@ class _SidePanel extends StatelessWidget {
                   size: 36,
                   iconSize: 18,
                   tooltip: tab == _Tab.queue ? 'Open the queue' : 'Full-screen lyrics',
-                  onPressed: () => context.open(tab == _Tab.queue ? AppRoutes.queue : AppRoutes.lyrics),
+                  onPressed: () => tab == _Tab.queue ? context.open(AppRoutes.queue) : _fullscreen(ref, lyrics: true),
                 ),
               ],
             ),

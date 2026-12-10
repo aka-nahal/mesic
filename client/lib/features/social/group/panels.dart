@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/auth/session.dart';
 import '../../../core/models/models.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/tokens.dart';
@@ -71,18 +72,22 @@ class GroupQueuePanel extends ConsumerWidget {
     final rows = displayQueue(st.queue, s.me, st.permissions);
     final room = queueRoom(st.queue, s.me, st.permissions);
     final canAdd = allow(s.me, st.permissions.add, st.permissions, guestOk: true) != null && (room == null || room > 0);
+    // Guests (no account) can't search the library, so they have nothing to add from.
+    final guest = ref.watch(sessionProvider.select((x) => x.isGuest));
     return GroupCard(
       title: 'Up next${st.queue.isEmpty ? '' : ' · ${st.queue.length}'}',
-      trailing: MesicButton.tonal(
-        label: 'Add songs',
-        icon: Icons.add_rounded,
-        size: ButtonSize.small,
-        onPressed: canAdd ? () => openAddSongs(context) : null,
-      ),
+      trailing: guest
+          ? null
+          : MesicButton.tonal(
+              label: 'Add songs',
+              icon: Icons.add_rounded,
+              size: ButtonSize.small,
+              onPressed: canAdd ? () => openAddSongs(context) : null,
+            ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (room != null)
+          if (room != null && !guest)
             Padding(
               padding: const EdgeInsets.only(bottom: Space.sm),
               child: Text(
@@ -93,11 +98,13 @@ class GroupQueuePanel extends ConsumerWidget {
               ),
             ),
           if (rows.isEmpty)
-            const EmptyState(
+            EmptyState(
               compact: true,
               icon: Icons.playlist_add_rounded,
               title: 'Nothing queued',
-              message: 'Find a song in Search and tap it: it joins the group queue.',
+              message: guest
+                  ? 'Songs the others add show up here.'
+                  : 'Find a song in Search and tap it: it joins the group queue.',
             )
           else
             for (final (i, r) in rows.indexed) ...[

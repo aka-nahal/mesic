@@ -1,0 +1,308 @@
+// The painters draw at any size without throwing, and the view only ticks while there is
+// something to show.
+import 'dart:async';
+import 'dart:ui' as ui;
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:mesic/core/api/mesic_api.dart';
+import 'package:mesic/core/auth/session.dart';
+import 'package:mesic/core/models/models.dart';
+import 'package:mesic/core/player/player_providers.dart';
+import 'package:mesic/core/storage/cover_cache.dart';
+import 'package:mesic/core/storage/prefs.dart';
+import 'package:mesic/core/storage/session_store.dart';
+import 'package:mesic/core/theme/palette.dart';
+import 'package:mesic/core/visualizer/signal.dart';
+import 'package:mesic/core/visualizer/spectrum.dart';
+import 'package:mesic/core/visualizer/spectrum_store.dart';
+import 'package:mesic/core/visualizer/styles/bars_painter.dart';
+import 'package:mesic/core/visualizer/styles/halo_painter.dart';
+import 'package:mesic/core/visualizer/styles/styles.dart';
+import 'package:mesic/core/visualizer/visualizer_providers.dart';
+import 'package:mesic/core/visualizer/visualizer_settings.dart';
+import 'package:mesic/core/visualizer/visualizer_view.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../../helpers.dart';
+
+Future<ProviderContainer> _pump(WidgetTester tester, Widget Function() child, {bool powerSave = false}) async {
+  tester.view.physicalSize = const Size(800, 600);
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
+  SharedPreferences.setMockInitialValues({});
+  final prefs = await SharedPreferences.getInstance();
+  final adapter = FakeAdapter({
+    'GET tracks/1/stream-url': (r) => (200, {'url': '/api/v1/stream/1?sig=x', 'expires_at': 4102444800}),
+    'GET tracks/1/spectrum': (r) => (200, spectrumBytes(frames: 2000)),
+    'POST plays': (r) => (204, null),
+  });
+  CoverImage.debugFetch = (_) async => Uint8List(0);
+  addTearDown(() => CoverImage.debugFetch = null);
+  final container = ProviderContainer(
+    overrides: [
+      sharedPreferencesProvider.overrideWithValue(prefs),
+      sessionStoreProvider.overrideWithValue(MemorySessionStore()),
+      initialSessionProvider.overrideWithValue(
+        StoredSession(server: Uri.parse('http://music.test/'), tokens: TokenPair.fromJson(tokensJson())),
+      ),
+      apiFactoryProvider.overrideWithValue(
+        ({required server, tokens, onTokens, onSessionExpired}) => MesicApi(
+          server: server,
+          tokens: tokens,
+          onTokens: onTokens,
+          onSessionExpired: onSessionExpired,
+          adapter: adapter,
+        ),
+      ),
+      audioEngineProvider.overrideWithValue(FakeEngine()),
+      spectrumStoreProvider.overrideWithValue(SpectrumStore.memoryOnly()),
+      if (powerSave) powerSaveProvider.overrideWithBuild((_, _) => true),
+    ],
+    retry: (_, _) => null,
+  );
+  addTearDown(container.dispose);
+  await tester.pumpWidget(
+    UncontrolledProviderScope(
+      container: container,
+      child: MaterialApp(
+        home: Scaffold(body: Builder(builder: (_) => child())),
+      ),
+    ),
+  );
+  return container;
+}
+
+Future<void> _pumpFor(WidgetTester tester, Duration d) async {
+  for (var t = Duration.zero; t < d; t += const Duration(milliseconds: 50)) {
+    await tester.pump(const Duration(milliseconds: 50));
+  }
+}
+
+void main() {
+  test('every style paints at phone, desktop and 4K sizes', () {
+    final engine = VisualizerEngine();
+    engine.setTrack(1, data: SpectrumData.parse(spectrumBytes(frames: 400)), blend: Duration.zero);
+    for (var i = 0; i < 30; i++) {
+      engine.tick(1 / 60, position: i / 60, playing: true);
+    }
+    final colors = ValueNotifier(VisualColors.brand);
+    for (final size in const [Size(390, 844), Size(1920, 1080), Size(3840, 2160)]) {
+      for (final style in VisualizerStyle.values) {
+        for (final accent in [false, true]) {
+          final painter = createVisualizerPainter(
+            style,
+            engine: engine,
+            colors: colors,
+            accent: accent,
+            focus: Rect.fromCenter(center: size.center(Offset.zero), width: 300, height: 300),
+          );
+          for (var frame = 0; frame < 2; frame++) {
+            final rec = ui.PictureRecorder();
+            painter.paint(Canvas(rec), size);
+            rec.endRecording().dispose();
+          }
+        }
+      }
+    }
+    engine.dispose();
+  });
+
+  testWidgets('ticks while playing, and stops once a pause has decayed', (tester) async {
+    final engine = VisualizerEngine();
+    addTearDown(engine.dispose);
+    final c = await _pump(tester, () => VisualizerView(style: VisualizerStyle.bars, engine: engine));
+    unawaited(c.read(playerProvider.notifier).playTracks([track(1)]));
+    await _pumpFor(tester, const Duration(seconds: 1));
+    final t0 = engine.time;
+    await _pumpFor(tester, const Duration(milliseconds: 500));
+    expect(engine.time, greaterThan(t0), reason: 'the ticker runs while playing');
+    expect(engine.idle, isFalse);
+    expect(engine.missing, isFalse, reason: 'the spectrum loaded');
+
+    unawaited(c.read(playerProvider.notifier).pause());
+    await _pumpFor(tester, const Duration(seconds: 2));
+    expect(engine.idle, isTrue);
+    final t1 = engine.time;
+    await _pumpFor(tester, const Duration(milliseconds: 500));
+    expect(engine.time, t1, reason: 'paused and settled: no more frames');
+    expect(tester.binding.hasScheduledFrame, isFalse);
+  });
+
+  testWidgets('no frames under TickerMode(false)', (tester) async {
+    final engine = VisualizerEngine();
+    addTearDown(engine.dispose);
+    final c = await _pump(
+      tester,
+      () => TickerMode(
+        enabled: false,
+        child: VisualizerView(style: VisualizerStyle.halo, engine: engine),
+      ),
+    );
+    unawaited(c.read(playerProvider.notifier).playTracks([track(1)]));
+    await _pumpFor(tester, const Duration(seconds: 1));
+    final t0 = engine.time;
+    await _pumpFor(tester, const Duration(milliseconds: 500));
+    expect(engine.time, t0);
+    unawaited(c.read(playerProvider.notifier).pause());
+    await _pumpFor(tester, const Duration(milliseconds: 300));
+  });
+
+  testWidgets('visuals off: nothing ticks', (tester) async {
+    final engine = VisualizerEngine();
+    addTearDown(engine.dispose);
+    final c = await _pump(tester, () => VisualizerView(style: VisualizerStyle.embers, engine: engine));
+    c.read(visualizerSettingsProvider.notifier).setOn(false);
+    unawaited(c.read(playerProvider.notifier).playTracks([track(1)]));
+    await _pumpFor(tester, const Duration(seconds: 1));
+    final t0 = engine.time;
+    await _pumpFor(tester, const Duration(milliseconds: 500));
+    expect(engine.time, t0);
+    unawaited(c.read(playerProvider.notifier).pause());
+    await _pumpFor(tester, const Duration(milliseconds: 300));
+  });
+
+  testWidgets('reduced motion paints still frames instead of animating', (tester) async {
+    final engine = VisualizerEngine();
+    addTearDown(engine.dispose);
+    final c = await _pump(
+      tester,
+      () => MediaQuery(
+        data: const MediaQueryData(disableAnimations: true, size: Size(800, 600)),
+        child: VisualizerView(style: VisualizerStyle.ribbons, engine: engine),
+      ),
+    );
+    unawaited(c.read(playerProvider.notifier).playTracks([track(1)]));
+    await _pumpFor(tester, const Duration(seconds: 1));
+    expect(tester.takeException(), isNull);
+    expect(find.byType(CustomPaint), findsWidgets);
+    final t0 = engine.time;
+    await _pumpFor(tester, const Duration(milliseconds: 500));
+    expect(engine.time, t0, reason: 'no ticker under reduced motion');
+    unawaited(c.read(playerProvider.notifier).pause());
+    await _pumpFor(tester, const Duration(milliseconds: 300));
+  });
+
+  /// An engine with every band loud (the worst case for reach).
+  VisualizerEngine loud() {
+    final engine = VisualizerEngine.preview();
+    engine.bands.fillRange(0, engine.bands.length, 1);
+    engine.glow = 1;
+    return engine;
+  }
+
+  void paintOnce(VisualizerPainter p, Size size) {
+    final rec = ui.PictureRecorder();
+    p.paint(Canvas(rec), size);
+    rec.endRecording().dispose();
+  }
+
+  test('bars never stand behind the cover: they split around it', () {
+    const size = Size(1920, 1080);
+    final engine = loud();
+    final colors = ValueNotifier(VisualColors.brand);
+    for (final focus in [
+      const Rect.fromLTWH(660, 150, 600, 600), // centred
+      const Rect.fromLTWH(160, 150, 600, 600), // left, beside a side panel
+    ]) {
+      final p = createVisualizerPainter(
+        VisualizerStyle.bars,
+        engine: engine,
+        colors: colors,
+        focus: focus,
+        avoid: Rect.fromLTWH(focus.left, focus.bottom + 24, focus.width, 160),
+      ) as BarsPainter;
+      paintOnce(p, size);
+      final lefts = p.debugBarLefts;
+      final bw = (lefts[1] - lefts[0]) * 0.78;
+      for (final x in lefts) {
+        expect(x + bw <= focus.left || x >= focus.right, isTrue, reason: 'bar at $x is behind $focus');
+      }
+      expect(lefts, orderedEquals([...lefts]..sort()), reason: 'lows left, highs right');
+      p.dispose();
+    }
+    engine.dispose();
+  });
+
+  test('bars in lyrics focus stay low, under the top bar', () {
+    const size = Size(1280, 720);
+    final engine = loud();
+    final p = createVisualizerPainter(
+      VisualizerStyle.bars,
+      engine: engine,
+      colors: ValueNotifier(VisualColors.brand),
+      focus: const Rect.fromLTWH(40, 72, 120, 120),
+      avoid: const Rect.fromLTWH(40, 208, 200, 120),
+      bounds: const Rect.fromLTWH(0, 56, 1280, 664),
+      intensity: 0.55,
+    ) as BarsPainter;
+    paintOnce(p, size);
+    final (baseline, top) = p.debugSpan;
+    expect(baseline, closeTo(720 * BarsPainter.baselineAt, 0.1));
+    expect(top, greaterThan(56));
+    p.dispose();
+    engine.dispose();
+  });
+
+  test('the Halo ring stays below the top bar, even when loud', () {
+    const size = Size(1280, 720);
+    final engine = loud();
+    final p = createVisualizerPainter(
+      VisualizerStyle.halo,
+      engine: engine,
+      colors: ValueNotifier(VisualColors.brand),
+      focus: const Rect.fromLTWH(160, 98, 342, 342),
+      avoid: const Rect.fromLTWH(160, 464, 480, 110),
+      bounds: const Rect.fromLTWH(0, 56, 1280, 664),
+    ) as HaloPainter;
+    paintOnce(p, size);
+    expect(p.debugHighestTip, greaterThanOrEqualTo(56));
+    p.dispose();
+    engine.dispose();
+  });
+
+  testWidgets('a new layout moves the painter instead of replacing it', (tester) async {
+    final engine = VisualizerEngine();
+    addTearDown(engine.dispose);
+    var focus = const Rect.fromLTWH(100, 100, 200, 200);
+    late StateSetter set;
+    await _pump(
+      tester,
+      () => StatefulBuilder(
+        builder: (context, s) {
+          set = s;
+          return VisualizerView(style: VisualizerStyle.bars, engine: engine, focus: focus);
+        },
+      ),
+    );
+    CustomPainter? painter() => tester
+        .widget<CustomPaint>(find.descendant(of: find.byType(VisualizerView), matching: find.byType(CustomPaint)))
+        .painter;
+    final before = painter();
+    set(() => focus = const Rect.fromLTWH(40, 40, 120, 120));
+    await tester.pump();
+    expect(identical(painter(), before), isTrue);
+    expect((painter()! as VisualizerPainter).focus, focus);
+    await _pumpFor(tester, const Duration(seconds: 1));
+  });
+
+  testWidgets('battery saver: about 30 frames a second, none scheduled in between', (tester) async {
+    final engine = VisualizerEngine();
+    addTearDown(engine.dispose);
+    final c = await _pump(tester, () => VisualizerView(style: VisualizerStyle.bars, engine: engine), powerSave: true);
+    unawaited(c.read(playerProvider.notifier).playTracks([track(1)]));
+    await _pumpFor(tester, const Duration(seconds: 1));
+    var ticks = 0;
+    void count() => ticks++;
+    engine.addListener(count);
+    for (var i = 0; i < 60; i++) {
+      await tester.pump(const Duration(milliseconds: 1000 ~/ 60));
+    }
+    engine.removeListener(count);
+    expect(ticks, inInclusiveRange(20, 34), reason: '$ticks frames in one second');
+    unawaited(c.read(playerProvider.notifier).pause());
+    await _pumpFor(tester, const Duration(seconds: 2));
+  });
+}

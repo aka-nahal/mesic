@@ -31,6 +31,9 @@ abstract final class PrefKeys {
   /// Output latency (ms) applied to group sync on this device (int).
   static const syncLatencyMs = 'mesic.social.latencyMs';
 
+  /// The name last used to join a group session as a guest (prefills the join page).
+  static const guestName = 'mesic.social.guestName';
+
   /// Settings & onboarding: first-run setup done on this device; a fresh sign-in still owes it;
   /// the user flipped autoplay (server default no longer applies); system accent instead of
   /// brand pink.
@@ -52,6 +55,9 @@ abstract final class PrefKeys {
 
   /// Liked Songs sort (string).
   static const likedSort = 'mesic.collections.likedSort';
+
+  /// Full screen & visualizer: `{on, style, accent, calm, osFullscreen}` (JSON).
+  static const visualizer = 'mesic.visualizer.settings';
 }
 
 extension PrefsJson on SharedPreferences {

@@ -3,7 +3,9 @@ package app.mesic.player
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import android.os.PowerManager
 import android.provider.Settings
+import android.view.WindowManager
 import androidx.core.content.FileProvider
 import com.ryanheise.audioservice.AudioServiceActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -30,6 +32,31 @@ class MainActivity : AudioServiceActivity() {
                             }
                         }
                     }
+                    else -> result.notImplemented()
+                }
+            }
+        // The full-screen player (lib/core/platform/window_mode.dart). Immersive mode itself is
+        // set from Dart; here: keep the screen on while it plays, and battery saver.
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "mesic/window")
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "setKeepScreenOn" -> {
+                        val on = call.arguments as? Boolean ?: false
+                        runOnUiThread {
+                            if (on) {
+                                window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                            } else {
+                                window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                            }
+                        }
+                        result.success(null)
+                    }
+                    "isPowerSave" -> {
+                        val pm = getSystemService(POWER_SERVICE) as? PowerManager
+                        result.success(pm?.isPowerSaveMode ?: false)
+                    }
+                    "setFullScreen" -> result.success(null)
+                    "isFullScreen" -> result.success(false)
                     else -> result.notImplemented()
                 }
             }

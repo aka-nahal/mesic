@@ -27,6 +27,8 @@ class ArtworkBackdrop extends ConsumerWidget {
 
   /// 0..1: how much colour (0.6 for subtle page headers).
   final double intensity;
+
+  /// Drift the blobs (false: hold still and draw no frames).
   final bool animate;
 
   @override
@@ -70,6 +72,16 @@ class _PaletteBackdropState extends State<PaletteBackdrop> with SingleTickerProv
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    _syncDrift();
+  }
+
+  @override
+  void didUpdateWidget(PaletteBackdrop old) {
+    super.didUpdateWidget(old);
+    if (old.animate != widget.animate) _syncDrift();
+  }
+
+  void _syncDrift() {
     final still = !widget.animate || MediaQuery.disableAnimationsOf(context);
     if (still) {
       _drift.stop();

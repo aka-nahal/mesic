@@ -112,6 +112,7 @@ pub async fn image_response(path: PathBuf, cache: &'static str) -> AppResult<Res
     let data = tokio::fs::read(path).await?;
     let mime = match image::guess_format(&data) {
         Ok(image::ImageFormat::Png) => "image/png",
+        Ok(image::ImageFormat::WebP) => "image/webp",
         _ => "image/jpeg",
     };
     Ok((
@@ -134,7 +135,7 @@ pub async fn get_cover(
     image_response(cover_path(&st, &p, q.size).await?, "private, max-age=300").await
 }
 
-/// Decodes, validates and re-encodes an uploaded image (JPEG/PNG in, JPEG at most 1024 px out). Blocking.
+/// Decodes, validates and re-encodes an uploaded image (JPEG/PNG/WebP in, JPEG at most 1024 px out). Blocking.
 pub fn normalize_upload(data: &[u8]) -> Result<Vec<u8>, String> {
     if data.len() > MAX_UPLOAD {
         return Err("image too large (max 5 MB)".into());
@@ -144,9 +145,9 @@ pub fn normalize_upload(data: &[u8]) -> Result<Vec<u8>, String> {
         .map_err(|_| "unreadable image")?;
     if !matches!(
         r.format(),
-        Some(image::ImageFormat::Jpeg | image::ImageFormat::Png)
+        Some(image::ImageFormat::Jpeg | image::ImageFormat::Png | image::ImageFormat::WebP)
     ) {
-        return Err("image must be JPEG or PNG".into());
+        return Err("image must be JPEG, PNG or WebP".into());
     }
     let mut limits = image::Limits::default();
     limits.max_image_width = Some(8000);
@@ -171,7 +172,7 @@ pub fn normalize_upload(data: &[u8]) -> Result<Vec<u8>, String> {
 
 /// `POST /api/v1/playlists/{id}/cover` (multipart, field `file` or the first file field; owner only).
 #[utoipa::path(post, path = "/api/v1/playlists/{id}/cover", tag = "playlists", params(("id" = i64, Path)),
-    request_body(content_type = "multipart/form-data", description = "JPEG or PNG image in field `file`, max 5 MB"),
+    request_body(content_type = "multipart/form-data", description = "JPEG, PNG or WebP image in field `file`, max 5 MB"),
     responses((status = 204), (status = 400), (status = 403)))]
 pub async fn upload_cover(
     State(st): State<AppState>,

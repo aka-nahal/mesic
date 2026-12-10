@@ -282,8 +282,8 @@ fn live_playback(p: &PlaybackState, online: &[DeviceInfo], since: i64) -> bool {
             .is_some_and(|d| online.iter().any(|x| x.id == d))
 }
 
-/// What opted-in users are playing now (or played in the last 15 minutes). The caller must have
-/// opted in too (403 otherwise).
+/// What the caller's friends (accepted requests only) who opted in are playing now (or played in
+/// the last 15 minutes). The caller must have opted in too (403 otherwise).
 #[utoipa::path(get, path = "/api/v1/friends/activity", tag = "social", responses((status = 200, body = Vec<FriendActivityNow>), (status = 403)))]
 pub async fn friend_activity(
     State(st): State<AppState>,
@@ -293,8 +293,11 @@ pub async fn friend_activity(
         return Err(AppError::Forbidden);
     }
     let friends: Vec<(Id, String)> = sqlx::query_as(
-        "SELECT u.id, u.username FROM social_prefs sp JOIN users u ON u.id = sp.user_id \
-         WHERE sp.share_activity = 1 AND u.disabled = 0 AND u.id <> ? ORDER BY u.username",
+        "SELECT u.id, u.username FROM friendships f \
+         JOIN users u ON u.id = CASE WHEN f.requester_id = ?1 THEN f.addressee_id ELSE f.requester_id END \
+         JOIN social_prefs sp ON sp.user_id = u.id \
+         WHERE f.status = 'accepted' AND (f.requester_id = ?1 OR f.addressee_id = ?1) \
+         AND sp.share_activity = 1 AND u.disabled = 0 ORDER BY u.username",
     )
     .bind(u.id)
     .fetch_all(&st.db)

@@ -1,9 +1,11 @@
-// Playlist page: collage hero, play / shuffle / smart shuffle, edit mode (drag to reorder,
-// remove with undo), rename, rules, collaborators, share, delete, multi-select.
+// Playlist page: collage (or custom cover) hero with the description, play / shuffle / smart
+// shuffle, edit mode (drag to reorder, remove with undo), edit details, change / remove cover,
+// rules, collaborators, share, delete, multi-select.
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/api/api_error.dart';
 import '../../core/auth/session.dart';
 import '../../core/models/models.dart';
 import '../../core/player/player_providers.dart';
@@ -16,6 +18,7 @@ import '../../core/util/format.dart';
 import '../../core/widgets/widgets.dart';
 import '../social/group/lobby.dart' show showStartGroupSheet;
 import 'playlist/collaborators_sheet.dart';
+import 'playlist/playlist_details_sheet.dart';
 import 'playlist/playlist_state.dart';
 import 'playlist/smart_rules.dart';
 import 'playlist/smart_rules_editor.dart';
@@ -58,6 +61,7 @@ class _PlaylistViewState extends ConsumerState<_PlaylistView> {
   final _selection = TrackSelection();
   bool _editing = false;
   bool _warned = false;
+  bool _coverBusy = false;
 
   Playlist get _p => widget.detail.playlist;
   List<Track> get _tracks => widget.detail.tracks;
@@ -105,13 +109,53 @@ class _PlaylistViewState extends ConsumerState<_PlaylistView> {
     }
   }
 
-  Future<void> _rename() async {
-    final name = await promptText(context, title: 'Rename playlist', initial: _p.name, hint: 'Playlist name');
-    if (name == null || name == _p.name) return;
+  Future<void> _editDetails() async {
+    final edit = await showEditPlaylistDetails(context, _p);
+    if (edit == null) return;
     try {
-      await _ctl.rename(name);
+      await _ctl.editDetails(name: edit.name, description: edit.description);
     } catch (_) {
-      if (mounted) showToast(context, "Couldn't rename the playlist", error: true);
+      if (mounted) showToast(context, "Couldn't save the playlist details", error: true);
+    }
+  }
+
+  Future<void> _changeCover() async {
+    final PickedCover? picked;
+    try {
+      picked = await pickCoverImage();
+    } on CoverPickException catch (e) {
+      if (mounted) showToast(context, e.message, error: true);
+      return;
+    } catch (_) {
+      if (mounted) showToast(context, "Couldn't open the image", error: true);
+      return;
+    }
+    if (picked == null || !mounted) return;
+    setState(() => _coverBusy = true);
+    try {
+      await _ctl.setCover(picked.bytes, filename: picked.name);
+      if (mounted) showToast(context, 'Cover updated', icon: Icons.image_rounded);
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      final refused = (e.statusCode ?? 0) >= 400 && (e.statusCode ?? 0) < 500 && e is! ForbiddenException;
+      showToast(
+        context,
+        refused ? "That image can't be used. Pick a JPEG, PNG or WebP under 5 MB." : "Couldn't change the cover",
+        error: true,
+      );
+    } finally {
+      if (mounted) setState(() => _coverBusy = false);
+    }
+  }
+
+  Future<void> _removeCover() async {
+    setState(() => _coverBusy = true);
+    try {
+      await _ctl.removeCover();
+    } catch (_) {
+      if (mounted) showToast(context, "Couldn't remove the cover", error: true);
+    } finally {
+      if (mounted) setState(() => _coverBusy = false);
     }
   }
 
@@ -210,7 +254,10 @@ class _PlaylistViewState extends ConsumerState<_PlaylistView> {
     }
 
     List<MenuAction> menu() => [
-      if (owner) MenuAction(label: 'Rename', icon: Icons.edit_rounded, onSelected: _rename),
+      if (owner) MenuAction(label: 'Edit details', icon: Icons.edit_rounded, onSelected: _editDetails),
+      if (owner) MenuAction(label: 'Change cover', icon: Icons.image_rounded, onSelected: _changeCover),
+      if (owner && _p.coverId != null)
+        MenuAction(label: 'Remove cover', icon: Icons.hide_image_rounded, onSelected: _removeCover),
       if (canEdit && _tracks.isNotEmpty)
         MenuAction(label: 'Edit songs', icon: Icons.reorder_rounded, onSelected: () => setState(() => _editing = true)),
       if (owner && _p.isSmart) MenuAction(label: 'Edit rules', icon: Icons.tune_rounded, onSelected: _editRules),
@@ -267,13 +314,29 @@ class _PlaylistViewState extends ConsumerState<_PlaylistView> {
       coverId: coverId,
       overline: overline,
       title: _p.name,
-      onTitleTap: owner ? _rename : null,
+      subtitle: _p.description,
+      onTitleTap: owner ? _editDetails : null,
+      titleTapTooltip: 'Edit details',
       art: (size) => DecoratedBox(
         decoration: BoxDecoration(
           borderRadius: Radii.circular(Radii.artHero),
           boxShadow: Elevation.art(palette?.dominant ?? Brand.pink),
         ),
-        child: PlaylistArtwork(playlist: _p, coverIds: coverIds, size: size, radius: Radii.artHero),
+        child: Stack(
+          children: [
+            PlaylistArtwork(playlist: _p, coverIds: coverIds, size: size, radius: Radii.artHero),
+            if (_coverBusy)
+              Positioned.fill(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: c.background.withValues(alpha: 0.55),
+                    borderRadius: Radii.circular(Radii.artHero),
+                  ),
+                  child: const Center(child: CircularProgressIndicator()),
+                ),
+              ),
+          ],
+        ),
       ),
       meta: Wrap(
         alignment: desktop ? WrapAlignment.start : WrapAlignment.center,

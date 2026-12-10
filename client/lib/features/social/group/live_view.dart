@@ -1,6 +1,9 @@
 // The live session: a party stage (art + everyone around it + reactions) over the song's
 // palette, then the queue, the people, the chat and (for the host) the controls.
-// Desktop: stage beside the title/transport, panels in two columns. Phone: stacked, with tabs.
+// Desktop: stage beside the title/transport and panels in two columns when the page is wide
+// enough, stacked when it is not. Phone: stacked, with tabs.
+import 'dart:math' as math;
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -37,7 +40,7 @@ class GroupLiveView extends ConsumerWidget {
         intensity: 0.9,
         child: _UnderBarFade(
           barHeight: desktop ? 64 : 56,
-          child: SafeArea(bottom: false, child: desktop ? const _DesktopHeader() : const _PhoneHeader()),
+          child: SafeArea(bottom: false, child: _Header(desktop: desktop)),
         ),
       ),
       slivers: [desktop ? const _DesktopPanels() : const _PhonePanels()],
@@ -130,9 +133,13 @@ class _Overline extends ConsumerWidget {
         if (online) ...[
           _LiveDot(color: c.accent),
           const SizedBox(width: Space.sm),
-          Text(
-            '${st?.mode == GroupMode.jam ? 'JAM' : 'LISTEN TOGETHER'} · $live LISTENING',
-            style: t.overline.copyWith(color: c.textPrimary.withValues(alpha: 0.85)),
+          Flexible(
+            child: Text(
+              '${st?.mode == GroupMode.jam ? 'JAM' : 'LISTEN TOGETHER'} · $live LISTENING',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: t.overline.copyWith(color: c.textPrimary.withValues(alpha: 0.85)),
+            ),
           ),
         ] else ...[
           Icon(Icons.cloud_off_rounded, size: 14, color: c.warning),
@@ -191,124 +198,157 @@ class _LiveDotState extends State<_LiveDot> with SingleTickerProviderStateMixin 
   );
 }
 
-class _DesktopHeader extends StatelessWidget {
-  const _DesktopHeader();
+/// The stage and the title/transport. Laid out from the width the page actually gets (the
+/// window minus the sidebar), not the window: beside each other when the info column keeps
+/// [_infoMin], otherwise stacked and centred, as on a phone.
+class _Header extends StatelessWidget {
+  const _Header({required this.desktop});
+  final bool desktop;
+
+  static const _stageMin = 240.0;
+  static const _stageMax = 460.0;
+  static const _stagePad = Space.xxl;
+  static const _gap = Space.x3;
+  static const _infoMin = 300.0;
 
   @override
   Widget build(BuildContext context) {
-    final size = MediaQuery.sizeOf(context);
-    final stage = (size.height * 0.5).clamp(300.0, 460.0);
-    final gutter = Space.gutter(context);
-    return Padding(
-      padding: EdgeInsets.fromLTRB(gutter, Space.x5 + Space.md, gutter, Space.xxl),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.center,
-        children: [
-          Padding(
-            padding: const EdgeInsets.all(Space.xxl),
-            child: GroupStage(size: stage),
-          ),
-          const SizedBox(width: Space.x3),
-          Expanded(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 520),
-              child: const Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  _Overline(),
-                  SizedBox(height: Space.md),
-                  StageTitle(center: false),
-                  SizedBox(height: Space.xl),
-                  GroupProgress(),
-                  SizedBox(height: Space.md),
-                  Align(alignment: Alignment.centerLeft, child: GroupTransport()),
-                  SizedBox(height: Space.xl),
-                  ReactionBar(),
-                  SizedBox(height: Space.md),
-                  SyncStatus(),
-                ],
-              ),
+    final gutter = desktop ? Space.gutter(context) : Space.xl;
+    final height = MediaQuery.sizeOf(context).height;
+    return LayoutBuilder(
+      builder: (context, box) {
+        final inner = box.maxWidth - gutter * 2;
+        // Never taller than half the window, never so wide the info column drops below its minimum.
+        final byHeight = (height * 0.5).clamp(_stageMin, _stageMax);
+        final byWidth = inner - _stagePad * 2 - _gap - _infoMin;
+        if (desktop && byWidth >= _stageMin) {
+          return _side(gutter, math.min(byHeight, byWidth));
+        }
+        return _stacked(gutter, math.min((inner - Space.x5 - Space.lg).clamp(220.0, 360.0), byHeight), inner);
+      },
+    );
+  }
+
+  Widget _side(double gutter, double stage) => Padding(
+    padding: EdgeInsets.fromLTRB(gutter, Space.x5 + Space.md, gutter, Space.xxl),
+    child: Row(
+      children: [
+        Padding(
+          padding: const EdgeInsets.all(_stagePad),
+          child: GroupStage(size: stage),
+        ),
+        const SizedBox(width: _gap),
+        Expanded(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 520),
+            child: const Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _Overline(),
+                SizedBox(height: Space.md),
+                StageTitle(center: false),
+                SizedBox(height: Space.xl),
+                GroupProgress(),
+                SizedBox(height: Space.md),
+                Align(alignment: Alignment.centerLeft, child: GroupTransport()),
+                SizedBox(height: Space.xl),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: FittedBox(fit: BoxFit.scaleDown, child: ReactionBar()),
+                ),
+                SizedBox(height: Space.md),
+                SyncStatus(),
+              ],
             ),
           ),
-        ],
+        ),
+      ],
+    ),
+  );
+
+  Widget _stacked(double gutter, double stage, double inner) => Padding(
+    padding: EdgeInsets.fromLTRB(gutter, Space.x5 + (desktop ? Space.md : Space.sm), gutter, Space.lg),
+    child: Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 520),
+        child: Column(
+          children: [
+            const _Overline(center: true),
+            const SizedBox(height: Space.x3),
+            GroupStage(size: math.min(stage, inner)),
+            const SizedBox(height: Space.x3),
+            const StageTitle(),
+            const SizedBox(height: Space.md),
+            const GroupProgress(),
+            const SizedBox(height: Space.xs),
+            const FittedBox(fit: BoxFit.scaleDown, child: GroupTransport()),
+            const SizedBox(height: Space.lg),
+            const FittedBox(fit: BoxFit.scaleDown, child: ReactionBar()),
+            const SizedBox(height: Space.md),
+            const SyncStatus(),
+          ],
+        ),
       ),
-    );
-  }
+    ),
+  );
 }
 
-class _PhoneHeader extends StatelessWidget {
-  const _PhoneHeader();
-
-  @override
-  Widget build(BuildContext context) {
-    final w = MediaQuery.sizeOf(context).width;
-    final stage = (w - Space.x5 * 2).clamp(220.0, 360.0);
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(Space.xl, Space.x5 + Space.sm, Space.xl, Space.lg),
-      child: Column(
-        children: [
-          const _Overline(center: true),
-          const SizedBox(height: Space.x3),
-          GroupStage(size: stage),
-          const SizedBox(height: Space.x3),
-          const StageTitle(),
-          const SizedBox(height: Space.md),
-          const GroupProgress(),
-          const SizedBox(height: Space.xs),
-          const GroupTransport(),
-          const SizedBox(height: Space.lg),
-          const FittedBox(child: ReactionBar()),
-          const SizedBox(height: Space.md),
-          const SyncStatus(),
-        ],
-      ),
-    );
-  }
-}
-
-class _DesktopPanels extends ConsumerWidget {
+/// Queue and chat beside the invite, people and host cards; one column when the page is too
+/// narrow for two (a 900 px window leaves about 600 px beside the sidebar).
+class _DesktopPanels extends StatelessWidget {
   const _DesktopPanels();
 
+  static const _twoColumnsMin = 720.0;
+
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final gutter = Space.gutter(context);
-    final wide = Breakpoints.isWide(context);
+    const main = [GroupQueuePanel(), SizedBox(height: Space.lg), GroupChatPanel()];
+    const side = [
+      InviteCard(),
+      SizedBox(height: Space.lg),
+      GroupPeoplePanel(),
+      SizedBox(height: Space.lg),
+      HostControls(),
+      _Gap(),
+      SyncDelayCard(),
+    ];
     return SliverPadding(
       padding: EdgeInsets.fromLTRB(gutter, Space.lg, gutter, Space.x4),
-      sliver: SliverToBoxAdapter(
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Expanded(
-              flex: wide ? 3 : 1,
-              child: const Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  GroupQueuePanel(),
-                  SizedBox(height: Space.lg),
-                  GroupChatPanel(),
-                ],
-              ),
-            ),
-            const SizedBox(width: Space.lg),
-            const Expanded(
-              flex: 2,
+      sliver: SliverLayoutBuilder(
+        builder: (context, box) {
+          final width = box.crossAxisExtent;
+          final wide = width >= 900;
+          if (width < _twoColumnsMin) {
+            return const SliverToBoxAdapter(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  InviteCard(),
+                  ...main,
                   SizedBox(height: Space.lg),
-                  GroupPeoplePanel(),
-                  SizedBox(height: Space.lg),
-                  HostControls(),
-                  _Gap(),
-                  SyncDelayCard(),
+                  ...side,
                 ],
               ),
+            );
+          }
+          return SliverToBoxAdapter(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  flex: wide ? 3 : 1,
+                  child: const Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: main),
+                ),
+                const SizedBox(width: Space.lg),
+                Expanded(
+                  flex: wide ? 2 : 1,
+                  child: const Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: side),
+                ),
+              ],
             ),
-          ],
-        ),
+          );
+        },
       ),
     );
   }

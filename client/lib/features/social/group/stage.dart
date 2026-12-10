@@ -7,6 +7,7 @@ import 'dart:math' as math;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/auth/session.dart';
 import '../../../core/models/models.dart';
 import '../../../core/realtime/realtime_providers.dart';
 import '../../../core/router/routes.dart';
@@ -375,7 +376,10 @@ class StageTitle extends ConsumerWidget {
         ),
         const SizedBox(height: Space.xs),
         Pressable(
-          onTap: track.artistId > 0 ? () => context.openArtist(track.artistId) : null,
+          // Guests only reach the group screens.
+          onTap: track.artistId > 0 && !ref.watch(sessionProvider.select((x) => x.isGuest))
+              ? () => context.openArtist(track.artistId)
+              : null,
           child: Text(
             track.artist,
             maxLines: 1,

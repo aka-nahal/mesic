@@ -1,10 +1,11 @@
 //! Library extras and social features: playlist folders, ratings, smart playlists, playlist covers,
-//! share links (public web player), lyrics search, listening history, scrobbling, Wrapped and
-//! opt-in friend activity.
+//! share links (public web player), lyrics search, listening history, scrobbling, Wrapped,
+//! friends (a request by username, then an acceptance) and opt-in friend activity.
 //!
 //! JSON endpoints are documented ones merged into the `/api/v1` OpenAPI router via [`api_routes`];
 //! [`router`] holds the public share pages and the playlist cover routes.
 pub mod cover;
+pub mod friends;
 pub mod library;
 pub mod scrobble;
 pub mod share;
@@ -36,6 +37,12 @@ pub fn api_routes() -> OpenApiRouter<AppState> {
         .routes(routes!(stats::wrapped))
         .routes(routes!(stats::get_privacy, stats::put_privacy))
         .routes(routes!(stats::friend_activity))
+        .routes(routes!(friends::overview))
+        .routes(routes!(friends::send_request))
+        .routes(routes!(friends::accept))
+        .routes(routes!(friends::decline))
+        .routes(routes!(friends::cancel))
+        .routes(routes!(friends::unfriend))
         .routes(routes!(scrobble::get_scrobble, scrobble::put_scrobble))
         .routes(routes!(scrobble::lastfm_auth_url))
         .routes(routes!(scrobble::lastfm_callback))

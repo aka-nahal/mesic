@@ -4,6 +4,9 @@
 //    player expands into the full now-playing sheet (tap or drag up; drag down to close).
 //  * Desktop (>= 900 px): sidebar + rounded content panel + persistent player bar. The
 //    now-playing view opens over sidebar and content; the player bar stays.
+//  * Full screen (features/fullscreen): a stage over everything, from the player bar, Now
+//    Playing, F/F11, or turning an Android phone sideways in Now Playing. Once it covers the
+//    shell, the shell stops animating underneath; Back and Esc leave it first.
 //
 // Keyboard shortcuts (desktop and hardware keyboards): see [_ShellShortcuts].
 import 'dart:ui' show ImageFilter;
@@ -13,12 +16,19 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../features/fullscreen/fullscreen_controller.dart';
+import '../../features/fullscreen/fullscreen_player.dart';
+import '../../features/fullscreen/idle_chrome.dart';
+import '../../features/fullscreen/stage_content.dart' show stageLyricsLoaded;
+import '../../features/fullscreen/style_picker.dart';
 import '../../features/now_playing/now_playing_view.dart';
+import '../../features/social/friends/friend_requests.dart' show incomingFriendRequestsProvider;
 import '../../features/social/social_host.dart';
 import '../player/player_providers.dart';
 import '../router/routes.dart';
 import '../theme/app_theme.dart';
 import '../theme/tokens.dart';
+import '../visualizer/visualizer_settings.dart';
 import '../widgets/widgets.dart';
 import 'destinations.dart';
 import 'mini_player.dart';
@@ -36,19 +46,45 @@ class AppShell extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final desktop = Breakpoints.isDesktop(context);
     final expanded = ref.watch(nowPlayingPanelProvider);
+    final fullscreen = ref.watch(fullscreenProvider.select((s) => s.on));
+    final covered = ref.watch(fullscreenCoversShellProvider);
     return PopScope(
-      canPop: !expanded,
+      canPop: !expanded && !fullscreen,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) ref.read(nowPlayingPanelProvider.notifier).collapse();
+        if (didPop) return;
+        if (ref.read(fullscreenProvider).on) {
+          ref.read(fullscreenProvider.notifier).exit();
+        } else {
+          ref.read(nowPlayingPanelProvider.notifier).collapse();
+        }
       },
       // Toasts (window-level overlays, including SocialHost's) keep clear of the desktop player bar.
       child: ChromeInsets(
         bottom: desktop ? PlayerBar.height : 0,
         child: SocialHost(
           child: _ShellShortcuts(
-            child: desktop
-                ? _DesktopShell(location: location, child: child)
-                : _PhoneShell(location: location, child: child),
+            child: _FullscreenBack(
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  // Under a settled full-screen stage nothing needs to animate or even paint
+                  // (Offstage keeps every page's state).
+                  Offstage(
+                    offstage: covered,
+                    child: TickerMode(
+                      enabled: !covered,
+                      child: ExcludeSemantics(
+                        excluding: covered,
+                        child: desktop
+                            ? _DesktopShell(location: location, child: child)
+                            : _PhoneShell(location: location, child: child),
+                      ),
+                    ),
+                  ),
+                  const Positioned.fill(child: FullscreenHost()),
+                ],
+              ),
+            ),
           ),
         ),
       ),
@@ -276,16 +312,17 @@ class _PhoneShellState extends ConsumerState<_PhoneShell> with SingleTickerProvi
   }
 }
 
-class _BottomNav extends StatelessWidget {
+class _BottomNav extends ConsumerWidget {
   const _BottomNav({required this.location, required this.height, required this.safeBottom});
   final String location;
   final double height;
   final double safeBottom;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final c = context.colors;
     final t = context.text;
+    final badge = ref.watch(incomingFriendRequestsProvider);
     return ClipRect(
       child: BackdropFilter(
         filter: ImageFilter.blur(sigmaX: 24, sigmaY: 24),
@@ -324,10 +361,17 @@ class _BottomNav extends StatelessWidget {
                                   color: selected ? c.accent.withValues(alpha: 0.18) : Colors.transparent,
                                   borderRadius: Radii.circular(Radii.pill),
                                 ),
-                                child: Icon(
-                                  selected ? d.selectedIcon : d.icon,
-                                  size: 24,
-                                  color: selected ? c.accentStrong : c.textTertiary,
+                                child: Badge(
+                                  // Friend requests waiting: Friends lives under Library on phones.
+                                  isLabelVisible: d == Destinations.library && badge > 0,
+                                  backgroundColor: c.accent,
+                                  textColor: c.onAccent,
+                                  label: Text('$badge'),
+                                  child: Icon(
+                                    selected ? d.selectedIcon : d.icon,
+                                    size: 24,
+                                    color: selected ? c.accentStrong : c.textTertiary,
+                                  ),
                                 ),
                               ),
                               const SizedBox(height: 3),
@@ -356,8 +400,32 @@ class _BottomNav extends StatelessWidget {
 // ---------------------------------------------------------------------------------------------
 // Keyboard shortcuts
 
+/// Android Back leaves the full-screen stage before anything else: go_router would otherwise
+/// hand it to the shell's navigator first, which would pop a page hidden under the stage.
+class _FullscreenBack extends ConsumerStatefulWidget {
+  const _FullscreenBack({required this.child});
+  final Widget child;
+
+  @override
+  ConsumerState<_FullscreenBack> createState() => _FullscreenBackState();
+}
+
+class _FullscreenBackState extends ConsumerState<_FullscreenBack> {
+  // A method tear-off: the same callback on every build, so it stays registered once.
+  Future<bool> _onBack() async {
+    if (!ref.read(fullscreenProvider).on) return false;
+    ref.read(fullscreenProvider.notifier).exit();
+    return true;
+  }
+
+  @override
+  Widget build(BuildContext context) => BackButtonListener(onBackButtonPressed: _onBack, child: widget.child);
+}
+
 /// Space play/pause · ←/→ seek 5 s · Ctrl+←/→ previous/next · Ctrl+↑/↓ volume · media keys ·
 /// Esc closes the now-playing view · Ctrl+F / Ctrl+K / "/" search · Ctrl+L likes the current track.
+/// Full screen: F / F11 toggle it, Esc leaves it, V / Shift+V change the visualizer, L lyrics,
+/// Q up next; every key there brings the faded controls back.
 /// Ignored while a text field has focus.
 class _ShellShortcuts extends ConsumerStatefulWidget {
   const _ShellShortcuts({required this.child});
@@ -403,6 +471,12 @@ class _ShellShortcutsState extends ConsumerState<_ShellShortcuts> {
       if (key == LogicalKeyboardKey.mediaTrackPrevious) return _do(p.previous);
     }
     if (_typing || _covered) return false;
+    final fullscreen = ref.read(fullscreenProvider).on;
+    if (fullscreen) {
+      IdleChrome.poke();
+      final picker = StylePicker.handleKey;
+      if (picker != null && picker(e)) return true;
+    }
 
     final kb = HardwareKeyboard.instance;
     final ctrl = kb.isControlPressed || kb.isMetaPressed;
@@ -424,6 +498,24 @@ class _ShellShortcutsState extends ConsumerState<_ShellShortcuts> {
       return _do(() => p.setVolume((ref.read(playerProvider).volume - 0.05).clamp(0.0, 1.0)));
     }
     if (repeatable) return false;
+    if (!ctrl && (key == LogicalKeyboardKey.keyF || key == LogicalKeyboardKey.f11)) {
+      if (!fullscreen && ref.read(currentTrackProvider) == null) return false;
+      ref.read(fullscreenProvider.notifier).toggle();
+      return true;
+    }
+    if (fullscreen) {
+      final fs = ref.read(fullscreenProvider.notifier);
+      if (key == LogicalKeyboardKey.escape) return _do(fs.exit);
+      if (!ctrl && key == LogicalKeyboardKey.keyV) {
+        return _do(() => ref.read(visualizerSettingsProvider.notifier).cycle(back: kb.isShiftPressed));
+      }
+      if (!ctrl && key == LogicalKeyboardKey.keyL) {
+        // Like the dock's lyrics button: nothing to focus on without lyrics (turning off works).
+        if (!ref.read(fullscreenProvider).lyrics && !stageLyricsLoaded(ref)) return true;
+        return _do(fs.toggleLyrics);
+      }
+      if (!ctrl && key == LogicalKeyboardKey.keyQ) return _do(fs.toggleUpNext);
+    }
     if (key == LogicalKeyboardKey.escape && ref.read(nowPlayingPanelProvider)) {
       ref.read(nowPlayingPanelProvider.notifier).collapse();
       return true;

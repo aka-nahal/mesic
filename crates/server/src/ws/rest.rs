@@ -27,6 +27,7 @@ pub(super) fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(save_playlist))
         .routes(routes!(session_track))
         .routes(routes!(session_stream_url))
+        .routes(routes!(session_spectrum))
 }
 
 impl FromRequestParts<AppState> for Caller {
@@ -460,4 +461,21 @@ async fn session_stream_url(
         .await?
         .ok_or_else(GroupError::not_found)?;
     Ok(Json(url))
+}
+
+/// `GET /api/v1/group/{code}/spectrum/{track_id}` (account or guest token): the visualizer
+/// spectrum (binary "MSPC" v1, see `crate::spectrum`) of a track that is playing or queued in
+/// the session.
+#[utoipa::path(get, path = "/api/v1/group/{code}/spectrum/{track_id}", tag = "group",
+    params(("code" = String, Path), ("track_id" = i64, Path)),
+    responses((status = 200, content_type = "application/octet-stream"), (status = 304), (status = 403), (status = 404)))]
+async fn session_spectrum(
+    State(st): State<AppState>,
+    caller: Caller,
+    Path((code, track_id)): Path<(String, Id)>,
+    headers: axum::http::HeaderMap,
+) -> Result<axum::response::Response, GroupError> {
+    let code = normalize_code(&code);
+    session_track_access(&st, &caller, &code, track_id).await?;
+    Ok(crate::spectrum::serve(&st, track_id, &headers).await)
 }

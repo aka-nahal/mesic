@@ -1,6 +1,7 @@
 // Typed client for the Mesic `/api/v1` JSON API (port of crates/api-client): bearer tokens
 // with one automatic refresh-and-retry on 401, shared by concurrent requests.
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 
@@ -300,21 +301,52 @@ class MesicApi {
 
   Future<PlaylistDetail> playlist(Id id) => _get('playlists/$id', _obj(PlaylistDetail.fromJson));
 
-  Future<Playlist> createPlaylist(String name, {bool collaborative = false, Object? smartRules, Id? folderId}) =>
-      request(
-        'POST',
-        'playlists',
-        body: {'name': name, 'collaborative': collaborative, 'smart_rules': smartRules, 'folder_id': folderId},
-        parse: _obj(Playlist.fromJson),
-      );
-
-  /// Only the given fields change.
-  Future<Playlist> updatePlaylist(Id id, {String? name, bool? collaborative, Object? smartRules}) => request(
-    'PATCH',
-    'playlists/$id',
-    body: {'name': ?name, 'collaborative': ?collaborative, 'smart_rules': ?smartRules},
+  Future<Playlist> createPlaylist(
+    String name, {
+    bool collaborative = false,
+    Object? smartRules,
+    Id? folderId,
+    String? description,
+  }) => request(
+    'POST',
+    'playlists',
+    body: {
+      'name': name,
+      'collaborative': collaborative,
+      'smart_rules': smartRules,
+      'folder_id': folderId,
+      'description': ?description,
+    },
     parse: _obj(Playlist.fromJson),
   );
+
+  /// Only the given fields change. An empty [description] clears it.
+  Future<Playlist> updatePlaylist(
+    Id id, {
+    String? name,
+    bool? collaborative,
+    Object? smartRules,
+    String? description,
+  }) => request(
+    'PATCH',
+    'playlists/$id',
+    body: {'name': ?name, 'collaborative': ?collaborative, 'smart_rules': ?smartRules, 'description': ?description},
+    parse: _obj(Playlist.fromJson),
+  );
+
+  /// Sets a custom cover (owner only): JPEG, PNG or WebP up to [maxCoverBytes]. The server
+  /// checks and re-encodes it; read the new `coverId` from [playlist] afterwards.
+  Future<void> uploadPlaylistCover(Id id, List<int> bytes, {String filename = 'cover.jpg'}) => _send(
+    'POST',
+    'playlists/$id/cover',
+    body: FormData.fromMap({'file': MultipartFile.fromBytes(bytes, filename: filename)}),
+  );
+
+  /// Back to the collage of album covers (owner only).
+  Future<void> deletePlaylistCover(Id id) => _send('DELETE', 'playlists/$id/cover');
+
+  /// Largest cover upload the server takes.
+  static const maxCoverBytes = 5 * 1024 * 1024;
 
   Future<void> deletePlaylist(Id id) => _send('DELETE', 'playlists/$id');
 
@@ -390,6 +422,36 @@ class MesicApi {
     return s.withUrl(resolve(s.url).toString());
   }
 
+  /// The visualizer's spectrum timeline of a track ("MSPC" bytes; 404 until it can be analysed).
+  Future<Uint8List> spectrum(Id trackId) => _bytes('tracks/$trackId/spectrum');
+
+  /// The same for a group session's track (guests too).
+  Future<Uint8List> groupSpectrum(String code, Id trackId) =>
+      _bytes('group/${Uri.encodeComponent(code)}/spectrum/$trackId');
+
+  /// The server analyses a song on its first request (up to a minute, more when others queue
+  /// ahead of it), so the answer may take longer than any JSON call.
+  static const spectrumTimeout = Duration(seconds: 150);
+
+  Future<Uint8List> _bytes(String path) async {
+    try {
+      final res = await _dio.get<List<int>>(
+        path,
+        options: Options(
+          responseType: ResponseType.bytes,
+          receiveTimeout: spectrumTimeout,
+          headers: {'accept': 'application/octet-stream'},
+        ),
+      );
+      _reach.add(true);
+      final d = res.data ?? const <int>[];
+      return d is Uint8List ? d : Uint8List.fromList(d);
+    } catch (e) {
+      // No "unreachable" from here: a slow analysis is a busy server, not an offline one.
+      throw ApiException.from(e);
+    }
+  }
+
   // ---------- stats and social ----------
 
   /// Newest first; page with [before] = the last entry's `playedAt`.
@@ -454,6 +516,8 @@ class _AuthInterceptor extends Interceptor {
       final retry = opts.copyWith(
         headers: {...opts.headers, 'authorization': 'Bearer ${fresh.accessToken}'},
         extra: {...opts.extra, _retried: true},
+        // A multipart body can only be sent once.
+        data: opts.data is FormData ? (opts.data as FormData).clone() : opts.data,
       );
       handler.resolve(await api._plain.fetch<Object?>(retry));
     } catch (e) {

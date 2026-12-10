@@ -80,6 +80,7 @@ pub fn router() -> Router<AppState> {
         .routes(routes!(cover))
         .routes(routes!(stream_url))
         .routes(routes!(lyrics))
+        .routes(routes!(crate::spectrum::track_spectrum))
         .routes(routes!(admin_ping))
         .routes(routes!(scan_status, start_scan))
         .routes(routes!(crate::update::version))
@@ -117,7 +118,7 @@ pub const ALBUM_SELECT: &str =
 pub const ARTIST_SELECT: &str = "SELECT ar.id, ar.name, (SELECT COUNT(*) FROM albums al WHERE al.artist_id = ar.id) AS album_count, \
     COALESCE(ar.cover_id, (SELECT cover_id FROM albums al WHERE al.artist_id = ar.id AND al.cover_id IS NOT NULL LIMIT 1)) AS cover_id \
     FROM artists ar";
-pub const PLAYLIST_SELECT: &str = "SELECT p.id, p.name, p.owner_id, u.username AS owner, p.collaborative, p.smart_rules, p.cover_id, \
+pub const PLAYLIST_SELECT: &str = "SELECT p.id, p.name, p.owner_id, u.username AS owner, p.collaborative, p.smart_rules, p.cover_id, p.description, \
     (SELECT COUNT(*) FROM playlist_tracks pt WHERE pt.playlist_id = p.id) AS track_count, \
     (SELECT COALESCE(SUM(t.duration_ms), 0) FROM playlist_tracks pt JOIN tracks t ON t.id = pt.track_id WHERE pt.playlist_id = p.id) AS duration_ms \
     FROM playlists p JOIN users u ON u.id = p.owner_id";
@@ -177,6 +178,7 @@ pub fn playlist_row(r: &SqliteRow) -> Playlist {
             .get::<Option<String>, _>("smart_rules")
             .and_then(|s| serde_json::from_str(&s).ok()),
         cover_id: r.get("cover_id"),
+        description: r.get("description"),
     }
 }
 
@@ -648,6 +650,20 @@ fn check_name(n: &str) -> AppResult<String> {
     Ok(n.to_string())
 }
 
+/// Longest playlist description, in characters.
+pub const MAX_DESCRIPTION: usize = 300;
+
+/// Trimmed description; blank becomes `None` (cleared).
+fn check_description(d: &str) -> AppResult<Option<String>> {
+    let d = d.trim();
+    if d.chars().count() > MAX_DESCRIPTION {
+        return Err(AppError::BadRequest(format!(
+            "description too long (max {MAX_DESCRIPTION} characters)"
+        )));
+    }
+    Ok((!d.is_empty()).then(|| d.to_string()))
+}
+
 async fn check_folder(st: &AppState, uid: Id, folder: Option<Id>) -> AppResult<()> {
     if let Some(f) = folder {
         let ok: Option<i64> =
@@ -672,9 +688,15 @@ async fn create_playlist(
     if let Some(r) = &req.smart_rules {
         crate::social::smart::validate(r)?;
     }
+    let description = req
+        .description
+        .as_deref()
+        .map(check_description)
+        .transpose()?
+        .flatten();
     let rules = req.smart_rules.as_ref().map(|v| v.to_string());
-    let id = sqlx::query("INSERT INTO playlists(owner_id, name, folder_id, collaborative, smart_rules, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
-        .bind(u.id).bind(name).bind(req.folder_id).bind(req.collaborative).bind(rules).bind(now()).bind(now())
+    let id = sqlx::query("INSERT INTO playlists(owner_id, name, folder_id, collaborative, smart_rules, description, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+        .bind(u.id).bind(name).bind(req.folder_id).bind(req.collaborative).bind(rules).bind(description).bind(now()).bind(now())
         .execute(&st.db).await?.last_insert_rowid();
     Ok(Json(playlist_for(&st, &u, id, false).await?))
 }
@@ -710,13 +732,21 @@ async fn update_playlist(
 ) -> AppResult<Json<Playlist>> {
     playlist_owned(&st, &u, id).await?;
     let name = req.name.as_deref().map(check_name).transpose()?;
+    // Some(None) clears the description, None leaves it as it is.
+    let description = req
+        .description
+        .as_deref()
+        .map(check_description)
+        .transpose()?;
     check_folder(&st, u.id, req.folder_id).await?;
     if let Some(r) = &req.smart_rules {
         crate::social::smart::validate(r)?;
     }
     sqlx::query("UPDATE playlists SET name = COALESCE(?, name), collaborative = COALESCE(?, collaborative), \
-        smart_rules = COALESCE(?, smart_rules), folder_id = COALESCE(?, folder_id), updated_at = ? WHERE id = ?")
-        .bind(name).bind(req.collaborative).bind(req.smart_rules.map(|v| v.to_string())).bind(req.folder_id).bind(now()).bind(id)
+        smart_rules = COALESCE(?, smart_rules), folder_id = COALESCE(?, folder_id), \
+        description = CASE WHEN ? THEN ? ELSE description END, updated_at = ? WHERE id = ?")
+        .bind(name).bind(req.collaborative).bind(req.smart_rules.map(|v| v.to_string())).bind(req.folder_id)
+        .bind(description.is_some()).bind(description.flatten()).bind(now()).bind(id)
         .execute(&st.db).await?;
     Ok(Json(playlist_for(&st, &u, id, false).await?))
 }
@@ -982,6 +1012,7 @@ async fn cover(
     let data = tokio::fs::read(path).await?;
     let mime = match image::guess_format(&data) {
         Ok(image::ImageFormat::Png) => "image/png",
+        Ok(image::ImageFormat::WebP) => "image/webp",
         _ => "image/jpeg",
     };
     Ok((

@@ -1,5 +1,6 @@
-// Friends: what people on this server are playing now (and in the last 15 minutes), your own
-// "Share what I'm playing" switch, play along, and start listening together.
+// Friends: add friends by username and answer requests, what your friends are playing now (and
+// in the last 15 minutes), your own "Share what I'm playing" switch, play along, and start
+// listening together.
 import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -12,6 +13,8 @@ import '../../core/theme/app_theme.dart';
 import '../../core/theme/tokens.dart';
 import '../../core/util/format.dart';
 import '../../core/widgets/widgets.dart';
+import 'friends/friend_requests.dart';
+import 'friends/friends_panel.dart';
 import 'friends/friends_state.dart';
 import 'group/group_controller.dart';
 import 'group/lobby.dart';
@@ -49,7 +52,11 @@ class _FriendsScreenState extends ConsumerState<FriendsScreen> {
     final gutter = Space.gutter(context);
     return MesicPage(
       title: 'Friends',
-      onRefresh: () => ref.refresh(friendsFeedProvider.future),
+      onRefresh: () async {
+        await ref.read(friendsOverviewProvider.notifier).refresh();
+        ref.invalidate(friendsFeedProvider);
+        await ref.read(friendsFeedProvider.future);
+      },
       actions: [
         MesicButton.tonal(
           label: inGroup ? 'Your session' : 'Listen together',
@@ -64,24 +71,23 @@ class _FriendsScreenState extends ConsumerState<FriendsScreen> {
           padding: EdgeInsets.symmetric(horizontal: gutter),
           sliver: const SliverToBoxAdapter(child: _SharingCard()),
         ),
+        SliverPadding(
+          padding: EdgeInsets.symmetric(horizontal: gutter),
+          sliver: const SliverToBoxAdapter(child: FriendsPanel()),
+        ),
         switch (feed) {
-          AsyncValue(:final value?) when !value.sharing => const SliverFillRemaining(
-            hasScrollBody: false,
-            child: _SharingOff(),
-          ),
-          AsyncValue(:final value?) when value.isEmpty => const SliverFillRemaining(
-            hasScrollBody: false,
+          AsyncValue(:final value?) when !value.sharing => const SliverToBoxAdapter(child: _SharingOff()),
+          AsyncValue(:final value?) when value.isEmpty => const SliverToBoxAdapter(
             child: EmptyState(
               icon: Icons.people_alt_rounded,
-              title: 'No one’s sharing yet',
+              title: 'Nothing playing yet',
               message:
-                  'When people on this server turn on “Share what I’m playing”, their songs show up here. '
-                  'Tell your friends to flip the switch.',
+                  'When your friends turn on “Share what I’m playing”, their songs show up here. '
+                  'Tell them to flip the switch.',
             ),
           ),
           AsyncValue(:final value?) => _Feed(feed: value),
-          AsyncValue(:final error?) => SliverFillRemaining(
-            hasScrollBody: false,
+          AsyncValue(:final error?) => SliverToBoxAdapter(
             child: ErrorState(error: error, onRetry: () => ref.invalidate(friendsFeedProvider)),
           ),
           _ => SliverPadding(
@@ -133,7 +139,7 @@ class _SharingCard extends ConsumerWidget {
                   Text('Share what I’m playing', style: t.bodyStrong),
                   Text(
                     on
-                        ? 'People on this server see your song while you play and for 15 minutes after.'
+                        ? 'Your friends see your song while you play and for 15 minutes after.'
                         : 'Off: nobody sees what you play, and you don’t see them either.',
                     style: t.caption.copyWith(color: c.textSecondary),
                   ),
@@ -164,7 +170,7 @@ class _SharingOff extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) => EmptyState(
     icon: Icons.visibility_off_rounded,
     title: 'Sharing is off',
-    message: 'Friends’ listening shows up once you share yours too. It’s only visible to people on this server.',
+    message: 'Friends’ listening shows up once you share yours too. Only your friends see it.',
     action: MesicButton.primary(
       label: 'Turn on sharing',
       icon: Icons.podcasts_rounded,

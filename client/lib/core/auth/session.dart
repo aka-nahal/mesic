@@ -12,16 +12,37 @@ import '../models/models.dart';
 import '../storage/prefs.dart';
 import '../storage/session_store.dart';
 
-enum AuthStatus { signedOut, signedIn }
+enum AuthStatus { signedOut, signedIn, guest }
+
+/// A guest pass for one group session (`POST group/{code}/guest`): no account, only the join
+/// and group screens, gone when the session ends. Never stored: a restart signs the guest out.
+@immutable
+class GuestPass {
+  const GuestPass({required this.code, required this.name, required this.memberId, required this.expiresAt});
+
+  /// The session this pass is for.
+  final String code;
+
+  /// The name the guest gave (the server shows it as "name (guest)").
+  final String name;
+  final String memberId;
+
+  /// Unix seconds.
+  final int expiresAt;
+}
 
 @immutable
 class AuthState {
-  const AuthState._(this.status, {this.server, this.user, this.api, this.notice});
+  const AuthState._(this.status, {this.server, this.user, this.api, this.notice, this.guest});
 
   const AuthState.signedOut({Uri? lastServer, String? notice})
     : this._(AuthStatus.signedOut, server: lastServer, notice: notice);
 
   AuthState.signedIn(MesicApi api, User user) : this._(AuthStatus.signedIn, server: api.server, user: user, api: api);
+
+  /// A guest in one group session: [api] carries the guest pass as its bearer token and only
+  /// works for that session's endpoints and socket. [user] stays null.
+  AuthState.guest(MesicApi api, GuestPass pass) : this._(AuthStatus.guest, server: api.server, api: api, guest: pass);
 
   final AuthStatus status;
 
@@ -33,7 +54,13 @@ class AuthState {
   /// Why we are signed out, when it wasn't the user's choice ("Your session has ended").
   final String? notice;
 
+  /// The guest pass while in a group session as a guest.
+  final GuestPass? guest;
+
+  /// Signed in with an account (a guest is not).
   bool get isSignedIn => status == AuthStatus.signedIn;
+
+  bool get isGuest => status == AuthStatus.guest;
 }
 
 /// The session restored from storage before the first frame (overridden in `main()`).
@@ -102,11 +129,41 @@ class SessionController extends Notifier<AuthState> {
     return api;
   }
 
+  /// An API client without a session (public endpoints: version, group lookup, guest join).
+  MesicApi publicApi(Uri server) => ref.read(apiFactoryProvider)(server: server);
+
+  /// Enters [pass]'s group session as a guest (only while signed out). The pass is the bearer
+  /// token; a refusal of it (expired, session over) ends guest mode like [endGuest].
+  void startGuest(Uri server, String token, GuestPass pass) {
+    if (state.isSignedIn) throw StateError('signed in');
+    late final MesicApi api;
+    api = ref.read(apiFactoryProvider)(
+      server: server,
+      tokens: TokenPair(
+        accessToken: token,
+        refreshToken: '',
+        expiresIn: (pass.expiresAt - DateTime.now().millisecondsSinceEpoch ~/ 1000).clamp(0, 1 << 31),
+        user: User(id: 0, username: '${pass.name} (guest)'),
+      ),
+      onSessionExpired: () {
+        if (state.api == api) endGuest(notice: 'Your guest pass has ended.');
+      },
+    );
+    state = AuthState.guest(api, pass);
+  }
+
+  /// Leaves guest mode (back to the sign-in screen, which shows [notice]).
+  void endGuest({String? notice}) {
+    if (!state.isGuest) return;
+    state = AuthState.signedOut(lastServer: state.server, notice: notice);
+  }
+
   /// Checks that [server] answers like a Mesic server (public `GET /api/v1/version`).
   Future<VersionInfo> probe(Uri server) => ref.read(apiFactoryProvider)(server: server).version();
 
   /// Signs in; throws [ApiException] (e.g. [WrongCredentialsException]).
   Future<void> login(Uri server, String username, String password) async {
+    endGuest();
     final api = _makeApi(server, null);
     final tokens = await api.login(username.trim(), password, deviceName: deviceName());
     final prefs = ref.read(sharedPreferencesProvider);

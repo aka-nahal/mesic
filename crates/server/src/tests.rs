@@ -181,6 +181,8 @@ async fn openapi_lists_all_api_routes() {
         ("/api/v1/group/{code}/save-playlist", "post"),
         ("/api/v1/group/{code}/tracks/{track_id}", "get"),
         ("/api/v1/group/{code}/stream-url/{track_id}", "get"),
+        ("/api/v1/group/{code}/spectrum/{track_id}", "get"),
+        ("/api/v1/tracks/{id}/spectrum", "get"),
         ("/api/v1/shares", "get"),
         ("/api/v1/shares", "post"),
         ("/api/v1/me/wrapped", "get"),

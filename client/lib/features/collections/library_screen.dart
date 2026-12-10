@@ -13,6 +13,7 @@ import '../../core/theme/app_theme.dart';
 import '../../core/theme/tokens.dart';
 import '../../core/util/format.dart';
 import '../../core/widgets/widgets.dart';
+import '../social/friends/friend_requests.dart' show incomingFriendRequestsProvider;
 import 'album_screen.dart' show savedAlbumIdsProvider;
 import 'artist/artist_state.dart' show followedArtistIdsProvider;
 import 'library/library_state.dart';
@@ -253,6 +254,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
       ),
     );
 
+    final friendRequests = ref.watch(incomingFriendRequestsProvider);
     final quickLinks = desktop
         ? null
         : SizedBox(
@@ -269,7 +271,13 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
                 ])
                   Padding(
                     padding: const EdgeInsets.only(right: Space.sm),
-                    child: Pill(label: label, icon: icon, onTap: () => context.open(route)),
+                    child: Pill(
+                      // Friend requests waiting show as a count on Friends.
+                      label: route == AppRoutes.friends && friendRequests > 0 ? '$label · $friendRequests' : label,
+                      icon: icon,
+                      selected: route == AppRoutes.friends && friendRequests > 0,
+                      onTap: () => context.open(route),
+                    ),
                   ),
               ],
             ),

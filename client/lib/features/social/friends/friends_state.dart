@@ -1,6 +1,6 @@
-// Friend activity: a "friend" is any other user on this server who turned on "Share what I'm
-// playing" (there is no follow list or friend request on the server). The server refuses the
-// list (403) while your own sharing is off.
+// Friend activity: what your friends (people whose friend request you accepted, or who accepted
+// yours: friends/friend_requests.dart) who turned on "Share what I'm playing" play. The server
+// refuses the list (403) while your own sharing is off.
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';

@@ -178,7 +178,11 @@ class Playlist {
     this.collaborative = false,
     this.smartRules,
     this.coverId,
+    this.description,
   });
+
+  /// Longest description the server accepts, in characters.
+  static const maxDescription = 300;
 
   final Id id;
   final String name;
@@ -190,7 +194,12 @@ class Playlist {
 
   /// Opaque smart-playlist rules (see app/src/lib/smartrules.ts); null for a normal playlist.
   final Object? smartRules;
+
+  /// Custom uploaded cover (content-hash id, so a new upload is a new URL); null shows the collage.
   final String? coverId;
+
+  /// Optional free text shown under the title; null when there is none.
+  final String? description;
 
   bool get isSmart => smartRules != null;
 
@@ -204,8 +213,11 @@ class Playlist {
     collaborative: asBool(j['collaborative']),
     smartRules: j['smart_rules'],
     coverId: asStringOrNull(j['cover_id']),
+    description: _blankToNull(asStringOrNull(j['description'])),
   );
 }
+
+String? _blankToNull(String? s) => s == null || s.trim().isEmpty ? null : s;
 
 /// A generated mix ("Daily Mix 1-6", "Discover Weekly").
 @immutable

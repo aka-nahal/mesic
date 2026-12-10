@@ -23,6 +23,29 @@ class GroupJoined {
   );
 }
 
+/// `POST group/{code}/guest` answer: a guest pass for this one session.
+class GuestJoined {
+  const GuestJoined({required this.token, required this.expiresAt, required this.memberId, required this.state});
+
+  /// The bearer token for the session's REST endpoints and the socket.
+  final String token;
+
+  /// Unix seconds (the session's maximum end).
+  final int expiresAt;
+  final String memberId;
+  final GroupState state;
+
+  factory GuestJoined.fromJson(Json j) => GuestJoined(
+    token: (j['token'] ?? '').toString(),
+    expiresAt: (j['expires_at'] as num?)?.toInt() ?? 0,
+    memberId: (j['member_id'] ?? '').toString(),
+    state: GroupState.fromJson(j['state'] is Map ? (j['state'] as Map).cast<String, dynamic>() : const {}),
+  );
+}
+
+/// Most characters in a guest's name (the server's limit).
+const guestNameMax = 32;
+
 /// `GET group/{code}`: what the invite points at (no login needed).
 class GroupLookup {
   const GroupLookup({
@@ -89,6 +112,15 @@ extension GroupApi on MesicApi {
   Future<GroupLookup> lookupGroup(String code) =>
       request('GET', 'group/${Uri.encodeComponent(code)}', auth: false, parse: (o) => GroupLookup.fromJson(_obj(o)));
 
+  /// A guest pass for [code] under [name] (no account; only when the server allows guests).
+  Future<GuestJoined> guestJoinGroup(String code, String name) => request(
+    'POST',
+    'group/${Uri.encodeComponent(code)}/guest',
+    body: {'name': name.trim()},
+    auth: false,
+    parse: (o) => GuestJoined.fromJson(_obj(o)),
+  );
+
   Future<void> leaveGroup(String code) =>
       request<void>('POST', 'group/${Uri.encodeComponent(code)}/leave', parse: (_) {});
 
@@ -121,6 +153,9 @@ extension GroupApi on MesicApi {
 /// The user-facing message of a group REST failure.
 String groupErrorText(Object e) => switch (e) {
   NotFoundException() => "There's no session with that code. Check it and try again.",
+  ForbiddenException(serverMessage: 'Guest join is disabled on this server') => "This server doesn't allow guests.",
+  ForbiddenException(serverMessage: 'You were removed from this session') => 'You were removed from this session.',
+  RateLimitedException() => 'Too many tries. Wait a minute and try again.',
   ConflictException(:final serverMessage) => switch (serverMessage) {
     'Session is locked' => 'This session is locked: the host isn’t letting new people in.',
     'Session is full' => 'This session is full.',

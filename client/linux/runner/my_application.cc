@@ -1,14 +1,28 @@
 #include "my_application.h"
 
 #include <stdio.h>
+#include <string.h>
 
 #include <flutter_linux/flutter_linux.h>
+#ifdef GDK_WINDOWING_X11
+#include <gdk/gdkx.h>
+#endif
 
 #include "flutter/generated_plugin_registrant.h"
 
 struct _MyApplication {
   GtkApplication parent_instance;
   char** dart_entrypoint_arguments;
+  // "mesic/window" (lib/core/platform/window_mode.dart): full screen and keep-awake for the
+  // full-screen player.
+  FlMethodChannel* window_channel;
+  GtkWindow* window;
+  guint inhibit_cookie;
+  gboolean fullscreen;
+  // Without a window manager that understands _NET_WM_STATE_FULLSCREEN (bare X servers),
+  // full screen is done by hand: the window is moved over the whole monitor and back.
+  gboolean emulated;
+  GdkRectangle saved;
 };
 
 G_DEFINE_TYPE(MyApplication, my_application, GTK_TYPE_APPLICATION)
@@ -32,6 +46,113 @@ static void set_window_icon(GtkWindow* window) {
     }
   }
   gtk_window_set_icon_name(window, APPLICATION_ID);
+}
+
+static void send_fullscreen_changed(MyApplication* self, gboolean full) {
+  if (self->window_channel == nullptr) return;
+  g_autoptr(FlValue) arg = fl_value_new_bool(full);
+  fl_method_channel_invoke_method(self->window_channel, "fullScreenChanged", arg,
+                                  nullptr, nullptr, nullptr);
+}
+
+static gboolean wm_supports_fullscreen(GtkWindow* window) {
+#ifdef GDK_WINDOWING_X11
+  GdkScreen* screen = gtk_window_get_screen(window);
+  if (GDK_IS_X11_SCREEN(screen)) {
+    return gdk_x11_screen_supports_net_wm_hint(
+        screen, gdk_atom_intern_static_string("_NET_WM_STATE_FULLSCREEN"));
+  }
+#endif
+  return TRUE;
+}
+
+static void set_fullscreen(MyApplication* self, gboolean on) {
+  GtkWindow* window = self->window;
+  if (window == nullptr) return;
+  // No early return on `on == self->fullscreen` for a real window manager: `fullscreen` only
+  // changes once the WM answers, so a quick enter-then-leave would skip the leave and strand
+  // the window in full screen. gtk_window_(un)fullscreen are no-ops when already there.
+  if (on && self->emulated) return;
+  if (on && !self->fullscreen && !wm_supports_fullscreen(window)) {
+    gtk_window_get_position(window, &self->saved.x, &self->saved.y);
+    gtk_window_get_size(window, &self->saved.width, &self->saved.height);
+    GdkDisplay* display = gtk_widget_get_display(GTK_WIDGET(window));
+    GdkMonitor* monitor = gdk_display_get_monitor_at_window(
+        display, gtk_widget_get_window(GTK_WIDGET(window)));
+    GdkRectangle area = {0, 0, 0, 0};
+    if (monitor != nullptr) gdk_monitor_get_geometry(monitor, &area);
+    if (area.width <= 0 || area.height <= 0) return;
+    self->emulated = TRUE;
+    self->fullscreen = TRUE;
+    gtk_window_move(window, area.x, area.y);
+    gtk_window_resize(window, area.width, area.height);
+    send_fullscreen_changed(self, TRUE);
+    return;
+  }
+  if (!on && self->emulated) {
+    self->emulated = FALSE;
+    self->fullscreen = FALSE;
+    gtk_window_resize(window, self->saved.width, self->saved.height);
+    gtk_window_move(window, self->saved.x, self->saved.y);
+    send_fullscreen_changed(self, FALSE);
+    return;
+  }
+  // The window manager answers through "window-state-event".
+  if (on) {
+    gtk_window_fullscreen(window);
+  } else {
+    gtk_window_unfullscreen(window);
+  }
+}
+
+static void set_keep_screen_on(MyApplication* self, gboolean on) {
+  if (on && self->inhibit_cookie == 0 && self->window != nullptr) {
+    self->inhibit_cookie = gtk_application_inhibit(
+        GTK_APPLICATION(self), self->window, GTK_APPLICATION_INHIBIT_IDLE,
+        "Playing in full screen");
+  } else if (!on && self->inhibit_cookie != 0) {
+    gtk_application_uninhibit(GTK_APPLICATION(self), self->inhibit_cookie);
+    self->inhibit_cookie = 0;
+  }
+}
+
+static gboolean window_state_cb(GtkWidget* widget, GdkEventWindowState* event,
+                                gpointer user_data) {
+  MyApplication* self = MY_APPLICATION(user_data);
+  if ((event->changed_mask & GDK_WINDOW_STATE_FULLSCREEN) && !self->emulated) {
+    gboolean full = (event->new_window_state & GDK_WINDOW_STATE_FULLSCREEN) != 0;
+    if (full != self->fullscreen) {
+      self->fullscreen = full;
+      send_fullscreen_changed(self, full);
+    }
+  }
+  return FALSE;
+}
+
+static void window_method_cb(FlMethodChannel* channel, FlMethodCall* call,
+                             gpointer user_data) {
+  MyApplication* self = MY_APPLICATION(user_data);
+  const gchar* method = fl_method_call_get_name(call);
+  FlValue* args = fl_method_call_get_args(call);
+  gboolean flag = args != nullptr && fl_value_get_type(args) == FL_VALUE_TYPE_BOOL &&
+                  fl_value_get_bool(args);
+  g_autoptr(FlMethodResponse) response = nullptr;
+  if (strcmp(method, "setFullScreen") == 0) {
+    set_fullscreen(self, flag);
+    response = FL_METHOD_RESPONSE(fl_method_success_response_new(nullptr));
+  } else if (strcmp(method, "isFullScreen") == 0) {
+    g_autoptr(FlValue) result = fl_value_new_bool(self->fullscreen);
+    response = FL_METHOD_RESPONSE(fl_method_success_response_new(result));
+  } else if (strcmp(method, "setKeepScreenOn") == 0) {
+    set_keep_screen_on(self, flag);
+    response = FL_METHOD_RESPONSE(fl_method_success_response_new(nullptr));
+  } else if (strcmp(method, "isPowerSave") == 0) {
+    g_autoptr(FlValue) result = fl_value_new_bool(FALSE);
+    response = FL_METHOD_RESPONSE(fl_method_success_response_new(result));
+  } else {
+    response = FL_METHOD_RESPONSE(fl_method_not_implemented_response_new());
+  }
+  fl_method_call_respond(call, response, nullptr);
 }
 
 // Implements GApplication::activate. A second launch (or a mesic:// link) activates the
@@ -87,6 +208,15 @@ static void my_application_activate(GApplication* application) {
 
   fl_register_plugins(FL_PLUGIN_REGISTRY(view));
 
+  self->window = window;
+  g_signal_connect(window, "window-state-event", G_CALLBACK(window_state_cb), self);
+  g_autoptr(FlStandardMethodCodec) codec = fl_standard_method_codec_new();
+  self->window_channel = fl_method_channel_new(
+      fl_engine_get_binary_messenger(fl_view_get_engine(view)), "mesic/window",
+      FL_METHOD_CODEC(codec));
+  fl_method_channel_set_method_call_handler(self->window_channel, window_method_cb,
+                                            self, nullptr);
+
   gtk_widget_grab_focus(GTK_WIDGET(view));
 }
 
@@ -127,6 +257,12 @@ static void my_application_shutdown(GApplication* application) {
 static void my_application_dispose(GObject* object) {
   MyApplication* self = MY_APPLICATION(object);
   g_clear_pointer(&self->dart_entrypoint_arguments, g_strfreev);
+  if (self->inhibit_cookie != 0) {
+    gtk_application_uninhibit(GTK_APPLICATION(self), self->inhibit_cookie);
+    self->inhibit_cookie = 0;
+  }
+  g_clear_object(&self->window_channel);
+  self->window = nullptr;
   G_OBJECT_CLASS(my_application_parent_class)->dispose(object);
 }
 

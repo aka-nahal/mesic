@@ -117,7 +117,8 @@ class ConnectController extends Notifier<ConnectState> {
     _loading = false;
     _helloPending = false;
     _holdUntil = DateTime.fromMillisecondsSinceEpoch(0);
-    if (client == null) return const ConnectState();
+    // Guests have no devices: Connect is for accounts only.
+    if (client == null || ref.watch(sessionProvider.select((s) => s.isGuest))) return const ConnectState();
     final subs = <StreamSubscription<Object?>>[
       client.messages.listen(_onMessage),
       client.states.listen((s) {

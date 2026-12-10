@@ -1,7 +1,9 @@
-// Desktop player bar: now playing · transport + seek · quality, lyrics, queue, volume, expand.
+// Desktop player bar: now playing · transport + seek · quality, lyrics, queue, volume, full screen,
+// expand.
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../features/fullscreen/fullscreen_controller.dart';
 import '../../features/now_playing/lyrics_view.dart';
 import '../../features/now_playing/quality_sheet.dart';
 import '../../features/social/connect/device_picker.dart';
@@ -247,6 +249,16 @@ class _Right extends ConsumerWidget {
               child: Slider(value: volume, onChanged: p.setVolume),
             ),
           ),
+        CircleIconButton(
+          icon: Icons.fullscreen_rounded,
+          size: 34,
+          iconSize: 21,
+          iconColor: c.textSecondary,
+          tooltip: 'Full screen (F)',
+          onPressed: ref.read(currentTrackProvider) == null
+              ? null
+              : () => ref.read(fullscreenProvider.notifier).enter(),
+        ),
         CircleIconButton(
           icon: expanded ? Icons.close_fullscreen_rounded : Icons.open_in_full_rounded,
           size: 34,

@@ -30,15 +30,17 @@ final wsConnectorProvider = Provider<WsConnector>((ref) => ioWsConnector);
 /// "linux", "android", ... sent in Hello and shown in other devices' pickers.
 String realtimePlatform() => kIsWeb ? 'web' : Platform.operatingSystem;
 
-/// The socket of the signed-in session (null while signed out or disabled). Started on first
-/// read; the app shell keeps it alive.
+/// The socket of the signed-in session, or of a guest's pass (null while signed out or
+/// disabled). Started on first read; the app shell keeps it alive.
 final realtimeClientProvider = Provider<RealtimeClient?>((ref) {
   final api = ref.watch(sessionProvider.select((s) => s.api));
   if (api == null || !ref.watch(realtimeEnabledProvider)) return null;
+  final guest = ref.read(sessionProvider).isGuest;
   final client = RealtimeClient(
-    // `me` first: refreshes an expired access token before it goes into the URL.
+    // `me` first: refreshes an expired access token before it goes into the URL. A guest
+    // pass can't be refreshed (and has no `me`): it is valid until its session ends.
     url: () async {
-      await api.me();
+      if (!guest) await api.me();
       return api.wsUrl();
     },
     connector: ref.read(wsConnectorProvider),

@@ -1,4 +1,5 @@
 // Settings, first-run setup and the update controller against a fake server.
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -19,6 +20,7 @@ import 'package:mesic/core/storage/cover_cache.dart';
 import 'package:mesic/core/storage/prefs.dart';
 import 'package:mesic/core/storage/session_store.dart';
 import 'package:mesic/core/theme/theme_settings.dart';
+import 'package:mesic/core/visualizer/visualizer_settings.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../helpers.dart';
@@ -252,6 +254,45 @@ void main() {
     expect(_location(f.container), '/');
   });
 
+  testWidgets('sign out, sign in again: the server autoplay default applies with no "Not signed in" error', (
+    tester,
+  ) async {
+    final logs = <String>[];
+    final print = debugPrint;
+    debugPrint = (m, {wrapWidth}) => logs.add(m ?? '');
+    addTearDown(() => debugPrint = print);
+    final f = await _pump(
+      tester,
+      size: const Size(400, 860),
+      adapter: _fakeServer(autoplayDefault: false),
+      at: '/settings',
+    );
+    unawaited(f.container.read(sessionProvider.notifier).logout());
+    await _settle(tester);
+    expect(_location(f.container), startsWith('/login'));
+    final asked = f.adapter.requests.where((r) => r.uri.path.endsWith('recommend/settings')).length;
+    // Signed out, nothing asks for it.
+    f.container.read(playerControllerProvider).autoplay = true;
+    await _settle(tester);
+    expect(f.adapter.requests.where((r) => r.uri.path.endsWith('recommend/settings')), hasLength(asked));
+    unawaited(f.container.read(sessionProvider.notifier).login(_server, 'admin', 'secret'));
+    await _settle(tester, 10);
+    expect(logs.where((l) => l.contains('Autoplay default')), isEmpty);
+    expect(f.adapter.requests.where((r) => r.uri.path.endsWith('recommend/settings')), hasLength(asked + 1));
+    expect(f.container.read(playerControllerProvider).autoplay, isFalse);
+  });
+
+  testWidgets('the "session ended" notice stays on the sign-in step after Continue', (tester) async {
+    final server = _fakeServer()
+      ..routes['GET me'] = ((r) => (401, {'error': 'revoked'}))
+      ..routes['POST auth/refresh'] = ((r) => (401, {'error': 'revoked'}));
+    await _pump(tester, size: const Size(400, 860), adapter: server);
+    await tester.tap(find.text('Continue'));
+    await _settle(tester);
+    expect(find.text('Sign in'), findsWidgets);
+    expect(find.text('Your session has ended. Sign in again.'), findsOneWidget);
+  });
+
   testWidgets('a session that ended shows why on the first login step', (tester) async {
     final server = _fakeServer()
       ..routes['GET me'] = ((r) => (401, {'error': 'revoked'}))
@@ -389,5 +430,49 @@ void main() {
     await _settle(tester);
     expect(find.text('Tap on the beat'), findsOneWidget);
     expect(GoRouter.of(tester.element(find.text('Tap on the beat'))).canPop(), isTrue);
+  });
+
+  testWidgets('visualizer settings: style, toggles and the whole-screen switch persist', (tester) async {
+    final f = await _pump(tester, at: '/settings?s=appearance');
+    await _reveal(tester, find.text('Full screen & visualizer'.toUpperCase()));
+    final c = f.container;
+    final sp = c.read(sharedPreferencesProvider);
+
+    await _reveal(tester, find.text('Embers'));
+    await tester.tap(find.text('Embers'));
+    await _settle(tester, 3);
+    expect(c.read(visualizerSettingsProvider).style, VisualizerStyle.embers);
+    expect(sp.getString(PrefKeys.visualizer), contains('embers'));
+
+    await _reveal(tester, find.text('Reduce motion'));
+    await tester.tap(find.text('Reduce motion'));
+    await _settle(tester, 3);
+    expect(c.read(visualizerSettingsProvider).calm, isTrue);
+
+    await _reveal(tester, find.text('Use the whole screen'));
+    final before = c.read(visualizerSettingsProvider).osFullscreen;
+    await tester.tap(find.text('Use the whole screen'));
+    await _settle(tester, 3);
+    expect(c.read(visualizerSettingsProvider).osFullscreen, !before);
+
+    await _reveal(tester, find.text('Visualizer'));
+    await tester.tap(find.text('Visualizer'));
+    await _settle(tester, 3);
+    expect(c.read(visualizerSettingsProvider).on, isFalse);
+    expect(sp.getString(PrefKeys.visualizer), contains('"on":false'));
+  }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
+
+  testWidgets('visualizer settings: the system asking for less motion shows reduce motion on and locked', (
+    tester,
+  ) async {
+    tester.platformDispatcher.accessibilityFeaturesTestValue = const FakeAccessibilityFeatures(disableAnimations: true);
+    addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+    final f = await _pump(tester, size: const Size(400, 860), at: '/settings?s=appearance');
+    await _reveal(tester, find.text('Reduce motion'));
+    expect(find.text('Your system asks for less motion.'), findsOneWidget);
+    expect(find.text('Use the whole screen'), findsNothing, reason: 'desktop only');
+    await tester.tap(find.text('Reduce motion'));
+    await _settle(tester, 3);
+    expect(f.container.read(visualizerSettingsProvider).calm, isFalse, reason: 'locked by the system');
   });
 }

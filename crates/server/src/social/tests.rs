@@ -638,6 +638,307 @@ async fn collaborators_and_covers() {
     assert_eq!(status(st, "GET", &empty, &a, None).await, StatusCode::OK);
 }
 
+/// Multipart upload of `data` to a playlist's cover (`field` names the form field).
+fn cover_upload(
+    pid: i64,
+    token: &str,
+    field: &str,
+    filename: Option<&str>,
+    data: &[u8],
+) -> Request<Body> {
+    let disposition = match filename {
+        Some(f) => format!("form-data; name=\"{field}\"; filename=\"{f}\""),
+        None => format!("form-data; name=\"{field}\""),
+    };
+    let mut body = format!("--XB\r\nContent-Disposition: {disposition}\r\n\r\n").into_bytes();
+    body.extend(data);
+    body.extend(b"\r\n--XB--\r\n");
+    Request::post(format!("/api/v1/playlists/{pid}/cover"))
+        .header(header::AUTHORIZATION, format!("Bearer {token}"))
+        .header(header::CONTENT_TYPE, "multipart/form-data; boundary=XB")
+        .body(Body::from(body))
+        .unwrap()
+}
+
+fn webp(color: [u8; 3], w: u32, h: u32) -> Vec<u8> {
+    let img = image::RgbImage::from_pixel(w, h, image::Rgb(color));
+    let mut out = std::io::Cursor::new(Vec::new());
+    img.write_to(&mut out, image::ImageFormat::WebP).unwrap();
+    out.into_inner()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn playlist_description_is_owner_only() {
+    let c = setup().await;
+    let st = &c.st;
+    let (_, a) = user(st, "alice").await;
+    let (_, b) = user(st, "bob").await;
+    let (_, carol) = user(st, "carol").await;
+
+    // Trimmed on create, returned by create, list and get.
+    let p = json_ok(
+        st,
+        "POST",
+        "/api/v1/playlists",
+        &a,
+        Some(json!({"name": "Night", "description": "  Slow songs for late drives  "})),
+    )
+    .await;
+    assert_eq!(p["description"], "Slow songs for late drives");
+    let pid = p["id"].as_i64().unwrap();
+    let url = format!("/api/v1/playlists/{pid}");
+    let list = json_ok(st, "GET", "/api/v1/playlists", &a, None).await;
+    assert_eq!(list[0]["description"], "Slow songs for late drives");
+    let d = json_ok(st, "GET", &url, &a, None).await;
+    assert_eq!(d["playlist"]["description"], "Slow songs for late drives");
+
+    // No description: null. Blank on create is none too.
+    let plain = json_ok(
+        st,
+        "POST",
+        "/api/v1/playlists",
+        &a,
+        Some(json!({"name": "Plain", "description": "   "})),
+    )
+    .await;
+    assert!(plain["description"].is_null());
+
+    // 300 characters (not bytes) is the limit, on create and update.
+    let long = "é".repeat(300);
+    let p = json_ok(st, "PATCH", &url, &a, Some(json!({ "description": long }))).await;
+    assert_eq!(p["description"].as_str().unwrap().chars().count(), 300);
+    let too_long = "a".repeat(301);
+    assert_eq!(
+        status(
+            st,
+            "PATCH",
+            &url,
+            &a,
+            Some(json!({ "description": too_long }))
+        )
+        .await,
+        StatusCode::BAD_REQUEST
+    );
+    assert_eq!(
+        status(
+            st,
+            "POST",
+            "/api/v1/playlists",
+            &a,
+            Some(json!({"name": "Long", "description": too_long}))
+        )
+        .await,
+        StatusCode::BAD_REQUEST
+    );
+
+    // Other fields leave it alone; an empty string clears it.
+    json_ok(
+        st,
+        "PATCH",
+        &url,
+        &a,
+        Some(json!({"description": "Road trip"})),
+    )
+    .await;
+    let p = json_ok(st, "PATCH", &url, &a, Some(json!({"name": "Night drive"}))).await;
+    assert_eq!(p["description"], "Road trip");
+    assert_eq!(p["name"], "Night drive");
+
+    // Only the owner edits it: a collaborator gets 403, a stranger 404 (private) or 403 (public).
+    json_ok(st, "PATCH", &url, &a, Some(json!({"collaborative": true}))).await;
+    assert_eq!(
+        status(
+            st,
+            "POST",
+            &format!("{url}/collaborators"),
+            &a,
+            Some(json!({"username": "bob"}))
+        )
+        .await,
+        StatusCode::NO_CONTENT
+    );
+    let hijack = Some(json!({"description": "mine now"}));
+    assert_eq!(
+        status(st, "PATCH", &url, &b, hijack.clone()).await,
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        status(st, "PATCH", &url, &carol, hijack.clone()).await,
+        StatusCode::NOT_FOUND
+    );
+    sqlx::query("UPDATE playlists SET public = 1")
+        .execute(&st.db)
+        .await
+        .unwrap();
+    assert_eq!(
+        status(st, "PATCH", &url, &carol, hijack).await,
+        StatusCode::FORBIDDEN
+    );
+    // The collaborator still reads it.
+    let d = json_ok(st, "GET", &url, &b, None).await;
+    assert_eq!(d["playlist"]["description"], "Road trip");
+
+    let p = json_ok(st, "PATCH", &url, &a, Some(json!({"description": ""}))).await;
+    assert!(p["description"].is_null());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn playlist_cover_upload_rules() {
+    let c = setup().await;
+    let st = &c.st;
+    let (_, a) = user(st, "alice").await;
+    let (_, b) = user(st, "bob").await;
+    let (_, carol) = user(st, "carol").await;
+    let p = json_ok(
+        st,
+        "POST",
+        "/api/v1/playlists",
+        &a,
+        Some(json!({"name": "Covers", "collaborative": true})),
+    )
+    .await;
+    let pid = p["id"].as_i64().unwrap();
+    let url = format!("/api/v1/playlists/{pid}");
+    assert_eq!(
+        status(
+            st,
+            "POST",
+            &format!("{url}/collaborators"),
+            &a,
+            Some(json!({"username": "bob"}))
+        )
+        .await,
+        StatusCode::NO_CONTENT
+    );
+    let cover_of = |v: &Value| v["playlist"]["cover_id"].as_str().map(str::to_string);
+
+    // Only the owner: collaborator 403, stranger 404, no token 401.
+    let red = png([220, 30, 30], 64, 64);
+    assert_eq!(
+        call(st, cover_upload(pid, &b, "file", Some("c.png"), &red))
+            .await
+            .0,
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        call(st, cover_upload(pid, &carol, "file", Some("c.png"), &red))
+            .await
+            .0,
+        StatusCode::NOT_FOUND
+    );
+    let mut anon = cover_upload(pid, &a, "file", Some("c.png"), &red);
+    anon.headers_mut().remove(header::AUTHORIZATION);
+    assert_eq!(call(st, anon).await.0, StatusCode::UNAUTHORIZED);
+
+    // Bad uploads are refused and leave no cover behind.
+    let gif = b"GIF89a\x10\x00\x10\x00\x80\x00\x00\xff\xff\xff\x00\x00\x00!\xf9\x04\x00\x00\x00\x00\x00,\x00\x00\x00\x00\x10\x00\x10\x00\x00\x02\x02D\x01\x00;";
+    let mut truncated = png([10, 200, 10], 64, 64);
+    truncated.truncate(truncated.len() / 2);
+    let mut fake_webp = b"RIFF\x24\x00\x00\x00WEBPVP8 ".to_vec();
+    fake_webp.extend([0u8; 32]);
+    for (what, data) in [
+        ("text", b"definitely not an image".to_vec()),
+        ("gif", gif.to_vec()),
+        ("truncated png", truncated),
+        ("corrupt webp", fake_webp),
+        ("too small", png([1, 2, 3], 8, 8)),
+        ("empty", Vec::new()),
+    ] {
+        let (s, _, body) = call(st, cover_upload(pid, &a, "file", Some("c.bin"), &data)).await;
+        assert_eq!(
+            s,
+            StatusCode::BAD_REQUEST,
+            "{what}: {}",
+            String::from_utf8_lossy(&body)
+        );
+    }
+    // A form without a file.
+    assert_eq!(
+        call(st, cover_upload(pid, &a, "note", None, b"hello"))
+            .await
+            .0,
+        StatusCode::BAD_REQUEST
+    );
+    // Over 5 MB (a real PNG padded past the limit).
+    let mut huge = png([5, 5, 5], 64, 64);
+    huge.resize(5 * 1024 * 1024 + 10, 0);
+    assert!(
+        call(st, cover_upload(pid, &a, "file", Some("c.png"), &huge))
+            .await
+            .0
+            .is_client_error()
+    );
+    assert_eq!(cover_of(&json_ok(st, "GET", &url, &a, None).await), None);
+
+    // WebP is accepted and stored as a JPEG; the id is a content hash, so a new image is a new URL.
+    assert_eq!(
+        call(
+            st,
+            cover_upload(
+                pid,
+                &a,
+                "file",
+                Some("c.webp"),
+                &webp([30, 60, 220], 300, 200)
+            )
+        )
+        .await
+        .0,
+        StatusCode::NO_CONTENT
+    );
+    let first = cover_of(&json_ok(st, "GET", &url, &a, None).await).expect("cover set");
+    let stored = std::fs::read(st.config.covers_dir().join(format!("{first}.jpg"))).unwrap();
+    assert_eq!(
+        image::guess_format(&stored).unwrap(),
+        image::ImageFormat::Jpeg
+    );
+    let (s, h, body) = call(
+        st,
+        req(
+            "GET",
+            &format!("/api/v1/covers/{first}?size=128"),
+            None,
+            None,
+        ),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(h[header::CONTENT_TYPE], "image/jpeg");
+    let px = image::load_from_memory(&body)
+        .unwrap()
+        .to_rgb8()
+        .get_pixel(4, 4)
+        .0;
+    assert!(px[2] > 180 && px[0] < 80, "blue cover, got {px:?}");
+    // The playlist list carries it too (sidebar, library grid, home).
+    let list = json_ok(st, "GET", "/api/v1/playlists", &a, None).await;
+    assert_eq!(list[0]["cover_id"], first.as_str());
+
+    assert_eq!(
+        call(st, cover_upload(pid, &a, "file", Some("c.png"), &red))
+            .await
+            .0,
+        StatusCode::NO_CONTENT
+    );
+    let second = cover_of(&json_ok(st, "GET", &url, &b, None).await).expect("cover set");
+    assert_ne!(first, second);
+
+    // Removing it: owner only, back to none.
+    assert_eq!(
+        status(st, "DELETE", &format!("{url}/cover"), &b, None).await,
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        status(st, "DELETE", &format!("{url}/cover"), &carol, None).await,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        status(st, "DELETE", &format!("{url}/cover"), &a, None).await,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(cover_of(&json_ok(st, "GET", &url, &a, None).await), None);
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn share_links() {
     let c = setup().await;
@@ -979,10 +1280,20 @@ async fn friend_activity_privacy() {
     library(st).await;
     let (_, a) = user(st, "alice").await;
     let (bob, b) = user(st, "bob").await;
-    let (carol, _) = user(st, "carol").await;
+    let (carol, c_tok) = user(st, "carol").await;
     let now = crate::db::now();
     play(st, bob, 3, now - 60, 100_000, false).await;
     play(st, carol, 5, now - 30, 100_000, false).await;
+    // Alice and Bob are friends; Carol shares too but isn't a friend of Alice's.
+    befriend(st, &a, &b, "bob").await;
+    json_ok(
+        st,
+        "PUT",
+        "/api/v1/me/privacy",
+        &c_tok,
+        Some(json!({"share_activity": true})),
+    )
+    .await;
 
     // Not opted in → 403, default off.
     assert_eq!(
@@ -1001,7 +1312,7 @@ async fn friend_activity_privacy() {
         Some(json!({"share_activity": true})),
     )
     .await;
-    // Bob and Carol haven't opted in: nothing visible.
+    // Bob hasn't opted in; Carol has but isn't Alice's friend: nothing visible.
     assert_eq!(
         json_ok(st, "GET", "/api/v1/friends/activity", &a, None).await,
         json!([])
@@ -1056,6 +1367,258 @@ async fn friend_activity_privacy() {
     assert_eq!(
         status(st, "GET", "/api/v1/friends/activity", &b, None).await,
         StatusCode::FORBIDDEN
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn friend_requests() {
+    use axum::extract::ws::Message;
+    let c = setup().await;
+    let st = &c.st;
+    library(st).await;
+    let (alice, a) = user(st, "alice").await;
+    let (bob, b) = user(st, "bob").await;
+    let (carol, cc) = user(st, "carol").await;
+    let send = |tok: &str, name: &str| {
+        let tok = tok.to_string();
+        let body = json!({ "username": name });
+        async move {
+            call(
+                st,
+                req("POST", "/api/v1/friends/requests", Some(&tok), Some(body)),
+            )
+            .await
+        }
+    };
+    // Bob's device listens for pushes.
+    let (tx, mut rx) = tokio::sync::mpsc::channel::<Message>(16);
+    st.hub
+        .device_hello(bob, "bob-dev", "Bob", "linux", 1, tx)
+        .await;
+    while rx.try_recv().is_ok() {}
+    let next_push = |rx: &mut tokio::sync::mpsc::Receiver<Message>| match rx.try_recv() {
+        Ok(Message::Text(t)) => serde_json::from_str::<Value>(&t).unwrap(),
+        other => panic!("no push: {other:?}"),
+    };
+
+    // Unknown names get the same answer as an unknown playlist collaborator; yourself is refused.
+    let (s, _, body) = send(&a, "nobody").await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
+    assert_eq!(
+        serde_json::from_slice::<Value>(&body).unwrap()["error"],
+        "unknown user"
+    );
+    assert_eq!(send(&a, "ALICE").await.0, StatusCode::BAD_REQUEST);
+
+    // Alice asks Bob (case-insensitive name): pending on both sides, Bob gets a push.
+    let (s, _, body) = send(&a, "Bob").await;
+    assert_eq!(s, StatusCode::OK);
+    let r: Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(r["status"], "pending");
+    assert_eq!(r["user"]["user_id"], bob);
+    let p = next_push(&mut rx);
+    assert_eq!(p["type"], "friend_update");
+    assert_eq!(p["event"], "request");
+    assert_eq!(p["user_id"], alice);
+    assert_eq!(p["username"], "alice");
+    let ov = json_ok(st, "GET", "/api/v1/friends", &a, None).await;
+    assert_eq!(ov["outgoing"][0]["username"], "bob");
+    assert_eq!(ov["friends"], json!([]));
+    let ov = json_ok(st, "GET", "/api/v1/friends", &b, None).await;
+    assert_eq!(ov["incoming"][0]["user_id"], alice);
+    assert_eq!(ov["outgoing"], json!([]));
+    // Asking again changes nothing.
+    assert_eq!(send(&a, "bob").await.0, StatusCode::OK);
+    assert_eq!(
+        json_ok(st, "GET", "/api/v1/friends", &b, None).await["incoming"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    while rx.try_recv().is_ok() {}
+
+    // Not friends yet: no activity either way, even with sharing on.
+    for t in [&a, &b] {
+        json_ok(
+            st,
+            "PUT",
+            "/api/v1/me/privacy",
+            t,
+            Some(json!({"share_activity": true})),
+        )
+        .await;
+    }
+    play(st, alice, 2, crate::db::now() - 10, 100_000, false).await;
+    assert_eq!(
+        json_ok(st, "GET", "/api/v1/friends/activity", &b, None).await,
+        json!([])
+    );
+
+    // Only the addressee can accept; accepting makes them friends both ways.
+    let accept = format!("/api/v1/friends/requests/{alice}/accept");
+    assert_eq!(
+        status(
+            st,
+            "POST",
+            &format!("/api/v1/friends/requests/{bob}/accept"),
+            &a,
+            None
+        )
+        .await,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        status(st, "POST", &accept, &b, None).await,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(
+        status(st, "POST", &accept, &b, None).await,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(next_push(&mut rx)["event"], "changed");
+    let ov = json_ok(st, "GET", "/api/v1/friends", &a, None).await;
+    assert_eq!(ov["friends"][0]["username"], "bob");
+    assert_eq!(ov["outgoing"], json!([]));
+    assert_eq!(
+        json_ok(st, "GET", "/api/v1/friends", &b, None).await["friends"][0]["user_id"],
+        alice
+    );
+    let act = json_ok(st, "GET", "/api/v1/friends/activity", &b, None).await;
+    assert_eq!(act[0]["username"], "alice");
+
+    // Unfriend (either side): activity is gone again; Bob gets a push.
+    assert_eq!(
+        status(st, "DELETE", &format!("/api/v1/friends/{bob}"), &a, None).await,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(next_push(&mut rx)["event"], "changed");
+    assert_eq!(
+        json_ok(st, "GET", "/api/v1/friends/activity", &b, None).await,
+        json!([])
+    );
+    assert_eq!(
+        status(st, "DELETE", &format!("/api/v1/friends/{bob}"), &a, None).await,
+        StatusCode::NOT_FOUND
+    );
+
+    // Cancel: the request disappears for Bob too.
+    send(&a, "bob").await;
+    let _ = next_push(&mut rx);
+    assert_eq!(
+        status(
+            st,
+            "DELETE",
+            &format!("/api/v1/friends/requests/{bob}"),
+            &a,
+            None
+        )
+        .await,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(next_push(&mut rx)["event"], "changed");
+    assert_eq!(
+        json_ok(st, "GET", "/api/v1/friends", &b, None).await["incoming"],
+        json!([])
+    );
+
+    // Decline: Alice's request goes away and can't be sent again for a while; Bob can still ask her.
+    send(&a, "bob").await;
+    assert_eq!(
+        status(
+            st,
+            "POST",
+            &format!("/api/v1/friends/requests/{alice}/decline"),
+            &b,
+            None
+        )
+        .await,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(
+        json_ok(st, "GET", "/api/v1/friends", &a, None).await["outgoing"],
+        json!([])
+    );
+    assert_eq!(send(&a, "bob").await.0, StatusCode::BAD_REQUEST);
+    sqlx::query("UPDATE friendships SET updated_at = updated_at - ?")
+        .bind(super::friends::DECLINE_COOLDOWN + 1)
+        .execute(&st.db)
+        .await
+        .unwrap();
+    let (s, _, body) = send(&a, "bob").await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(
+        serde_json::from_slice::<Value>(&body).unwrap()["status"],
+        "pending"
+    );
+
+    // Asking someone who already asked you accepts their request.
+    let (s, _, body) = send(&b, "alice").await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(
+        serde_json::from_slice::<Value>(&body).unwrap()["status"],
+        "accepted"
+    );
+    assert_eq!(
+        json_ok(st, "GET", "/api/v1/friends", &a, None).await["friends"][0]["username"],
+        "bob"
+    );
+
+    // Pending requests are capped per sender.
+    sqlx::query("DELETE FROM friendships")
+        .execute(&st.db)
+        .await
+        .unwrap();
+    let mut ids = Vec::new();
+    for i in 0..super::friends::MAX_PENDING_OUT {
+        let id = crate::auth::create_user(st, &format!("fan{i}"), "password1", Role::User)
+            .await
+            .unwrap();
+        ids.push(id);
+    }
+    for id in &ids {
+        sqlx::query(
+            "INSERT INTO friendships(requester_id, addressee_id, status, created_at, updated_at) VALUES (?, ?, 'pending', 1, 1)",
+        )
+        .bind(carol)
+        .bind(id)
+        .execute(&st.db)
+        .await
+        .unwrap();
+    }
+    assert_eq!(send(&cc, "alice").await.0, StatusCode::BAD_REQUEST);
+
+    // And rate-limited: ten new requests a minute.
+    sqlx::query("DELETE FROM friendships")
+        .execute(&st.db)
+        .await
+        .unwrap();
+    let mut codes = Vec::new();
+    for i in 0..12 {
+        codes.push(send(&cc, &format!("fan{i}")).await.0);
+    }
+    assert!(codes.contains(&StatusCode::TOO_MANY_REQUESTS), "{codes:?}");
+}
+
+/// `from` asks `to_name` to be friends and `to` accepts.
+async fn befriend(st: &AppState, from: &str, to: &str, to_name: &str) {
+    let r = json_ok(
+        st,
+        "POST",
+        "/api/v1/friends/requests",
+        from,
+        Some(json!({ "username": to_name })),
+    )
+    .await;
+    assert_eq!(r["status"], "pending");
+    let incoming = json_ok(st, "GET", "/api/v1/friends", to, None).await;
+    let uri = format!(
+        "/api/v1/friends/requests/{}/accept",
+        incoming["incoming"][0]["user_id"]
+    );
+    assert_eq!(
+        status(st, "POST", &uri, to, None).await,
+        StatusCode::NO_CONTENT
     );
 }
 

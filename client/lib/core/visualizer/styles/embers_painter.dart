@@ -1,0 +1,205 @@
+// Embers: glowing sparks rising from the bottom of the stage, thickest around the artwork.
+// Loudness sets how many rise, the mids how fast, the highs add tiny bright sparks and a beat
+// lets out a small burst. One pooled particle set, drawn in a single atlas call.
+import 'dart:math' as math;
+import 'dart:typed_data';
+import 'dart:ui' as ui;
+
+import 'package:material_ui/material_ui.dart';
+
+import 'styles.dart';
+
+class EmbersPainter extends VisualizerPainter {
+  EmbersPainter({required super.engine, required super.colors, super.focus, super.intensity, this.capacity = 360})
+    : _x = Float32List(capacity),
+      _y = Float32List(capacity),
+      _vx = Float32List(capacity),
+      _vy = Float32List(capacity),
+      _life = Float32List(capacity),
+      _max = Float32List(capacity),
+      _size = Float32List(capacity),
+      _phase = Float32List(capacity),
+      _kind = Uint8List(capacity),
+      _xform = Float32List(capacity * 4),
+      _rects = Float32List(capacity * 4),
+      _colors = Int32List(capacity);
+
+  /// Most particles alive at once (160 in battery saver).
+  final int capacity;
+
+  static const _sprite = 64.0;
+
+  @override
+  VisualizerStyle get style => VisualizerStyle.embers;
+
+  final Float32List _x, _y, _vx, _vy, _life, _max, _size, _phase;
+  final Uint8List _kind; // 0 primary, 1 secondary, 2 spark
+  final Float32List _xform, _rects;
+  final Int32List _colors;
+  int _n = 0;
+  double _spawn = 0;
+  double _sparks = 0;
+  bool _beatLatch = false;
+  bool _warmed = false;
+  final _rng = math.Random(7);
+  final _paint = Paint()
+    ..blendMode = BlendMode.plus
+    ..filterQuality = FilterQuality.low;
+  final _fallback = Paint()..isAntiAlias = true;
+  static ui.Image? _dot;
+
+  /// A soft round dot: bright core, wide halo.
+  static ui.Image? _spriteImage() {
+    if (_dot != null) return _dot;
+    try {
+      final rec = ui.PictureRecorder();
+      const r = _sprite / 2;
+      Canvas(rec).drawCircle(
+        const Offset(r, r),
+        r,
+        Paint()
+          ..shader = const RadialGradient(
+            colors: [Color(0xFFFFFFFF), Color(0xCCFFFFFF), Color(0x26FFFFFF), Color(0x00FFFFFF)],
+            stops: [0, 0.16, 0.42, 1],
+          ).createShader(Rect.fromCircle(center: const Offset(r, r), radius: r)),
+      );
+      final pic = rec.endRecording();
+      _dot = pic.toImageSync(_sprite.toInt(), _sprite.toInt());
+      pic.dispose();
+    } catch (_) {
+      _dot = null;
+    }
+    return _dot;
+  }
+
+  void _emit(Size size, Rect f, {double speed = 1, bool spark = false}) {
+    if (_n >= capacity) return;
+    final i = _n++;
+    final w = size.width;
+    // Most rise around the artwork, the rest anywhere along the bottom.
+    double x;
+    if (_rng.nextDouble() < 0.6) {
+      final g = (_rng.nextDouble() + _rng.nextDouble() + _rng.nextDouble() - 1.5) / 1.5;
+      x = f.center.dx + g * w * 0.35;
+    } else {
+      x = _rng.nextDouble() * w;
+    }
+    _x[i] = x;
+    // A quarter fade in mid-air over the lower two thirds, so the field fills the stage.
+    final h = size.height;
+    _y[i] = !spark && _rng.nextDouble() < 0.25 ? h * (0.35 + _rng.nextDouble() * 0.65) : h + 8 + _rng.nextDouble() * 24;
+    _vx[i] = (_rng.nextDouble() - 0.5) * 16;
+    _vy[i] = (0.05 + _rng.nextDouble() * 0.11) * h * speed * (spark ? 1.6 : 1);
+    _max[i] = _life[i] = spark ? 1.2 + _rng.nextDouble() * 1.4 : 3 + _rng.nextDouble() * 3.5;
+    final bucket = _rng.nextInt(3);
+    _size[i] = spark ? 1.6 : const [2.4, 3.8, 5.6][bucket] * (0.85 + _rng.nextDouble() * 0.3);
+    _phase[i] = _rng.nextDouble() * math.pi * 2;
+    _kind[i] = spark ? 2 : (_rng.nextDouble() < 0.62 ? 0 : 1);
+  }
+
+  void _step(Size size, Rect f, double dt) {
+    final e = engine;
+    final calm = e.calm;
+    _spawn += (20 + 140 * e.level) * dt * (calm ? 0.6 : 1);
+    while (_spawn >= 1) {
+      _spawn -= 1;
+      _emit(size, f);
+    }
+    if (e.treble > 0.3) {
+      _sparks += (e.treble - 0.3) * 40 * dt;
+      while (_sparks >= 1) {
+        _sparks -= 1;
+        _emit(size, f, spark: true);
+      }
+    }
+    if (!calm && e.beat > 0.95 && !_beatLatch) {
+      for (var k = 0; k < 24; k++) {
+        _emit(size, f, speed: 1.3);
+      }
+    }
+    _beatLatch = e.beat > 0.95;
+    final rise = 0.6 + e.mid;
+    final t = e.time;
+    var i = 0;
+    while (i < _n) {
+      _life[i] -= dt;
+      if (_life[i] <= 0 || _y[i] < -20) {
+        final last = --_n;
+        if (i != last) {
+          _x[i] = _x[last];
+          _y[i] = _y[last];
+          _vx[i] = _vx[last];
+          _vy[i] = _vy[last];
+          _life[i] = _life[last];
+          _max[i] = _max[last];
+          _size[i] = _size[last];
+          _phase[i] = _phase[last];
+          _kind[i] = _kind[last];
+        }
+        continue;
+      }
+      final sway = math.sin(t * 0.9 + _phase[i]) * 14 + math.sin(t * 2.3 + _phase[i] * 1.7) * 6;
+      _x[i] += (_vx[i] + sway) * dt;
+      _y[i] -= _vy[i] * rise * dt;
+      i++;
+    }
+  }
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (size.isEmpty) return;
+    final f = focusIn(size);
+    var dt = frameDt();
+    if (!_warmed) {
+      _warmed = true;
+      // Start mid-flight (and give thumbnails a full field) rather than from an empty stage.
+      for (var k = 0; k < 90; k++) {
+        _step(size, f, 1 / 30);
+      }
+      dt = 0;
+    }
+    _step(size, f, dt);
+    final c = colors.value;
+    final a = intensity.clamp(0.0, 1.0);
+    final sprite = _spriteImage();
+    for (var i = 0; i < _n; i++) {
+      final age = _max[i] - _life[i];
+      final env = math.min(1.0, math.min(age / 0.4, _life[i] / (_max[i] * 0.45)));
+      final base = switch (_kind[i]) {
+        0 => c.primary,
+        1 => c.secondary,
+        _ => c.spark,
+      };
+      final alpha = (env * 0.9 * a).clamp(0.0, 1.0);
+      _colors[i] = base.withValues(alpha: alpha).toARGB32();
+      // Halo about three times the core: the sprite's core is a sixth of its width.
+      final scale = _size[i] * 6 / _sprite;
+      final j = i * 4;
+      _xform[j] = scale;
+      _xform[j + 1] = 0;
+      _xform[j + 2] = _x[i] - _sprite / 2 * scale;
+      _xform[j + 3] = _y[i] - _sprite / 2 * scale;
+      _rects[j] = 0;
+      _rects[j + 1] = 0;
+      _rects[j + 2] = _sprite;
+      _rects[j + 3] = _sprite;
+    }
+    if (_n == 0) return;
+    if (sprite != null) {
+      canvas.drawRawAtlas(
+        sprite,
+        Float32List.sublistView(_xform, 0, _n * 4),
+        Float32List.sublistView(_rects, 0, _n * 4),
+        Int32List.sublistView(_colors, 0, _n),
+        BlendMode.modulate,
+        null,
+        _paint,
+      );
+    } else {
+      for (var i = 0; i < _n; i++) {
+        _fallback.color = Color(_colors[i]);
+        canvas.drawCircle(Offset(_x[i], _y[i]), _size[i], _fallback);
+      }
+    }
+  }
+}

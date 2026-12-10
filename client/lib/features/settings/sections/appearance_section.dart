@@ -1,4 +1,5 @@
-// Appearance: theme (dark / light / system) with live previews, true black, dynamic colour.
+// Appearance: theme (dark / light / system) with live previews, true black, dynamic colour, and
+// the full-screen player's visualizer.
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -8,6 +9,7 @@ import '../../../core/theme/theme_settings.dart';
 import '../../../core/theme/tokens.dart';
 import '../../../core/widgets/widgets.dart';
 import '../settings_widgets.dart';
+import 'visualizer_group.dart';
 
 class AppearanceSection extends ConsumerWidget {
   const AppearanceSection({super.key});
@@ -84,6 +86,7 @@ class AppearanceSection extends ConsumerWidget {
               ),
           ],
         ),
+        const VisualizerSettingsGroup(),
       ],
     );
   }

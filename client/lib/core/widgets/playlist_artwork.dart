@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../auth/session.dart';
 import '../models/models.dart';
+import '../shell/sidebar.dart' show sidebarPlaylistsProvider;
 import '../theme/app_theme.dart';
 import '../theme/tokens.dart';
 import 'artwork.dart';
@@ -60,9 +61,21 @@ class PlaylistArtwork extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    // A cover changed on the playlist page reaches copies held elsewhere (home tiles, search)
+    // through the user's playlist list, which is refetched after every change.
+    final fresh = ref.watch(
+      sidebarPlaylistsProvider.select((v) {
+        if (v.isLoading) return null; // mid-refresh: the copy we were given may be newer
+        for (final p in v.value ?? const <Playlist>[]) {
+          if (p.id == playlist.id) return (p.coverId,);
+        }
+        return null;
+      }),
+    );
+    final coverId = fresh == null ? playlist.coverId : fresh.$1;
     final Widget art;
-    if (playlist.coverId != null) {
-      art = Artwork(coverId: playlist.coverId, size: size, radius: radius, seed: playlist.name);
+    if (coverId != null) {
+      art = Artwork(coverId: coverId, size: size, radius: radius, seed: playlist.name);
     } else {
       final ids = coverIds ?? ref.watch(playlistCoverIdsProvider(playlist.id)).value ?? const <String>[];
       art = ids.isEmpty

@@ -12,6 +12,9 @@ pub mod metadata;
 pub mod recommend;
 pub mod scanner;
 pub mod social;
+pub mod spectrum;
+#[cfg(test)]
+mod spectrum_tests;
 pub mod state;
 pub mod stream;
 pub mod subsonic;

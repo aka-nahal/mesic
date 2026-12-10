@@ -58,6 +58,9 @@ pub struct Playlist {
     pub collaborative: bool,
     pub smart_rules: Option<serde_json::Value>,
     pub cover_id: Option<String>,
+    /// Optional free text shown under the title (at most 300 characters).
+    #[serde(default)]
+    pub description: Option<String>,
 }
 
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -637,6 +640,14 @@ pub enum ServerMsg {
         code: String,
         message: String,
     },
+    /// Friend requests and friendships of this user changed: `event` is `request` (`user_id`
+    /// asked to be friends), `accepted` (`user_id` accepted) or `changed` (a request or
+    /// friendship with `user_id` went away or was answered elsewhere). Clients refresh their lists.
+    FriendUpdate {
+        event: String,
+        user_id: Id,
+        username: String,
+    },
 }
 
 /// Client-side clock sync and drift correction (pure functions shared by the app and tests).
@@ -769,6 +780,9 @@ pub struct CreatePlaylist {
     pub smart_rules: Option<serde_json::Value>,
     #[serde(default)]
     pub folder_id: Option<Id>,
+    /// At most 300 characters; blank means none.
+    #[serde(default)]
+    pub description: Option<String>,
 }
 
 /// `PATCH /api/v1/playlists/{id}`: only provided fields change.
@@ -783,6 +797,9 @@ pub struct UpdatePlaylist {
     pub smart_rules: Option<serde_json::Value>,
     #[serde(default)]
     pub folder_id: Option<Id>,
+    /// At most 300 characters; an empty string clears it.
+    #[serde(default)]
+    pub description: Option<String>,
 }
 
 /// `POST /api/v1/playlists/{id}/tracks`: append (or insert at `position`).

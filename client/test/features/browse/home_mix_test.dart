@@ -12,7 +12,8 @@ void open(WidgetTester tester, String location) => GoRouter.of(tester.element(fi
 
 /// Scrolls [f] to the middle of the page (clear of the top bar and the player chrome).
 Future<void> reveal(WidgetTester tester, Finder f) async {
-  await tester.scrollUntilVisible(f, 300, scrollable: find.byType(Scrollable).first);
+  final page = find.descendant(of: find.byType(HomeScreen), matching: find.byType(Scrollable));
+  await tester.scrollUntilVisible(f, 300, scrollable: page.first);
   await Scrollable.ensureVisible(tester.element(f), alignment: 0.5);
   await pumpFor(tester, const Duration(milliseconds: 300));
 }

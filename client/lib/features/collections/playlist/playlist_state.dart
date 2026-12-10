@@ -13,19 +13,27 @@ final playlistProvider = AsyncNotifierProvider.autoDispose.family<PlaylistContro
   PlaylistController.new,
 );
 
-/// Copy of [p] with counts recomputed from [tracks] (and optionally a new name / flag).
-Playlist playlistWith(Playlist p, {List<Track>? tracks, String? name, bool? collaborative, Object? smartRules}) =>
-    Playlist(
-      id: p.id,
-      name: name ?? p.name,
-      ownerId: p.ownerId,
-      owner: p.owner,
-      trackCount: tracks?.length ?? p.trackCount,
-      durationMs: tracks == null ? p.durationMs : tracks.fold(0, (a, t) => a + t.durationMs),
-      collaborative: collaborative ?? p.collaborative,
-      smartRules: smartRules ?? p.smartRules,
-      coverId: p.coverId,
-    );
+/// Copy of [p] with counts recomputed from [tracks] (and optionally a new name / flag, or the
+/// cover of [coverFrom]).
+Playlist playlistWith(
+  Playlist p, {
+  List<Track>? tracks,
+  String? name,
+  bool? collaborative,
+  Object? smartRules,
+  Playlist? coverFrom,
+}) => Playlist(
+  id: p.id,
+  name: name ?? p.name,
+  ownerId: p.ownerId,
+  owner: p.owner,
+  trackCount: tracks?.length ?? p.trackCount,
+  durationMs: tracks == null ? p.durationMs : tracks.fold(0, (a, t) => a + t.durationMs),
+  collaborative: collaborative ?? p.collaborative,
+  smartRules: smartRules ?? p.smartRules,
+  coverId: coverFrom == null ? p.coverId : coverFrom.coverId,
+  description: p.description,
+);
 
 /// [list] with the item at [from] moved to [to] (server semantics: remove, then insert at
 /// [to] in the shortened list).
@@ -123,6 +131,53 @@ class PlaylistController extends AsyncNotifier<PlaylistDetail> {
       );
     }
     ref.invalidate(sidebarPlaylistsProvider);
+  }
+
+  /// Saves the name and description from the edit dialog (only what changed is sent; an
+  /// empty description clears it).
+  Future<void> editDetails({required String name, required String description}) async {
+    final d = _now;
+    if (d == null) return;
+    final before = d.playlist;
+    final rename = name != before.name;
+    final describe = description != (before.description ?? '');
+    if (!rename && !describe) return;
+    final p = await ref
+        .read(apiProvider)
+        .updatePlaylist(id, name: rename ? name : null, description: describe ? description : null);
+    final now = _now ?? d;
+    // The server's counts are stored ones (0 for smart playlists): keep the loaded tracks'.
+    _set(
+      PlaylistDetail(
+        playlist: playlistWith(p, tracks: now.tracks),
+        tracks: now.tracks,
+      ),
+    );
+    if (rename) ref.invalidate(sidebarPlaylistsProvider);
+  }
+
+  /// Uploads a custom cover (owner only) and shows it everywhere.
+  Future<void> setCover(List<int> bytes, {required String filename}) async {
+    await ref.read(apiProvider).uploadPlaylistCover(id, bytes, filename: filename);
+    await _reloadCover();
+  }
+
+  /// Drops the custom cover: back to the collage.
+  Future<void> removeCover() async {
+    await ref.read(apiProvider).deletePlaylistCover(id);
+    await _reloadCover();
+  }
+
+  Future<void> _reloadCover() async {
+    final fresh = await ref.read(apiProvider).playlist(id);
+    final d = _now;
+    _set(
+      PlaylistDetail(
+        playlist: playlistWith(d?.playlist ?? fresh.playlist, coverFrom: fresh.playlist),
+        tracks: d?.tracks ?? fresh.tracks,
+      ),
+    );
+    _notifyOthers();
   }
 
   Future<void> setCollaborative(bool on) async {

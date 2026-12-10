@@ -23,11 +23,17 @@ class GroupRecapView extends ConsumerStatefulWidget {
 }
 
 class _GroupRecapViewState extends ConsumerState<GroupRecapView> {
-  late final TextEditingController _name = TextEditingController(
-    text: 'Group session ${ref.read(groupProvider).code ?? ''}',
-  );
+  late final TextEditingController _name;
   bool _saving = false;
   Id? _saved;
+
+  @override
+  void initState() {
+    super.initState();
+    // Made here, not lazily: a recap that closes before the field was shown must not read
+    // providers in dispose.
+    _name = TextEditingController(text: 'Group session ${ref.read(groupProvider).code ?? ''}');
+  }
 
   @override
   void dispose() {

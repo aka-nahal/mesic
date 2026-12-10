@@ -1,7 +1,10 @@
 // The big artwork as a carousel: it follows the finger (or mouse), the previous and next covers
-// slide in from the sides, and letting go past a third of the way skips. Tap toggles play.
+// slide in from the sides, and letting go past a third of the way skips. Tap toggles play;
+// on desktop a double-click can open full screen ([SwipeArtwork.onDoubleTap]).
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart' show kDoubleTapTimeout;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -11,8 +14,11 @@ import '../../core/theme/tokens.dart';
 import '../../core/widgets/widgets.dart';
 
 class SwipeArtwork extends ConsumerStatefulWidget {
-  const SwipeArtwork({super.key, required this.size});
+  const SwipeArtwork({super.key, required this.size, this.onDoubleTap});
   final double size;
+
+  /// Desktop only: a double-click (full screen). A single click still toggles play.
+  final VoidCallback? onDoubleTap;
 
   @override
   ConsumerState<SwipeArtwork> createState() => _SwipeArtworkState();
@@ -25,7 +31,33 @@ class _SwipeArtworkState extends ConsumerState<SwipeArtwork> with SingleTickerPr
   int? _awaiting;
   Timer? _fallback;
 
+  /// The last click, for spotting a double-click by hand: a DoubleTapGestureRecognizer would
+  /// hold every single click back for the double-tap timeout.
+  DateTime? _lastClick;
+
+  void _onTap() {
+    final p = ref.read(playerProvider.notifier);
+    final onDouble = widget.onDoubleTap;
+    final now = DateTime.now();
+    final last = _lastClick;
+    if (_desktop && onDouble != null && last != null && now.difference(last) <= kDoubleTapTimeout) {
+      // The first click already toggled: undo it, then open full screen.
+      _lastClick = null;
+      p.toggle();
+      onDouble();
+      return;
+    }
+    _lastClick = now;
+    p.toggle();
+  }
+
   double get _gap => widget.size * 0.08;
+
+  static bool get _desktop =>
+      !kIsWeb &&
+      (defaultTargetPlatform == TargetPlatform.linux ||
+          defaultTargetPlatform == TargetPlatform.windows ||
+          defaultTargetPlatform == TargetPlatform.macOS);
   double get _step => widget.size + _gap;
 
   @override
@@ -132,7 +164,7 @@ class _SwipeArtworkState extends ConsumerState<SwipeArtwork> with SingleTickerPr
       label: 'Artwork for ${cur.track.title}. Swipe left for the next song, right for the previous one.',
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
-        onTap: () => ref.read(playerProvider.notifier).toggle(),
+        onTap: _onTap,
         onHorizontalDragStart: (_) => _dx.stop(),
         onHorizontalDragUpdate: (d) {
           var x = _dx.value + d.delta.dx;

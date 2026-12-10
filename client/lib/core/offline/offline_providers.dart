@@ -14,6 +14,7 @@ import '../auth/session.dart';
 import '../models/models.dart';
 import '../player/player_providers.dart';
 import '../storage/cover_cache.dart';
+import '../visualizer/spectrum_store.dart';
 import 'download_manager.dart';
 import 'download_models.dart';
 import 'key_store.dart';
@@ -94,7 +95,9 @@ final downloadManagerProvider = Provider<DownloadManager?>((ref) {
   final m = DownloadManager(
     env: env,
     backend: () {
-      final api = ref.read(sessionProvider).api;
+      // Accounts only: a guest pass can't check in, sync likes or report plays.
+      final s = ref.read(sessionProvider);
+      final api = s.isSignedIn ? s.api : null;
       return api == null ? null : ApiOfflineBackend(api);
     },
     prefetchCover: (id) async {
@@ -104,6 +107,14 @@ final downloadManagerProvider = Provider<DownloadManager?>((ref) {
         await CoverImage.bytes(api.coverUrl(id, size: size), '${id}_$size');
       }
     },
+    // The visualizer's timeline of each downloaded song, pinned (accounts only, like covers).
+    prefetchSpectrum: (id) async {
+      final s = ref.read(sessionProvider);
+      final api = s.isSignedIn ? s.api : null;
+      if (api == null) return;
+      await ref.read(spectrumStoreProvider).pin(id, () => api.spectrum(id));
+    },
+    forgetSpectrum: (id) => ref.read(spectrumStoreProvider).forget(id),
   );
   m.setNetwork(ref.read(networkKindProvider));
   void tier() => m.setTier(

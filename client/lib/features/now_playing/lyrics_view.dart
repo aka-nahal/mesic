@@ -58,7 +58,8 @@ int activeLineIndex(List<LyricLine> lines, Duration position, {Duration lead = c
   return found;
 }
 
-/// The lyrics of [track]. [size] sets the line size; [padding] the scroll padding.
+/// The lyrics of [track]. [size] sets the line size; [padding] the scroll padding. [stage]: the
+/// full-screen look (other lines at 40 %, a slow scroll, no coloured glow).
 class LyricsView extends ConsumerWidget {
   const LyricsView({
     super.key,
@@ -66,12 +67,14 @@ class LyricsView extends ConsumerWidget {
     this.fontSize = 26,
     this.padding = const EdgeInsets.symmetric(horizontal: Space.xxl, vertical: Space.x4),
     this.showSource = true,
+    this.stage = false,
   });
 
   final Track track;
   final double fontSize;
   final EdgeInsets padding;
   final bool showSource;
+  final bool stage;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -94,6 +97,7 @@ class LyricsView extends ConsumerWidget {
                 fontSize: fontSize,
                 padding: padding,
                 showSource: showSource,
+                stage: stage,
               )
             : _PlainLyrics(
                 key: ValueKey('plain${track.id}'),
@@ -134,11 +138,13 @@ class _SyncedLyrics extends ConsumerStatefulWidget {
     required this.fontSize,
     required this.padding,
     required this.showSource,
+    this.stage = false,
   });
   final Lyrics lyrics;
   final double fontSize;
   final EdgeInsets padding;
   final bool showSource;
+  final bool stage;
 
   @override
   ConsumerState<_SyncedLyrics> createState() => _SyncedLyricsState();
@@ -176,7 +182,9 @@ class _SyncedLyricsState extends ConsumerState<_SyncedLyrics> {
     Scrollable.ensureVisible(
       ctx,
       alignment: 0.38,
-      duration: animate && !MediaQuery.disableAnimationsOf(context) ? Motion.slow : Duration.zero,
+      duration: animate && !MediaQuery.disableAnimationsOf(context)
+          ? (widget.stage ? Motion.slow * 1.6 : Motion.slow)
+          : Duration.zero,
       curve: Motion.emphasized,
     );
   }
@@ -226,6 +234,7 @@ class _SyncedLyricsState extends ConsumerState<_SyncedLyrics> {
                       text: lines[i].text.trim().isEmpty ? '♪' : lines[i].text,
                       state: i == active ? _LineState.active : (i < active ? _LineState.past : _LineState.future),
                       style: base,
+                      stage: widget.stage,
                       onTap: lines[i].timeMs == null
                           ? null
                           : () {
@@ -274,17 +283,26 @@ class _SyncedLyricsState extends ConsumerState<_SyncedLyrics> {
 enum _LineState { past, active, future }
 
 class _LyricLine extends StatelessWidget {
-  const _LyricLine({super.key, required this.text, required this.state, required this.style, this.onTap});
+  const _LyricLine({
+    super.key,
+    required this.text,
+    required this.state,
+    required this.style,
+    this.onTap,
+    this.stage = false,
+  });
   final String text;
   final _LineState state;
   final TextStyle style;
   final VoidCallback? onTap;
+  final bool stage;
 
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
     final color = switch (state) {
       _LineState.active => c.textPrimary,
+      _ when stage => c.textPrimary.withValues(alpha: 0.4),
       _LineState.past => c.textPrimary.withValues(alpha: 0.34),
       _LineState.future => c.textPrimary.withValues(alpha: 0.5),
     };
@@ -305,9 +323,11 @@ class _LyricLine extends StatelessWidget {
             curve: Motion.soft,
             style: style.copyWith(
               color: color,
-              shadows: state == _LineState.active
-                  ? [Shadow(color: c.accent.withValues(alpha: 0.45), blurRadius: 24)]
-                  : const [],
+              shadows: state != _LineState.active
+                  ? const []
+                  : stage
+                  ? [Shadow(color: Colors.black.withValues(alpha: 0.5), blurRadius: 20)]
+                  : [Shadow(color: c.accent.withValues(alpha: 0.45), blurRadius: 24)],
             ),
             child: Text(text),
           ),

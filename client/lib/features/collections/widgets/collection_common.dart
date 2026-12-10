@@ -20,9 +20,11 @@ class CollectionHero extends StatelessWidget {
     required this.title,
     this.meta,
     this.detail,
+    this.subtitle,
     this.coverId,
     this.useBackdrop = true,
     this.onTitleTap,
+    this.titleTapTooltip = 'Rename',
     this.artSize,
   });
 
@@ -36,10 +38,14 @@ class CollectionHero extends StatelessWidget {
   /// Extra line (e.g. smart rules) under [meta].
   final Widget? detail;
 
+  /// Free text right under the title (a playlist's description).
+  final String? subtitle;
+
   /// Cover whose palette tints the backdrop (null: brand colours).
   final String? coverId;
   final bool useBackdrop;
   final VoidCallback? onTitleTap;
+  final String titleTapTooltip;
   final double? artSize;
 
   @override
@@ -55,10 +61,21 @@ class CollectionHero extends StatelessWidget {
       final text = Text(title, style: style, textAlign: align, maxLines: maxLines, overflow: TextOverflow.ellipsis);
       if (onTitleTap == null) return text;
       return Tooltip(
-        message: 'Rename',
+        message: titleTapTooltip,
         child: Pressable(onTap: onTitleTap, scale: 0.99, child: text),
       );
     }
+
+    Widget? subtitleText(TextAlign align) => subtitle == null
+        ? null
+        : Text(
+            subtitle!,
+            key: const ValueKey('collection-subtitle'),
+            maxLines: desktop ? 2 : 3,
+            overflow: TextOverflow.ellipsis,
+            textAlign: align,
+            style: t.body.copyWith(color: c.textPrimary.withValues(alpha: 0.78)),
+          );
 
     final Widget content;
     if (desktop) {
@@ -95,6 +112,7 @@ class CollectionHero extends StatelessWidget {
                     );
                   },
                 ),
+                if (subtitle != null) ...[const SizedBox(height: Space.sm), subtitleText(TextAlign.start)!],
                 if (meta != null) ...[const SizedBox(height: Space.md), meta!],
                 if (detail != null) ...[const SizedBox(height: Space.sm), detail!],
               ],
@@ -110,6 +128,7 @@ class CollectionHero extends StatelessWidget {
           Text(overline, style: t.overline.copyWith(color: c.textPrimary.withValues(alpha: 0.75))),
           const SizedBox(height: Space.xs),
           titleText(t.headline.copyWith(color: c.textPrimary), TextAlign.center),
+          if (subtitle != null) ...[const SizedBox(height: Space.xs), subtitleText(TextAlign.center)!],
           if (meta != null) ...[const SizedBox(height: Space.sm), meta!],
           if (detail != null) ...[const SizedBox(height: Space.xs), detail!],
         ],
