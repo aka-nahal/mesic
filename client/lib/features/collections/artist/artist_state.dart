@@ -10,9 +10,7 @@ final artistTracksProvider = FutureProvider.autoDispose.family<List<Track>, Id>(
   final api = ref.watch(apiProvider);
   final detail = await api.artist(id);
   final albums = await Future.wait(detail.albums.map((a) => api.album(a.id)));
-  return [
-    for (final a in albums) ...a.tracks.where((t) => t.artistId == id || a.album.artistId == id),
-  ];
+  return [for (final a in albums) ...a.tracks.where((t) => t.artistId == id || a.album.artistId == id)];
 });
 
 /// Plays per track id in your recent history (up to 200 plays; best effort).
@@ -117,4 +115,3 @@ class FollowedArtists extends AsyncNotifier<Set<Id>> {
     return follow;
   }
 }
-

@@ -85,7 +85,11 @@ class _ArtistViewState extends ConsumerState<_ArtistView> {
     try {
       final now = await ref.read(followedArtistIdsProvider.notifier).toggle(_artist.id);
       if (mounted) {
-        showToast(context, now ? 'Following ${_artist.name}' : 'Unfollowed ${_artist.name}', icon: Icons.person_rounded);
+        showToast(
+          context,
+          now ? 'Following ${_artist.name}' : 'Unfollowed ${_artist.name}',
+          icon: Icons.person_rounded,
+        );
       }
     } catch (_) {
       if (mounted) showToast(context, "Couldn't update who you follow", error: true);
@@ -111,9 +115,9 @@ class _ArtistViewState extends ConsumerState<_ArtistView> {
     final shownPopular = popular.take(_morePopular ? 10 : 5).toList();
     final followed = ref.watch(followedArtistIdsProvider).value?.contains(artist.id) ?? false;
     final player = ref.read(playerProvider.notifier);
-    final current = ref.watch(currentTrackProvider);
+    final from = PlayContext.artist(artist.id);
     final playing = ref.watch(playerProvider.select((s) => s.playing));
-    final isThis = current != null && current.artistId == artist.id;
+    final isThis = ref.watch(playingFromProvider(from));
     final appears = ref.watch(appearsOnProvider((id: artist.id, name: artist.name))).value ?? const <Album>[];
 
     final albumsOnly = albums.where((a) => releaseKind(a) == ReleaseKind.album).toList();
@@ -137,8 +141,8 @@ class _ArtistViewState extends ConsumerState<_ArtistView> {
 
     final actions = CollectionActionRow(
       playing: isThis && playing,
-      onPlay: tracks.isEmpty ? null : () => isThis ? player.toggle() : player.playTracks(tracks),
-      onShuffle: tracks.isEmpty ? null : () => player.playTracks(tracks, shuffle: true),
+      onPlay: tracks.isEmpty ? null : () => isThis ? player.toggle() : player.playTracks(tracks, from: from),
+      onShuffle: tracks.isEmpty ? null : () => player.playTracks(tracks, shuffle: true, from: from),
       leading: [
         MesicButton(
           label: followed ? 'Following' : 'Follow',
@@ -217,7 +221,7 @@ class _ArtistViewState extends ConsumerState<_ArtistView> {
                     selection: _selection,
                     showArtist: false,
                     showAlbum: true,
-                    onPlay: () => player.playTracks(shownPopular, start: i),
+                    onPlay: () => player.playTracks(shownPopular, start: i, from: from),
                   ),
                 ),
               ),
@@ -239,10 +243,7 @@ class _ArtistViewState extends ConsumerState<_ArtistView> {
             // Discography
             if (albums.isNotEmpty) ...[
               SliverToBoxAdapter(
-                child: SectionHeader(
-                  title: 'Discography',
-                  padding: EdgeInsets.fromLTRB(g, Space.x3, g, Space.md),
-                ),
+                child: SectionHeader(title: 'Discography', padding: EdgeInsets.fromLTRB(g, Space.x3, g, Space.md)),
               ),
               if (albumsOnly.isNotEmpty && singles.isNotEmpty)
                 SliverToBoxAdapter(
@@ -251,7 +252,11 @@ class _ArtistViewState extends ConsumerState<_ArtistView> {
                     child: Wrap(
                       spacing: Space.sm,
                       children: [
-                        Pill(label: 'All', selected: _disco == _Disco.all, onTap: () => setState(() => _disco = _Disco.all)),
+                        Pill(
+                          label: 'All',
+                          selected: _disco == _Disco.all,
+                          onTap: () => setState(() => _disco = _Disco.all),
+                        ),
                         Pill(
                           label: 'Albums',
                           selected: _disco == _Disco.albums,

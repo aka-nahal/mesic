@@ -232,51 +232,56 @@ class PlayButton extends StatelessWidget {
     final c = context.colors;
     final bg = color ?? c.accent;
     final fg = iconColor ?? (color == null ? c.onAccent : (bg.computeLuminance() > 0.5 ? Colors.black : Colors.white));
+    // Disabled (nothing to play) must look it.
+    final enabled = onPressed != null;
     return Tooltip(
-      message: tooltip ?? (playing ? 'Pause' : 'Play'),
-      child: Pressable(
-        onTap: onPressed,
-        scale: 0.92,
-        borderRadius: Radii.circular(size),
-        builder: (context, hovered, child) =>
-            AnimatedScale(scale: hovered ? 1.05 : 1, duration: Motion.fast, curve: Motion.soft, child: child),
-        child: Container(
-          width: size,
-          height: size,
-          decoration: BoxDecoration(
-            color: bg,
-            shape: BoxShape.circle,
-            boxShadow: [
-              BoxShadow(
-                color: bg.withValues(alpha: 0.35),
-                blurRadius: size * 0.4,
-                offset: Offset(0, size * 0.12),
-                spreadRadius: -size * 0.12,
-              ),
-            ],
-          ),
-          child: Stack(
-            alignment: Alignment.center,
-            children: [
-              AnimatedSwitcher(
-                duration: Motion.fast,
-                transitionBuilder: (child, a) => ScaleTransition(
-                  scale: a,
-                  child: FadeTransition(opacity: a, child: child),
+      message: enabled ? tooltip ?? (playing ? 'Pause' : 'Play') : 'Nothing to play',
+      child: Opacity(
+        opacity: enabled ? 1 : 0.38,
+        child: Pressable(
+          onTap: onPressed,
+          scale: 0.92,
+          borderRadius: Radii.circular(size),
+          builder: (context, hovered, child) =>
+              AnimatedScale(scale: hovered ? 1.05 : 1, duration: Motion.fast, curve: Motion.soft, child: child),
+          child: Container(
+            width: size,
+            height: size,
+            decoration: BoxDecoration(
+              color: bg,
+              shape: BoxShape.circle,
+              boxShadow: [
+                BoxShadow(
+                  color: bg.withValues(alpha: 0.35),
+                  blurRadius: size * 0.4,
+                  offset: Offset(0, size * 0.12),
+                  spreadRadius: -size * 0.12,
                 ),
-                child: Icon(
-                  playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
-                  key: ValueKey(playing),
-                  size: size * 0.56,
-                  color: fg,
+              ],
+            ),
+            child: Stack(
+              alignment: Alignment.center,
+              children: [
+                AnimatedSwitcher(
+                  duration: Motion.fast,
+                  transitionBuilder: (child, a) => ScaleTransition(
+                    scale: a,
+                    child: FadeTransition(opacity: a, child: child),
+                  ),
+                  child: Icon(
+                    playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
+                    key: ValueKey(playing),
+                    size: size * 0.56,
+                    color: fg,
+                  ),
                 ),
-              ),
-              if (buffering)
-                SizedBox.square(
-                  dimension: size - 6,
-                  child: CircularProgressIndicator(strokeWidth: 2, color: fg.withValues(alpha: 0.7)),
-                ),
-            ],
+                if (buffering)
+                  SizedBox.square(
+                    dimension: size - 6,
+                    child: CircularProgressIndicator(strokeWidth: 2, color: fg.withValues(alpha: 0.7)),
+                  ),
+              ],
+            ),
           ),
         ),
       ),

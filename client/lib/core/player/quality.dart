@@ -29,7 +29,7 @@ class QualityPrefs {
   const QualityPrefs({
     this.wifi = TierChoice.auto,
     this.mobile = TierChoice.auto,
-    this.download = TierChoice.high,
+    this.download = TierChoice.normal, // as the old app (parity: download quality `normal`)
     this.dataSaver = false,
   });
 
@@ -65,7 +65,7 @@ class QualityPrefs {
       : QualityPrefs(
           wifi: TierChoice.parse(j['wifi']),
           mobile: TierChoice.parse(j['mobile']),
-          download: TierChoice.parse(j['download'], TierChoice.high),
+          download: TierChoice.parse(j['download'], TierChoice.normal),
           dataSaver: j['data_saver'] == true,
         );
 
@@ -171,6 +171,7 @@ class StreamQuality {
     this.sampleRate,
     this.lowered = false,
     this.dataSaver = false,
+    this.downloaded = false,
   });
 
   /// The tier of the stream that plays.
@@ -199,6 +200,9 @@ class StreamQuality {
   /// The data saver capped this stream at Low.
   final bool dataSaver;
 
+  /// Plays a download on this device (tier and codec are the downloaded copy's).
+  final bool downloaded;
+
   static const _lossless = {'FLAC', 'ALAC', 'WAV', 'AIFF', 'APE', 'WavPack', 'DSD'};
 
   bool get isLossless => _lossless.contains(codec);
@@ -216,12 +220,13 @@ class StreamQuality {
   /// "Original · FLAC 96 kHz · 2116 kbps", "High · AAC 256 kbps · 44.1 kHz".
   String get detail {
     final rate = sampleRate == null ? null : sampleRateLabel(sampleRate!);
+    final local = downloaded ? 'Downloaded · ' : '';
     if (tier == Tier.original) {
-      if (probing) return 'Original · checking the file…';
-      final head = rate == null ? 'Original · $codec' : 'Original · $codec $rate';
+      if (probing) return '${local}Original · checking the file…';
+      final head = rate == null ? '${local}Original · $codec' : '${local}Original · $codec $rate';
       return kbps == null ? head : '$head · ${estimated ? '~ ' : ''}$kbps kbps';
     }
-    return [tier.label, summary, ?rate].join(' · ');
+    return [if (downloaded) 'Downloaded', tier.label, summary, ?rate].join(' · ');
   }
 
   /// Why this tier plays when it isn't what the choice usually gives (null when it is).
@@ -248,6 +253,7 @@ class StreamQuality {
     bool? lowered,
     bool? dataSaver,
     bool? fellBack,
+    bool? downloaded,
   }) => StreamQuality(
     tier: tier,
     choice: choice ?? this.choice,
@@ -259,6 +265,7 @@ class StreamQuality {
     sampleRate: sampleRate ?? this.sampleRate,
     lowered: lowered ?? this.lowered,
     dataSaver: dataSaver ?? this.dataSaver,
+    downloaded: downloaded ?? this.downloaded,
   );
 
   /// Quality of a transcoded tier (always AAC at the tier's bitrate).
@@ -291,6 +298,8 @@ class StreamQuality {
     bool lowered = false,
     bool dataSaver = false,
   }) {
+    // A downloaded copy reports its own tier (it may differ from the one asked for).
+    tier = url.tier ?? tier;
     final base = StreamQuality.forTier(
       tier,
       choice,
@@ -300,7 +309,7 @@ class StreamQuality {
       dataSaver: dataSaver,
     );
     final codec = url.codec;
-    if (codec == null || codec.isEmpty) return base;
+    if (codec == null || codec.isEmpty) return base.copyWith(downloaded: url.downloaded);
     return StreamQuality(
       tier: tier,
       choice: choice,
@@ -311,6 +320,7 @@ class StreamQuality {
       fellBack: fellBack,
       lowered: lowered,
       dataSaver: dataSaver,
+      downloaded: url.downloaded,
     );
   }
 
@@ -326,11 +336,12 @@ class StreamQuality {
       other.fellBack == fellBack &&
       other.sampleRate == sampleRate &&
       other.lowered == lowered &&
-      other.dataSaver == dataSaver;
+      other.dataSaver == dataSaver &&
+      other.downloaded == downloaded;
 
   @override
   int get hashCode =>
-      Object.hash(tier, choice, network, codec, kbps, estimated, fellBack, sampleRate, lowered, dataSaver);
+      Object.hash(tier, choice, network, codec, kbps, estimated, fellBack, sampleRate, lowered, dataSaver, downloaded);
 }
 
 /// Codec name from a stream's Content-Type (originals are served as-is).

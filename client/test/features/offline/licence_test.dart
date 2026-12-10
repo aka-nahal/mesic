@@ -4,15 +4,21 @@ import 'package:mesic/core/offline/licence.dart';
 
 const day = 86400;
 
-Licence lic(int? lastOk, {int days = 30, int? highWater, bool hasKey = true, bool allowed = true, bool revoked = false}) =>
-    Licence(
-      hasKey: hasKey,
-      lastOk: lastOk,
-      days: days,
-      highWater: highWater ?? lastOk,
-      allowed: allowed,
-      revoked: revoked,
-    );
+Licence lic(
+  int? lastOk, {
+  int days = 30,
+  int? highWater,
+  bool hasKey = true,
+  bool allowed = true,
+  bool revoked = false,
+}) => Licence(
+  hasKey: hasKey,
+  lastOk: lastOk,
+  days: days,
+  highWater: highWater ?? lastOk,
+  allowed: allowed,
+  revoked: revoked,
+);
 
 void main() {
   const now = 1000 * day;
@@ -38,13 +44,14 @@ void main() {
     expect(lockReason(lic(null, revoked: true), now), LockReason.revoked, reason: 'revoked wins');
   });
 
-  test('a clock set back counts as overdue', () {
+  test('a clock set back locks, saying so', () {
     // Clock moved to before the last check-in.
-    expect(lockReason(lic(now + 2 * day), now), LockReason.checkin);
+    expect(lockReason(lic(now + 2 * day), now), LockReason.clock);
     // Checked in at `now`, used until now + 31 days (high-water mark), clock set back to `now`.
-    expect(lockReason(lic(now, highWater: now + 31 * day), now), LockReason.checkin);
+    expect(lockReason(lic(now, highWater: now + 31 * day), now), LockReason.clock);
     // ...or set back to inside the window: still locked.
-    expect(lockReason(lic(now, highWater: now + 31 * day), now + 10 * day), LockReason.checkin);
+    expect(lockReason(lic(now, highWater: now + 31 * day), now + 10 * day), LockReason.clock);
+    expect(LockReason.clock.message, contains('date'));
     // A day of slack for time zone / NTP corrections.
     expect(lockReason(lic(now, highWater: now + day), now), isNull);
     expect(lockReason(lic(now + day - 1), now), isNull);

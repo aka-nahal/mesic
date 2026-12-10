@@ -51,8 +51,8 @@ class CollectionHero extends StatelessWidget {
     final g = Space.gutter(context);
     final width = MediaQuery.sizeOf(context).width;
 
-    Widget titleText(TextStyle style, TextAlign align) {
-      final text = Text(title, style: style, textAlign: align, maxLines: desktop ? 1 : 3);
+    Widget titleText(TextStyle style, TextAlign align, {int maxLines = 3}) {
+      final text = Text(title, style: style, textAlign: align, maxLines: maxLines, overflow: TextOverflow.ellipsis);
       if (onTitleTap == null) return text;
       return Tooltip(
         message: 'Rename',
@@ -73,13 +73,27 @@ class CollectionHero extends StatelessWidget {
               children: [
                 Text(overline, style: t.overline.copyWith(color: c.textPrimary.withValues(alpha: 0.8))),
                 const SizedBox(height: Space.sm),
-                FittedBox(
-                  fit: BoxFit.scaleDown,
-                  alignment: Alignment.centerLeft,
-                  child: titleText(
-                    t.display.copyWith(color: c.textPrimary, fontSize: title.length > 22 ? 48 : 64),
-                    TextAlign.start,
-                  ),
+                LayoutBuilder(
+                  builder: (context, box) {
+                    final big = t.display.copyWith(color: c.textPrimary, fontSize: title.length > 22 ? 48 : 64);
+                    final painter = TextPainter(
+                      text: TextSpan(text: title, style: big),
+                      maxLines: 1,
+                      textDirection: Directionality.of(context),
+                      textScaler: MediaQuery.textScalerOf(context),
+                    )..layout();
+                    final fits = painter.width * 0.6 <= box.maxWidth;
+                    painter.dispose();
+                    // Shrinking a very long name to one line makes it unreadably small: wrap instead.
+                    if (!fits) {
+                      return titleText(t.headlineLarge.copyWith(color: c.textPrimary), TextAlign.start);
+                    }
+                    return FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: titleText(big, TextAlign.start, maxLines: 1),
+                    );
+                  },
                 ),
                 if (meta != null) ...[const SizedBox(height: Space.md), meta!],
                 if (detail != null) ...[const SizedBox(height: Space.sm), detail!],
@@ -112,13 +126,7 @@ class CollectionHero extends StatelessWidget {
 
 /// A gradient tile used as artwork for Liked Songs / History.
 class GradientArt extends StatelessWidget {
-  const GradientArt({
-    super.key,
-    required this.size,
-    required this.icon,
-    this.gradient = Brand.signature,
-    this.radius,
-  });
+  const GradientArt({super.key, required this.size, required this.icon, this.gradient = Brand.signature, this.radius});
   final double size;
   final IconData icon;
   final Gradient gradient;

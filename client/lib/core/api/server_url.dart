@@ -41,6 +41,9 @@ ServerUrlResult parseServerUrl(String input) {
       break;
     }
   }
+  // The admin panel (`/admin`, `/admin/users`, ...) lives under the server root too.
+  final admin = RegExp(r'/admin(/.*)?$', caseSensitive: false).firstMatch(path);
+  if (admin != null) path = path.substring(0, admin.start);
   path = path.replaceAll(RegExp(r'/+$'), '');
   return ValidServerUrl(
     Uri(

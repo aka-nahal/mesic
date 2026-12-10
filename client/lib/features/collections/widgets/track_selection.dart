@@ -140,11 +140,7 @@ List<BulkAction> standardBulkActions(BuildContext context, WidgetRef ref, List<T
       icon: Icons.playlist_add_rounded,
       onSelected: (i) => showAddToPlaylist(context, pick(i)),
     ),
-    BulkAction(
-      label: 'Like',
-      icon: Icons.favorite_border_rounded,
-      onSelected: (i) => likeAll(context, ref, pick(i)),
-    ),
+    BulkAction(label: 'Like', icon: Icons.favorite_border_rounded, onSelected: (i) => likeAll(context, ref, pick(i))),
   ];
 }
 
@@ -229,7 +225,23 @@ class _SelectionScopeState extends State<SelectionScope> {
   @override
   Widget build(BuildContext context) => Stack(
     children: [
-      Positioned.fill(child: widget.child),
+      Positioned.fill(
+        // While the bar floats, pages end that much lower so it never covers the last row.
+        child: ListenableBuilder(
+          listenable: widget.selection,
+          child: widget.child,
+          builder: (context, child) {
+            final shell = ShellInsets.maybeOf(context);
+            if (shell == null || !widget.selection.isActive) return child!;
+            return ShellInsets(
+              bottom: shell.bottom + SelectionBar.reserved,
+              isDesktop: shell.isDesktop,
+              pageColor: shell.pageColor,
+              child: child!,
+            );
+          },
+        ),
+      ),
       ListenableBuilder(
         listenable: widget.selection,
         builder: (context, _) => Positioned(
@@ -277,6 +289,10 @@ class SelectionBar extends StatelessWidget {
     required this.onClose,
     this.onSelectAll,
   });
+
+  /// Space the floating bar takes above the shell's bottom inset (bar + its margin).
+  static const double reserved = 64;
+
   final int count;
   final List<BulkAction> actions;
   final void Function(BulkAction) onAction;
@@ -316,7 +332,12 @@ class SelectionBar extends StatelessWidget {
                 padding: const EdgeInsets.only(right: Space.sm),
                 child: MesicButton.ghost(label: 'Select all', size: ButtonSize.small, onPressed: onSelectAll),
               ),
-            Container(width: 1, height: 24, color: c.outline, margin: const EdgeInsets.only(right: Space.xs)),
+            Container(
+              width: 1,
+              height: 24,
+              color: c.outline,
+              margin: const EdgeInsets.only(right: Space.xs),
+            ),
             for (final a in inline)
               desktop
                   ? Padding(

@@ -76,6 +76,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   Future<void> _completeLastfm(String token) async {
     try {
       final name = await ref.read(scrobbleProvider.notifier).completeLastfm(token);
+      // null: a link this app didn't ask for (e.g. from a web page). Ignored on purpose.
+      if (name == null) return;
       if (mounted) showToast(context, name.isEmpty ? 'Last.fm linked' : 'Last.fm linked as $name');
     } catch (e) {
       if (mounted) showToast(context, ApiException.from(e).message, error: true);

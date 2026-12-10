@@ -83,9 +83,11 @@ class PlayQueue {
     return i;
   }
 
-  void setTracks(List<Track> tracks, {int start = 0, bool shuffle = false, double Function()? random}) {
+  /// Replaces the queue. Shuffled without a [start], the first track is a random one too.
+  void setTracks(List<Track> tracks, {int? start, bool shuffle = false, double Function()? random}) {
     _items = _wrap(tracks);
-    _index = tracks.isEmpty ? -1 : start.clamp(0, tracks.length - 1);
+    final first = start ?? (shuffle ? ((random ?? _defaultRandom)() * tracks.length).floor() : 0);
+    _index = tracks.isEmpty ? -1 : first.clamp(0, tracks.length - 1);
     _orig = null;
     if (shuffle) setShuffle(true, random: random);
   }

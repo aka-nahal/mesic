@@ -919,3 +919,81 @@ async fn me_and_stream_url_describe_quality() {
         serde_json::from_str(r#"{"url":"/x","expires_at":5}"#).unwrap();
     assert_eq!((old.codec, old.tier, old.lossless), (None, None, false));
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn original_codec_comes_from_the_file_not_its_extension() {
+    if !have_ffmpeg() {
+        eprintln!("ffmpeg missing; skipping");
+        return;
+    }
+    let (d, st) = setup().await;
+    let dir = d.path().join("codecs");
+    std::fs::create_dir_all(&dir).unwrap();
+    let make = |name: &str, codec: &str| {
+        let p = dir.join(name);
+        ffmpeg(&[
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=f=440:d=1",
+            "-c:a",
+            codec,
+            p.to_str().unwrap(),
+        ]);
+        p
+    };
+    let opus_in_ogg = make("opus.ogg", "libopus");
+    let alac = make("lossless.m4a", "alac");
+    let aac = make("lossy.m4a", "aac");
+    let vorbis = make("vorbis.ogg", "libvorbis");
+    use crate::stream::probe_codec;
+    assert_eq!(probe_codec(&opus_in_ogg), Some("Opus"), ".ogg holding Opus");
+    assert_eq!(
+        probe_codec(&alac),
+        Some("ALAC"),
+        "ALAC whatever its bitrate"
+    );
+    assert_eq!(probe_codec(&aac), Some("AAC"));
+    assert_eq!(probe_codec(&vorbis), Some("Vorbis"));
+    assert_eq!(probe_codec(&dir.join("missing.flac")), None);
+
+    // Through the API: an .m4a at a low bitrate is still reported as lossless ALAC.
+    crate::auth::create_user(&st, "eve", "secret3", Role::User)
+        .await
+        .unwrap();
+    let tok = login(&st, "eve", "secret3").await.1.unwrap().access_token;
+    crate::db::set_setting(&st.db, "allow_original", "true")
+        .await
+        .unwrap();
+    for q in [
+        "INSERT INTO artists(id, name, created_at) VALUES (1, 'A', 0)",
+        "INSERT INTO albums(id, artist_id, title, added_at) VALUES (1, 1, 'B', 0)",
+    ] {
+        sqlx::query(q).execute(&st.db).await.unwrap();
+    }
+    for (id, p, fmt) in [(1, &alac, "m4a"), (2, &opus_in_ogg, "ogg")] {
+        sqlx::query(
+            "INSERT INTO tracks(id, path, mtime, size, title, artist_id, album_id, bitrate, format, added_at, updated_at) \
+             VALUES (?, ?, 0, 0, 'T', 1, 1, 120, ?, 0, 0)",
+        )
+        .bind(id)
+        .bind(p.to_str().unwrap())
+        .bind(fmt)
+        .execute(&st.db)
+        .await
+        .unwrap();
+    }
+    for (id, codec, lossless) in [(1, "ALAC", true), (2, "Opus", false)] {
+        let (s, _, b) = call(
+            &st,
+            get(
+                &format!("/api/v1/tracks/{id}/stream-url?tier=original"),
+                Some(&tok),
+            ),
+        )
+        .await;
+        assert_eq!(s, StatusCode::OK);
+        let u: mesic_core::StreamUrl = serde_json::from_slice(&b).unwrap();
+        assert_eq!((u.codec.as_deref(), u.lossless), (Some(codec), lossless));
+    }
+}

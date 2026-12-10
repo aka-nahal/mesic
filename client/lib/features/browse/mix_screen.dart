@@ -81,10 +81,7 @@ class _MixView extends ConsumerWidget {
     final width = MediaQuery.sizeOf(context).width;
     final palette = ref.watch(artworkPaletteProvider(mix.coverIds.firstOrNull)).value;
     final barColor = palette == null ? null : Color.lerp(context.pageColor, palette.backdrop(c.brightness), 0.9);
-    void play(int i) {
-      ref.read(playingMixProvider.notifier).set(mix.id);
-      ref.read(playerProvider.notifier).playTracks(tracks, start: i);
-    }
+    void play(int i) => ref.read(playerProvider.notifier).playTracks(tracks, start: i, from: PlayContext.mix(mix.id));
 
     return MesicPage(
       title: mix.title,
@@ -268,14 +265,9 @@ class _Actions extends ConsumerWidget {
     final mix = page.mix;
     final tracks = mix.tracks;
     final player = ref.read(playerProvider.notifier);
-    final current = ref.watch(currentTrackProvider);
     final playing = ref.watch(playerProvider.select((s) => s.playing));
-    final fromHere = ref.watch(playingMixProvider) == mix.id;
-    final isThis = fromHere && current != null && tracks.any((t) => t.id == current.id);
-    void start({bool shuffle = false}) {
-      ref.read(playingMixProvider.notifier).set(mix.id);
-      player.playTracks(tracks, shuffle: shuffle);
-    }
+    final isThis = ref.watch(playingFromProvider(PlayContext.mix(mix.id)));
+    void start({bool shuffle = false}) => player.playTracks(tracks, shuffle: shuffle, from: PlayContext.mix(mix.id));
 
     List<MenuAction> menu() => [
       MenuAction(

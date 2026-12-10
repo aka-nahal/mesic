@@ -2,8 +2,10 @@
 // sync.test.ts and invite.test.ts.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mesic/core/models/models.dart';
+import 'package:mesic/core/realtime/protocol.dart';
 import 'package:mesic/features/social/group/group_api.dart';
 import 'package:mesic/features/social/group/group_rules.dart';
+import 'package:mesic/features/social/social_host.dart';
 
 GroupMember m(String id, {bool host = false, bool guest = false}) =>
     GroupMember(id: id, name: id.toUpperCase(), userId: guest ? null : 1, isHost: host, isGuest: guest, joinedAt: 0);
@@ -94,5 +96,25 @@ void main() {
       expect(initials('  '), '?');
       expect(avatarHue('admin'), avatarHue('admin'));
     });
+  });
+
+  test('sync status: real states, not "In sync" whatever the drift', () {
+    expect(syncPhase(online: true, drift: null), SyncPhase.syncing);
+    expect(syncPhase(online: true, drift: 12), SyncPhase.inSync);
+    expect(syncPhase(online: true, drift: -79), SyncPhase.inSync);
+    expect(syncPhase(online: true, drift: 150), SyncPhase.catchingUp);
+    expect(syncPhase(online: true, drift: -7000), SyncPhase.catchingUp);
+    expect(syncPhase(online: false, drift: 5), SyncPhase.reconnecting);
+  });
+
+  test('end texts: the host who ended it reads "You ended…"', () {
+    expect(endedText('ended_by_you'), 'You ended the session');
+    expect(endedText('ended_by_host'), 'The host ended the session');
+  });
+
+  test('an unauthorized socket error is not toasted (the socket recovers by itself)', () {
+    expect(showsServerError(const ServerErrorMsg(code: 'unauthorized', message: 'Unauthorized')), isFalse);
+    expect(showsServerError(const ServerErrorMsg(code: 'forbidden', message: 'Not allowed')), isTrue);
+    expect(showsServerError(const ServerErrorMsg(code: 'x', message: '')), isFalse);
   });
 }

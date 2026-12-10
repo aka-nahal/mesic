@@ -212,7 +212,11 @@ class UpdateController extends Notifier<UpdateState> {
     try {
       final current = await _currentVersion();
       final latest = await ref.read(releaseFetcherProvider)();
-      final found = latest != null && isNewerVersion(latest.tag, current) ? latest : null;
+      // Only a release that carries this install's download counts: GitHub's "latest" can be
+      // a release whose builds are still uploading (or failed).
+      final found = latest != null && isNewerVersion(latest.tag, current) && downloadUrlFor(latest, installKind) != null
+          ? latest
+          : null;
       _savePrefs(state.prefs.toJson()..['lastCheck'] = (now ?? DateTime.now()).millisecondsSinceEpoch);
       state = state.copyWith(
         current: current,
@@ -237,12 +241,19 @@ class UpdateController extends Notifier<UpdateState> {
     final release = state.available;
     if (release == null) return;
     final kind = installKind;
+    final url = downloadUrlFor(release, kind);
+    if (url == null) {
+      state = state.copyWith(error: () => 'This release has no download for this device yet. Try again later.');
+      return;
+    }
     if (kind != InstallKind.android) {
-      await _open(downloadUrlFor(release, kind));
+      state = state.copyWith(error: () => null);
+      if (!await _open(url)) {
+        state = state.copyWith(error: () => "Couldn't open the download. Get it from the release page.");
+      }
       return;
     }
     if (state.downloading) return;
-    final url = downloadUrlFor(release, kind);
     state = state.copyWith(progress: () => 0, error: () => null);
     _download = CancelToken();
     try {
@@ -268,11 +279,15 @@ class UpdateController extends Notifier<UpdateState> {
         return;
       }
       debugPrint('APK update failed: $e');
-      state = state.copyWith(progress: () => null);
-      // The browser can still fetch it; Android installs it over this one.
-      if (!await _open(url)) {
-        state = state.copyWith(error: () => "Couldn't download the update. Try again later.");
-      }
+      final why = switch (e) {
+        DioException(response: Response(:final statusCode?)) => ' (the server answered $statusCode)',
+        DioException() => '. Check your connection',
+        _ => '',
+      };
+      state = state.copyWith(
+        progress: () => null,
+        error: () => "Couldn't download Mesic ${release.version}$why. Try again, or get it from the release page.",
+      );
     } finally {
       _download = null;
     }

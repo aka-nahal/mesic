@@ -46,3 +46,16 @@ extension ShellInsetsContext on BuildContext {
   /// Colour behind pages; header gradients and top bars should blend into this.
   Color get pageColor => ShellInsets.maybeOf(this)?.pageColor ?? Theme.of(this).extension<MesicColors>()!.background;
 }
+
+/// Height of the shell's fixed chrome at the bottom of the window (the desktop player bar).
+/// Window-level overlays such as toasts sit above it rather than over its buttons.
+class ChromeInsets extends InheritedWidget {
+  const ChromeInsets({super.key, required this.bottom, required super.child});
+
+  final double bottom;
+
+  static double of(BuildContext context) => context.dependOnInheritedWidgetOfExactType<ChromeInsets>()?.bottom ?? 0;
+
+  @override
+  bool updateShouldNotify(ChromeInsets old) => old.bottom != bottom;
+}

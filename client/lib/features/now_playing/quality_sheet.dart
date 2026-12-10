@@ -17,6 +17,14 @@ export 'quality_chip.dart' show LiveQualityChip;
 Future<void> showQualitySheet(BuildContext context) =>
     showMesicSheet<void>(context, title: 'Sound quality', builder: (_) => const QualitySheet());
 
+/// Asks the server again whether originals are allowed (an admin may have changed it since
+/// sign-in), so the choices shown are current. Called when a quality selector opens.
+void refreshOriginalAllowed(WidgetRef ref) {
+  Future.microtask(() {
+    if (ref.context.mounted) ref.invalidate(originalAllowedProvider);
+  });
+}
+
 /// What a quality choice applies to.
 enum QualityTarget {
   wifi('Wi-Fi', Icons.wifi_rounded),
@@ -69,6 +77,12 @@ class QualitySheet extends ConsumerStatefulWidget {
 
 class _QualitySheetState extends ConsumerState<QualitySheet> {
   late QualityTarget _target = QualityTarget.of(ref.read(networkKindProvider));
+
+  @override
+  void initState() {
+    super.initState();
+    refreshOriginalAllowed(ref);
+  }
 
   @override
   Widget build(BuildContext context) {

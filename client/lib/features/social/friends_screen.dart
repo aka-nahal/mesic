@@ -248,18 +248,25 @@ class _Heading extends StatelessWidget {
 }
 
 List<MenuAction> _friendActions(BuildContext context, WidgetRef ref, FriendActivity a) => [
-  MenuAction(
-    label: 'Play along',
-    icon: Icons.play_arrow_rounded,
-    onSelected: () => ref.read(playerProvider.notifier).playTracks([a.track]),
+  MenuAction(label: 'Play along', icon: Icons.play_arrow_rounded, onSelected: () => playAlong(ref, a)),
+  ...trackMenuActions(
+    context,
+    ref,
+    a.track,
+    extra: [
+      // Replaces the default "Start group session" (named after the friend's song).
+      MenuAction(
+        label: 'Start group session',
+        icon: Icons.groups_rounded,
+        onSelected: () => showStartGroupSheet(context, tracks: [a.track], from: '${a.username}’s song'),
+      ),
+    ],
   ),
-  MenuAction(
-    label: 'Listen together',
-    icon: Icons.groups_rounded,
-    onSelected: () => showStartGroupSheet(context, tracks: [a.track], from: '${a.username}’s song'),
-  ),
-  ...trackMenuActions(context, ref, a.track),
 ];
+
+/// Plays [a]'s song from where they are in it now (from the start for a past play).
+Future<void> playAlong(WidgetRef ref, FriendActivity a) =>
+    ref.read(playerProvider.notifier).playTracksAt([a.track], position: Duration(milliseconds: a.positionNowMs()));
 
 class _NowCard extends ConsumerWidget {
   const _NowCard({required this.a});
@@ -330,11 +337,17 @@ class _NowCard extends ConsumerWidget {
                           const Spacer(),
                           Row(
                             children: [
-                              PlayButton(
-                                playing: false,
-                                size: 36,
-                                tooltip: 'Play along',
-                                onPressed: () => ref.read(playerProvider.notifier).playTracks([tr]),
+                              Consumer(
+                                builder: (context, ref, _) {
+                                  // Playing along right now: the button pauses.
+                                  final on = ref.watch(playerProvider.select((s) => s.playing && s.track?.id == tr.id));
+                                  return PlayButton(
+                                    playing: on,
+                                    size: 36,
+                                    tooltip: on ? 'Pause' : 'Play along',
+                                    onPressed: () => on ? ref.read(playerProvider.notifier).pause() : playAlong(ref, a),
+                                  );
+                                },
                               ),
                               const SizedBox(width: Space.sm),
                               CircleIconButton(

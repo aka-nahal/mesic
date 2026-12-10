@@ -6,8 +6,10 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../../core/api/server_url.dart';
 import '../../../core/auth/session.dart';
+import '../../../core/offline/offline_providers.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/tokens.dart';
+import '../../../core/util/format.dart';
 import '../../../core/widgets/widgets.dart';
 import '../settings_state.dart';
 import '../settings_widgets.dart';
@@ -171,6 +173,8 @@ class SignOutGroup extends ConsumerWidget {
 Future<void> confirmSignOut(BuildContext context, WidgetRef ref) async {
   final c = context.colors;
   final server = ref.read(sessionProvider).server;
+  final downloads = ref.read(downloadsProvider);
+  final where = server == null ? '' : ' on ${displayServer(server)}';
   final ok = await showDialog<bool>(
     context: context,
     barrierColor: c.overlay,
@@ -178,11 +182,37 @@ Future<void> confirmSignOut(BuildContext context, WidgetRef ref) async {
       backgroundColor: c.surfaceRaised,
       shape: RoundedRectangleBorder(borderRadius: Radii.circular(Radii.xl)),
       title: Text('Sign out?', style: ctx.text.titleLarge),
-      content: Text(
-        server == null
-            ? 'Playback stops and this device forgets your session.'
-            : 'Playback stops and this device forgets your session on ${displayServer(server)}.',
-        style: ctx.text.body.copyWith(color: c.textSecondary),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Playback stops and this device forgets your session$where.',
+            style: ctx.text.body.copyWith(color: c.textSecondary),
+          ),
+          // Signing out wipes downloads (they are encrypted for this account and device).
+          if (downloads.items.isNotEmpty || !downloads.ready) ...[
+            const SizedBox(height: Space.md),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(Icons.download_for_offline_rounded, size: 18, color: c.warning),
+                const SizedBox(width: Space.sm),
+                Expanded(
+                  child: Text(
+                    downloads.items.isEmpty
+                        // Not loaded yet: there may be some.
+                        ? 'Any downloads on this device will be deleted too.'
+                        : 'All ${plural(downloads.items.length, 'download')} on this device '
+                              '(${_megabytes(downloads.usedBytes)}) will be deleted. Download them again after '
+                              'signing back in.',
+                    style: ctx.text.body.copyWith(color: c.textPrimary),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ],
       ),
       actions: [
         MesicButton.ghost(label: 'Cancel', onPressed: () => Navigator.of(ctx).pop(false)),
@@ -191,4 +221,9 @@ Future<void> confirmSignOut(BuildContext context, WidgetRef ref) async {
     ),
   );
   if (ok ?? false) await ref.read(sessionProvider.notifier).logout();
+}
+
+String _megabytes(int bytes) {
+  final mb = bytes / (1024 * 1024);
+  return mb >= 1024 ? '${(mb / 1024).toStringAsFixed(1)} GB' : '${mb < 10 ? mb.toStringAsFixed(1) : mb.round()} MB';
 }

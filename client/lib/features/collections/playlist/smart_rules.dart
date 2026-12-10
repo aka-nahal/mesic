@@ -57,8 +57,7 @@ abstract final class SmartRules {
 
   static const maxRules = 20;
 
-  static RuleKind kindOf(String field) =>
-      fields.firstWhere((f) => f.key == field, orElse: () => fields.first).kind;
+  static RuleKind kindOf(String field) => fields.firstWhere((f) => f.key == field, orElse: () => fields.first).kind;
 }
 
 /// One editor row; values stay strings while editing.

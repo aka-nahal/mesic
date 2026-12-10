@@ -101,6 +101,14 @@ class VersionInfo {
   final String version;
   final String? commit;
 
-  factory VersionInfo.fromJson(Json j) =>
-      VersionInfo(version: asString(j['version']), commit: asStringOrNull(j['commit']));
+  /// Strict: this is how sign-in tells a Mesic server from any host that answers JSON, so
+  /// `version` must be a version string ("0.1.6") and `commit` a string or null.
+  factory VersionInfo.fromJson(Json j) {
+    final v = j['version'];
+    final commit = j['commit'];
+    if (v is! String || !RegExp(r'^\d+\.\d+\.\d+').hasMatch(v) || (commit != null && commit is! String)) {
+      throw const FormatException('not a Mesic version response');
+    }
+    return VersionInfo(version: v, commit: commit as String?);
+  }
 }

@@ -140,7 +140,10 @@ class _CollaboratorsState extends ConsumerState<_Collaborators> {
                   controller: _name,
                   autocorrect: false,
                   textInputAction: TextInputAction.done,
-                  decoration: const InputDecoration(hintText: 'Username', prefixIcon: Icon(Icons.person_add_alt_rounded)),
+                  decoration: const InputDecoration(
+                    hintText: 'Username',
+                    prefixIcon: Icon(Icons.person_add_alt_rounded),
+                  ),
                   onChanged: (_) => setState(() {}),
                   onSubmitted: (_) => _add(),
                 ),

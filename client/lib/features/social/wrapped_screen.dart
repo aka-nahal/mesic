@@ -43,7 +43,8 @@ class WrappedScreen extends ConsumerWidget {
                         desktop ? gutter : Space.sm,
                         0,
                         desktop ? gutter : Space.sm,
-                        desktop ? Space.xxl : Space.sm,
+                        // Clear of the phone's bottom nav and mini player.
+                        (desktop ? Space.xxl : Space.sm) + context.shellBottomInset,
                       ),
                       child: AnimatedSwitcher(
                         duration: Motion.medium,

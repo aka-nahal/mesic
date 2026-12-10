@@ -35,6 +35,10 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   VersionInfo? _version;
   String? _serverError;
   String? _loginError;
+
+  /// Why the last session ended ("Your session has ended..."): shown on both steps until a
+  /// sign-in succeeds, since the screen opens on the server step.
+  String? _notice;
   bool _busy = false;
   bool _showPassword = false;
 
@@ -44,7 +48,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     final s = ref.read(sessionProvider);
     if (s.server != null) _server.text = displayServer(s.server!);
     _user.text = ref.read(sharedPreferencesProvider).getString(PrefKeys.lastUsername) ?? '';
-    _loginError = s.notice;
+    _notice = s.notice;
   }
 
   @override
@@ -86,6 +90,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
       final err = ApiException.from(e);
       setState(
         () => _serverError = switch (err) {
+          NetworkException(certificate: true) =>
+            "${displayServer(uri)} has a certificate this device doesn't trust (expired, self-signed or for "
+                "another name), so Mesic didn't connect.",
           NetworkException() =>
             "Couldn't reach ${displayServer(uri)}. Check the address, and that the server is running.",
           NotFoundException() ||
@@ -99,13 +106,15 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   }
 
   /// Probes [uri]; when the user typed no scheme and it can't be reached, tries the other one
-  /// (https first for public names, http first on the LAN).
+  /// (https first for public names, http first on the LAN). A certificate problem is not
+  /// "unreachable": it is reported, never answered by silently dropping to plain http.
   Future<(Uri, VersionInfo)> _probe(Uri uri, {required bool typedScheme}) async {
     final session = ref.read(sessionProvider.notifier);
     try {
       return (uri, await session.probe(uri));
     } on Object catch (e) {
-      if (typedScheme || ApiException.from(e) is! NetworkException) rethrow;
+      final err = ApiException.from(e);
+      if (typedScheme || err is! NetworkException || err.certificate) rethrow;
       final other = uri.replace(scheme: uri.scheme == 'https' ? 'http' : 'https');
       try {
         return (other, await session.probe(other));
@@ -207,6 +216,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
       children: [
         const StepHeader(step: 1),
         const SizedBox(height: Space.xl),
+        if (_notice != null) ...[_NoticeBox(text: _notice!), const SizedBox(height: Space.lg)],
         Text('Connect to your server', style: t.titleLarge),
         const SizedBox(height: 6),
         Text('The address you open Mesic at in a browser.', style: t.body.copyWith(color: c.textSecondary)),
@@ -252,6 +262,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
           const SizedBox(height: Space.xl),
           Text('Sign in', style: t.titleLarge),
           const SizedBox(height: Space.md),
+          if (_notice != null) ...[_NoticeBox(text: _notice!), const SizedBox(height: Space.sm)],
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
             decoration: BoxDecoration(color: c.success.withValues(alpha: 0.12), borderRadius: Radii.circular(Radii.sm)),
@@ -276,6 +287,23 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
               ],
             ),
           ),
+          if (_uri!.scheme == 'http') ...[
+            const SizedBox(height: Space.sm),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(Icons.lock_open_rounded, size: 16, color: c.warning),
+                const SizedBox(width: Space.sm),
+                Expanded(
+                  child: Text(
+                    'Not encrypted (http). Fine on your home network; over the internet, '
+                    'use an https address so your password and music stay private.',
+                    style: t.caption.copyWith(color: c.textSecondary),
+                  ),
+                ),
+              ],
+            ),
+          ],
           const SizedBox(height: Space.xl),
           TextField(
             controller: _user,
@@ -438,6 +466,30 @@ class _Hero extends StatelessWidget {
             ),
           const Spacer(),
           Text('Self-hosted · Open source', style: t.overline.copyWith(color: c.textSecondary)),
+        ],
+      ),
+    );
+  }
+}
+
+/// Why the previous session ended, e.g. after the device was revoked.
+class _NoticeBox extends StatelessWidget {
+  const _NoticeBox({required this.text});
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: Space.md, vertical: Space.sm),
+      decoration: BoxDecoration(color: c.warning.withValues(alpha: 0.12), borderRadius: Radii.circular(Radii.sm)),
+      child: Row(
+        children: [
+          Icon(Icons.info_rounded, size: 18, color: c.warning),
+          const SizedBox(width: Space.sm),
+          Expanded(
+            child: Text(text, style: context.text.bodySmall.copyWith(color: c.textPrimary)),
+          ),
         ],
       ),
     );

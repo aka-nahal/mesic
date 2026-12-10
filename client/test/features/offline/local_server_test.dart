@@ -32,6 +32,7 @@ void main() {
     late Directory dir;
     late LocalAudioServer server;
     late Uint8List plain;
+    late LocalTrackFile file;
     final key = DownloadKey.derive('local-server-key');
     final client = HttpClient();
 
@@ -42,7 +43,8 @@ void main() {
       McacheWriter.create(path, key)
         ..add(plain)
         ..finish();
-      server = LocalAudioServer((id) async => id == 7 ? LocalTrackFile(path: path, mime: 'audio/mp4', key: key) : null);
+      file = LocalTrackFile(path: path, mime: 'audio/mp4', key: key);
+      server = LocalAudioServer();
     });
 
     tearDown(() async {
@@ -59,8 +61,16 @@ void main() {
       return (res, body.takeBytes());
     }
 
+    /// Flips one ciphertext byte inside chunk [i].
+    void tamper(int i) {
+      final f = File(file.path);
+      final b = f.readAsBytesSync();
+      b[mcacheHeader + i * (mcacheChunk + 28) + 100] ^= 0x40;
+      f.writeAsBytesSync(b);
+    }
+
     test('whole file, ranges across chunks, HEAD and 416', () async {
-      final url = await server.urlFor(7);
+      final url = await server.urlFor(7, file);
       expect(url.host, '127.0.0.1');
 
       final (all, allBody) = await get(url);
@@ -88,11 +98,52 @@ void main() {
     });
 
     test('wrong token or unknown track is 404', () async {
-      final url = await server.urlFor(7);
-      final (other, _) = await get(await server.urlFor(8));
+      final url = await server.urlFor(7, file);
+      final (other, _) = await get(url.replace(path: url.path.replaceFirst(RegExp(r'/7$'), '/8')));
       expect(other.statusCode, 404);
       final (forged, _) = await get(url.replace(path: '/0000/7'));
       expect(forged.statusCode, 404);
+      await server.forget(7);
+      final (gone, _) = await get(url);
+      expect(gone.statusCode, 404);
+    });
+
+    test('damage in the first chunk asked for is a clean error, reported once', () async {
+      final url = await server.urlFor(7, file);
+      final reports = <int>[];
+      final sub = server.damaged.listen(reports.add);
+      tamper(0);
+      await expectLater(server.precheck(file), throwsA(isA<McacheException>()));
+      final (res, body) = await get(url);
+      expect(res.statusCode, 500, reason: 'no audio and no endless buffering');
+      expect(body, isEmpty);
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(reports, [7]);
+      await sub.cancel();
+    });
+
+    test('damage later in the file cuts the connection instead of a short silent read', () async {
+      final url = await server.urlFor(7, file);
+      final reports = <int>[];
+      final sub = server.damaged.listen(reports.add);
+      tamper(1);
+      await server.precheck(file); // header, first and last chunk are fine
+      Object? error;
+      var got = 0;
+      try {
+        final (res, body) = await get(url);
+        expect(res.statusCode, 200);
+        got = body.length;
+      } catch (e) {
+        error = e;
+      }
+      expect(error != null || got < plain.length, isTrue, reason: 'never a complete-looking response');
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(reports, [7]);
+      // A range that starts in the damaged chunk is refused up front.
+      final (ranged, _) = await get(url, range: 'bytes=${mcacheChunk + 10}-');
+      expect(ranged.statusCode, 500);
+      await sub.cancel();
     });
   });
 }

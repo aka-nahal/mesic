@@ -68,15 +68,21 @@ bool isNewerVersion(String candidate, String current) {
 
 @immutable
 class ReleaseAsset {
-  const ReleaseAsset({required this.name, required this.url, this.size});
+  const ReleaseAsset({required this.name, required this.url, this.size, this.state = 'uploaded'});
   final String name;
   final Uri url;
   final int? size;
 
+  /// GitHub's upload state: only `uploaded` assets can be downloaded.
+  final String state;
+
+  bool get ready => state == 'uploaded' && (size == null || size! > 0) && url.hasScheme;
+
   factory ReleaseAsset.fromJson(Json j) => ReleaseAsset(
     name: asString(j['name']),
-    url: Uri.parse(asString(j['browser_download_url'])),
+    url: Uri.tryParse(asString(j['browser_download_url'])) ?? Uri(),
     size: asIntOrNull(j['size']),
+    state: asStringOrNull(j['state']) ?? 'uploaded',
   );
 }
 
@@ -149,11 +155,10 @@ String? assetNameFor(InstallKind kind) => switch (kind) {
   InstallKind.unsupported => null,
 };
 
-/// Where to send the user for [release] on [kind]: the matching asset, else the release page.
-Uri downloadUrlFor(ReleaseInfo release, InstallKind kind) {
+/// The download for this install in [release], or null when the release doesn't (yet) carry
+/// a finished upload of it. An update is only offered when this is non-null.
+Uri? downloadUrlFor(ReleaseInfo release, InstallKind kind) {
   final name = assetNameFor(kind);
   final asset = name == null ? null : release.asset(name);
-  if (asset != null) return asset.url;
-  if (kind == InstallKind.android) return latestApkUrl;
-  return release.page;
+  return asset != null && asset.ready ? asset.url : null;
 }

@@ -386,3 +386,30 @@ CollectionProgress progressOf(DownloadsSnapshot snap, Iterable<Id> trackIds, {bo
       : CollectionStatus.done;
   return CollectionProgress(status, done: done, total: total, fraction: fraction);
 }
+
+/// What a downloaded copy holds (from the stream URL the server signed for it), so playback
+/// can show the real quality of a local copy.
+@immutable
+class DownloadFormat {
+  const DownloadFormat({this.codec, this.kbps, this.sampleRate, this.lossless = false});
+
+  factory DownloadFormat.of(StreamUrl u) =>
+      DownloadFormat(codec: u.codec, kbps: u.bitrateKbps, sampleRate: u.sampleRate, lossless: u.lossless);
+
+  final String? codec;
+  final int? kbps;
+  final int? sampleRate;
+  final bool lossless;
+
+  Map<String, Object?> toJson() => {'codec': ?codec, 'kbps': ?kbps, 'sample_rate': ?sampleRate, 'lossless': lossless};
+
+  static DownloadFormat? fromJson(Object? j) {
+    if (j is! Map) return null;
+    return DownloadFormat(
+      codec: j['codec'] is String ? j['codec'] as String : null,
+      kbps: j['kbps'] is num ? (j['kbps'] as num).toInt() : null,
+      sampleRate: j['sample_rate'] is num ? (j['sample_rate'] as num).toInt() : null,
+      lossless: j['lossless'] == true,
+    );
+  }
+}

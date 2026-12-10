@@ -189,14 +189,17 @@ class QuickPick extends ConsumerWidget {
     final item = this.item;
     final current = ref.watch(currentTrackProvider);
     final playing = ref.watch(playerProvider.select((s) => s.playing));
-    final isCurrent =
-        current != null &&
-        switch (item) {
-          AlbumItem(:final album) => current.albumId == album.id,
-          TrackItem(:final track) => current.id == track.id,
-          MixItem(:final mix) => mix.tracks.any((t) => t.id == current.id),
-          _ => false,
-        };
+    // "Playing" means the queue came from this pick, not that it holds the current song.
+    final from = switch (item) {
+      null => PlayContext.liked,
+      AlbumItem(:final album) => PlayContext.album(album.id),
+      PlaylistItem(:final playlist) => PlayContext.playlist(playlist.id),
+      ArtistItem(:final artist) => PlayContext.artist(artist.id),
+      MixItem(:final mix) => PlayContext.mix(mix.id),
+      TrackItem() => null,
+    };
+    final fromHere = from != null && ref.watch(playingFromProvider(from));
+    final isCurrent = current != null && (fromHere || (item is TrackItem && current.id == item.track.id));
     final Widget art = item == null
         ? DecoratedBox(
             decoration: const BoxDecoration(gradient: Brand.signature),
@@ -437,7 +440,7 @@ class _SpotlightPage extends ConsumerWidget {
     final t = context.text;
     final desktop = Breakpoints.isDesktop(context);
     final artSize = desktop ? 200.0 : 132.0;
-    final isThis = ref.watch(currentTrackProvider.select((t) => t?.albumId == album.id));
+    final isThis = ref.watch(playingFromProvider(PlayContext.album(album.id)));
     final playing = isThis && ref.watch(playerProvider.select((s) => s.playing));
     final player = ref.read(playerProvider.notifier);
     return Pressable(

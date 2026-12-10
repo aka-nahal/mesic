@@ -1,5 +1,8 @@
 // Player behaviour added for now playing: stream descriptions from the server, Auto stepping
 // down on stalls, data saver, originals known from `me`, sleep timer, speed, swaps, queue ops.
+import 'dart:async';
+import 'dart:math' as math;
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mesic/core/api/api_error.dart';
 import 'package:mesic/core/models/models.dart';
@@ -10,11 +13,30 @@ import 'package:mesic/core/player/queue.dart';
 
 import '../../helpers.dart';
 
+/// An engine whose loads wait for [gate] (a load still running when the user acts again).
+class GatedEngine extends FakeEngine {
+  Completer<void>? gate;
+
+  @override
+  Future<void> load(EngineSource current, {Duration position = Duration.zero, EngineSource? next}) async {
+    await super.load(current, position: position, next: next);
+    final g = gate;
+    if (g != null) await g.future;
+  }
+
+  void release() {
+    gate?.complete();
+    gate = null;
+  }
+}
+
 class Rig {
-  Rig({this.allowOriginal = true, this.describe = true}) {
+  Rig({this.allowOriginal = true, this.describe = true, FakeEngine? engine, MemoryQueueStore? store})
+    : engine = engine ?? FakeEngine(),
+      store = store ?? MemoryQueueStore() {
     controller =
         PlayerController(
-            engine: engine,
+            engine: this.engine,
             resolveStreamUrl: (t, tier) async {
               signed.add((t.id, tier));
               if (tier == Tier.original && !allowOriginal) throw const ForbiddenException(serverMessage: 'disabled');
@@ -41,14 +63,15 @@ class Rig {
                     );
             },
             reportPlay: (r) async => reports.add(r),
-            store: MemoryQueueStore(),
+            store: this.store,
             clock: () => now,
           )
           ..swapFade = Duration.zero
           ..sleepFade = Duration.zero;
   }
 
-  final engine = FakeEngine();
+  final FakeEngine engine;
+  final MemoryQueueStore store;
   final bool allowOriginal;
   final bool describe;
   final signed = <(int, Tier)>[];
@@ -137,6 +160,7 @@ void main() {
       ..stallTimeout = const Duration(hours: 1);
     await r.controller.playTracks(tracks);
     expect(r.loadedTier, 'high');
+    r.now = r.now.add(const Duration(seconds: 20)); // past the post-load grace
     r.engine.tick(const Duration(seconds: 20));
     for (var i = 0; i < 2; i++) {
       r.engine.stateCtl.add(EngineState.buffering);
@@ -155,6 +179,7 @@ void main() {
     final auto = Rig();
     auto.controller.stallTimeout = const Duration(milliseconds: 10);
     await auto.controller.playTracks(tracks);
+    auto.now = auto.now.add(const Duration(seconds: 20)); // past the post-load grace
     auto.engine.tick(const Duration(seconds: 5));
     auto.engine.stateCtl.add(EngineState.buffering);
     await Future<void>.delayed(const Duration(milliseconds: 40));
@@ -165,6 +190,7 @@ void main() {
     fixed.controller.stallTimeout = const Duration(milliseconds: 10);
     await fixed.controller.setTier(TierChoice.high);
     await fixed.controller.playTracks(tracks);
+    fixed.now = fixed.now.add(const Duration(seconds: 20)); // past the post-load grace
     fixed.engine.tick(const Duration(seconds: 5));
     fixed.engine.stateCtl.add(EngineState.buffering);
     await Future<void>.delayed(const Duration(milliseconds: 40));
@@ -176,6 +202,7 @@ void main() {
     final r = Rig();
     r.controller.stallLimit = 1;
     await r.controller.playTracks(tracks);
+    r.now = r.now.add(const Duration(seconds: 20)); // past the post-load grace
     r.engine.tick(const Duration(seconds: 20));
     r.engine.stateCtl.add(EngineState.buffering);
     await settle();
@@ -278,5 +305,233 @@ void main() {
     await c.next();
     expect(c.state.track!.id, 50);
     expect(c.state.queue.last.origin, QueueOrigin.autoplay);
+  });
+
+  // ---------- faults found in testing ----------
+
+  test('Q1: picking a second tier while the first switch is loading: the last pick streams', () async {
+    final e = GatedEngine();
+    final r = Rig(engine: e);
+    await r.controller.playTracks(tracks);
+    r.engine.tick(const Duration(seconds: 20));
+    e.gate = Completer();
+    final first = r.controller.setTier(TierChoice.normal);
+    await settle();
+    expect(r.loadedTier, 'normal', reason: 'the Normal load is under way');
+    final second = r.controller.setTier(TierChoice.high);
+    await settle();
+    e.release();
+    await first;
+    await second;
+    await settle();
+    expect(r.loadedTier, 'high');
+    expect(r.engine.loads.last.position, const Duration(seconds: 20));
+    expect(r.controller.state.quality!.tier, Tier.high);
+    expect(r.controller.state.quality!.choice, TierChoice.high);
+    expect(r.controller.state.switching, isFalse);
+  });
+
+  test('Q1: a tier picked while a song is loading applies once it has loaded', () async {
+    final e = GatedEngine()..gate = Completer();
+    final r = Rig(engine: e);
+    final play = r.controller.playTracks(tracks);
+    await settle();
+    await r.controller.setTier(TierChoice.low);
+    e.release();
+    await play;
+    await settle();
+    expect(r.loadedTier, 'low');
+    expect(r.controller.state.quality!.tier, Tier.low);
+  });
+
+  test('Q2/S7: Next during a switch clears the switching flag; stall detection keeps working', () async {
+    final e = GatedEngine();
+    final r = Rig(engine: e);
+    r.controller.stallLimit = 1;
+    await r.controller.playTracks(tracks);
+    r.engine.tick(const Duration(seconds: 20));
+    e.gate = Completer();
+    final swap = r.controller.setTier(TierChoice.normal);
+    await settle();
+    expect(r.controller.state.switching, isTrue);
+    final next = r.controller.next();
+    await settle();
+    expect(r.controller.state.switching, isFalse);
+    e.release();
+    await swap;
+    await next;
+    await settle();
+    expect(r.controller.state.switching, isFalse);
+    expect(r.controller.state.track!.id, 2);
+
+    // Back on Auto, a genuine stall is noticed again.
+    await r.controller.setTier(TierChoice.auto);
+    r.now = r.now.add(const Duration(seconds: 20));
+    r.engine.tick(const Duration(seconds: 30));
+    r.engine.stateCtl.add(EngineState.buffering);
+    await settle();
+    expect(r.controller.state.quality!.lowered, isTrue);
+
+    // Signing out mid-switch doesn't leave it set either.
+    e.gate = Completer();
+    unawaited(r.controller.setTier(TierChoice.low));
+    await settle();
+    await r.controller.reset();
+    expect(r.controller.state.switching, isFalse);
+    e.release();
+  });
+
+  test('Q3: seeks, loads and track ends are not stalls; plenty buffered is not one either', () async {
+    final r = Rig();
+    r.controller.stallLimit = 1;
+    await r.controller.playTracks(tracks);
+    Future<void> stallAt(Duration p, {Duration? buffered}) async {
+      r.engine.tick(p);
+      if (buffered != null) r.engine.bufferedCtl.add(buffered);
+      r.engine.stateCtl.add(EngineState.buffering);
+      await settle();
+      r.engine.stateCtl.add(EngineState.ready);
+      await settle();
+    }
+
+    await stallAt(const Duration(seconds: 2));
+    expect(r.loadedTier, 'high', reason: 'just loaded');
+    r.now = r.now.add(const Duration(seconds: 30));
+    await r.controller.seek(const Duration(seconds: 90));
+    await stallAt(const Duration(seconds: 90));
+    expect(r.loadedTier, 'high', reason: 'right after a seek');
+    r.now = r.now.add(const Duration(seconds: 30));
+    await stallAt(const Duration(seconds: 179));
+    expect(r.loadedTier, 'high', reason: 'the end of the track');
+    r.now = r.now.add(const Duration(seconds: 30));
+    await stallAt(const Duration(seconds: 100), buffered: const Duration(seconds: 160));
+    expect(r.loadedTier, 'high', reason: 'a minute is already downloaded ahead');
+    r.engine.advancedCtl.add(r.controller.state.queue[1].key);
+    await settle();
+    await stallAt(const Duration(seconds: 1, milliseconds: 500));
+    expect(r.loadedTier, 'high', reason: 'gapless move to the next song');
+
+    r.now = r.now.add(const Duration(seconds: 30));
+    await stallAt(const Duration(seconds: 40), buffered: const Duration(seconds: 41));
+    expect(r.loadedTier, 'normal', reason: 'a real mid-song rebuffer');
+  });
+
+  test('Q3: Auto goes back up during gapless playback after a calm while', () async {
+    final r = Rig();
+    r.controller
+      ..stallLimit = 1
+      ..autoRecovery = const Duration(milliseconds: 30);
+    await r.controller.playTracks(tracks);
+    r.now = r.now.add(const Duration(seconds: 20));
+    r.engine.tick(const Duration(seconds: 20));
+    r.engine.stateCtl.add(EngineState.buffering);
+    await settle();
+    expect(r.controller.effectiveTier, Tier.normal);
+    r.now = r.now.add(const Duration(minutes: 1));
+    await Future<void>.delayed(const Duration(milliseconds: 60));
+    expect(r.controller.effectiveTier, Tier.high, reason: 'recovered on the timer, no new load needed');
+  });
+
+  test('Q5: a restored position is not shown for later loads; Previous during a load goes back', () async {
+    final saved = PlayQueue()..setTracks(tracks, start: 1);
+    final store = MemoryQueueStore()..data = {'queue': saved.toJson(), 'position': 50000};
+    final e = GatedEngine();
+    final r = Rig(engine: e, store: store);
+    expect(r.controller.position, const Duration(seconds: 50));
+    await r.controller.play();
+    expect(r.engine.loads.last.position, const Duration(seconds: 50));
+    e.gate = Completer();
+    unawaited(r.controller.next());
+    await settle();
+    expect(r.controller.state.track!.id, 3);
+    expect(r.controller.position, Duration.zero, reason: 'not the 50 s restored at launch');
+    unawaited(r.controller.previous());
+    await settle();
+    expect(r.controller.state.track!.id, 2, reason: 'Previous goes back instead of restarting');
+    e.release();
+    await settle();
+  });
+
+  test('Q6: shuffle starts on a random song and still plays every song once', () {
+    final many = [for (var i = 1; i <= 10; i++) track(i)];
+    final starts = <int>{};
+    for (var seed = 0; seed < 20; seed++) {
+      final rng = math.Random(seed);
+      final q = PlayQueue()..setTracks(many, shuffle: true, random: rng.nextDouble);
+      starts.add(q.current!.id);
+      expect([for (final e in q.items) e.track.id]..sort(), [for (var i = 1; i <= 10; i++) i]);
+      expect(q.index, 0);
+    }
+    expect(starts.length, greaterThan(3));
+    // An explicit start still wins.
+    final q = PlayQueue()..setTracks(many, start: 4, shuffle: true);
+    expect(q.current!.id, 5);
+  });
+
+  test('Q6: the player picks a random first song when shuffling', () async {
+    final firsts = <int>{};
+    for (var i = 0; i < 20; i++) {
+      final r = Rig();
+      await r.controller.playTracks(tracks, shuffle: true);
+      firsts.add(r.controller.state.track!.id);
+    }
+    expect(firsts.length, greaterThan(1));
+  });
+
+  test('Q9: pausing while a song loads keeps it paused; playing again does not reload', () async {
+    final e = GatedEngine()..gate = Completer();
+    final r = Rig(engine: e);
+    final play = r.controller.playTracks(tracks);
+    await settle();
+    await r.controller.pause();
+    e.release();
+    await play;
+    expect(r.engine.isPlaying, isFalse);
+    expect(r.controller.state.playing, isFalse);
+
+    e.gate = Completer();
+    final next = r.controller.next();
+    await settle();
+    await r.controller.pause();
+    await r.controller.play();
+    e.release();
+    await next;
+    expect(r.engine.isPlaying, isTrue);
+    expect(r.engine.loads, hasLength(2), reason: 'one load per song');
+  });
+
+  test('Q7/P5: volume is saved while paused; Q8: unmute returns to the previous level', () async {
+    final r = Rig();
+    await r.controller.setVolume(0.35);
+    await Future<void>.delayed(const Duration(milliseconds: 450));
+    expect(r.store.data!['volume'], 0.35);
+    await r.controller.toggleMute();
+    expect(r.controller.state.volume, 0);
+    await r.controller.toggleMute();
+    expect(r.controller.state.volume, 0.35);
+    await r.controller.setVolume(0);
+    await Future<void>.delayed(const Duration(milliseconds: 450));
+    final again = Rig(store: r.store);
+    await again.controller.toggleMute();
+    expect(again.controller.state.volume, 0.35, reason: 'the level before muting survives a restart');
+  });
+
+  test('an expired signed URL is re-signed before seeking, and after an engine error', () async {
+    final r = Rig();
+    r.engine.dur = const Duration(minutes: 3);
+    await r.controller.playTracks(tracks);
+    expect(r.signed, hasLength(1));
+    r.now = r.now.add(const Duration(minutes: 30));
+    await r.controller.seek(const Duration(seconds: 90));
+    expect(r.signed, hasLength(2), reason: 'the old signature expired');
+    expect(r.engine.loads.last.position, const Duration(seconds: 90));
+    expect(r.engine.isPlaying, isTrue);
+
+    r.engine.tick(const Duration(seconds: 100));
+    r.engine.errorCtl.add('HTTP 403');
+    await settle();
+    expect(r.signed, hasLength(3));
+    expect(r.engine.loads.last.position, const Duration(seconds: 100));
+    expect(r.controller.state.error, isNull);
   });
 }

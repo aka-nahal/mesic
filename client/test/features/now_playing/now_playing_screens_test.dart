@@ -202,6 +202,8 @@ void main() {
     expect(find.text('Mobile data'), findsOneWidget);
     expect(find.text('Downloads'), findsOneWidget);
     expect(find.text('IN USE'), findsOneWidget);
+    final chip = find.ancestor(of: find.text('Low').first, matching: find.byType(AnimatedContainer)).first;
+    expect(tester.getSize(chip).width, lessThan(120), reason: 'chips hug their label, not the full width');
     await tester.ensureVisible(find.text('Original').last);
     await tester.pump();
     await tester.tap(find.text('Original').last);

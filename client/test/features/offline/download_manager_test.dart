@@ -44,19 +44,18 @@ void main() {
     dir.deleteSync(recursive: true);
   });
 
-  OfflineEnvironment env() => OfflineEnvironment(
-    dataDir: () async => dir,
-    databaseFactory: databaseFactoryFfi,
-    keyStore: (_) => keys,
-  );
+  OfflineEnvironment env() =>
+      OfflineEnvironment(dataDir: () async => dir, databaseFactory: databaseFactoryFfi, keyStore: (_) => keys);
 
   Future<void> waitFor(DownloadManager m, bool Function(DownloadsSnapshot s) ok, [String? what]) async {
     if (ok(m.snapshot)) return;
     try {
       await m.changes.firstWhere(ok).timeout(const Duration(seconds: 10));
     } on TimeoutException {
-      fail('timed out waiting for ${what ?? 'state'}; items: '
-          '${m.snapshot.items.map((i) => '${i.id}:${i.state.name}:${i.error}').join(', ')} lock ${m.snapshot.lock}');
+      fail(
+        'timed out waiting for ${what ?? 'state'}; items: '
+        '${m.snapshot.items.map((i) => '${i.id}:${i.state.name}:${i.error}').join(', ')} lock ${m.snapshot.lock}',
+      );
     }
   }
 
@@ -153,9 +152,9 @@ void main() {
     now = t0 + 31 * day; // used a month without checking in
     expect(await m.lockNow(), LockReason.checkin);
     now = t0; // clock set back
-    expect(await m.lockNow(), LockReason.checkin, reason: 'rollback must not unlock');
+    expect(await m.lockNow(), LockReason.clock, reason: 'rollback must not unlock');
     now = t0 + 10 * day;
-    expect(await m.lockNow(), LockReason.checkin);
+    expect(await m.lockNow(), LockReason.clock);
     await m.checkin(); // the server vouches for the current time again
     expect(await m.lockNow(), isNull);
 
@@ -370,10 +369,10 @@ void main() {
       t1,
       t2,
     ]);
-    await m.addCollection(const DownloadCollection(kind: DownloadKind.playlist, id: '20', title: 'P', trackIds: [2, 3]), [
-      t2,
-      t3,
-    ]);
+    await m.addCollection(
+      const DownloadCollection(kind: DownloadKind.playlist, id: '20', title: 'P', trackIds: [2, 3]),
+      [t2, t3],
+    );
     await m.addTracks([t3]); // also downloaded on its own
     await waitFor(m, (s) => s.doneCount == 3);
     expect(progressOf(m.snapshot, [1, 2]).status, CollectionStatus.done);
@@ -454,6 +453,177 @@ void main() {
     expect(m.debugDir.listSync(), isEmpty);
     expect(m.snapshot.lock, LockReason.checkin);
   });
+
+  // ---------- regressions ----------
+
+  group('resume validation', () {
+    test('a cut-off live transcode is never resumed against the finished file', () async {
+      final t = server.add(5, 3 * mcacheChunk + 1234);
+      server.live[5] = liveSample(3 * mcacheChunk + 4321, 5);
+      server.dropAt = 2 * mcacheChunk + 999;
+      final m = await start();
+      await m.addTracks([t]);
+      await waitFor(m, (s) => s.item(5)?.waitingToRetry ?? false, 'retry scheduled');
+      server.finishTranscode(5); // the cached faststart file now answers
+      now += 31;
+      await m.checkin();
+      await waitFor(m, (s) => s.item(5)?.isDone ?? false, 'done');
+      expect(server.ranges, [0, 0], reason: 'no validator, so no Range: start over');
+      expect(server.ifRanges, [null, null]);
+      expect(decrypted((await m.localFile(5))!), server.audio[5]);
+    });
+
+    test('a changed file (new ETag) restarts from byte 0 via If-Range', () async {
+      final t = server.add(5, 3 * mcacheChunk + 1234);
+      server.dropAt = 2 * mcacheChunk + 999;
+      final m = await start();
+      await m.addTracks([t]);
+      await waitFor(m, (s) => s.item(5)?.waitingToRetry ?? false);
+      final oldTag = server.etagOf(5);
+      server
+        ..audio[5] = sample(3 * mcacheChunk + 1234, 99)
+        ..version[5] = 2;
+      now += 31;
+      await m.checkin();
+      await waitFor(m, (s) => s.item(5)?.isDone ?? false);
+      expect(server.ifRanges, [null, oldTag]);
+      expect(decrypted((await m.localFile(5))!), server.audio[5], reason: 'never old + new bytes');
+    });
+
+    test('a 206 for a different representation is rejected and restarted', () async {
+      final t = server.add(5, 3 * mcacheChunk + 1234);
+      server
+        ..dropAt = 2 * mcacheChunk + 999
+        ..ignoreIfRange = true;
+      final m = await start();
+      await m.addTracks([t]);
+      await waitFor(m, (s) => s.item(5)?.waitingToRetry ?? false);
+      server
+        ..audio[5] = sample(3 * mcacheChunk + 1234, 77)
+        ..version[5] = 2;
+      now += 31;
+      await m.checkin();
+      await waitFor(m, (s) => s.item(5)?.isDone ?? false);
+      expect(server.ranges.first, 0);
+      expect(server.ranges.last, 0, reason: 'the mismatching 206 is dropped, then a full fetch');
+      expect(decrypted((await m.localFile(5))!), server.audio[5]);
+    });
+
+    test('a body that is not a whole audio file is not kept', () async {
+      final t = server.add(5, 5000);
+      server.audio[5] = Uint8List(5000); // no ftyp/moov
+      final m = await start();
+      await m.addTracks([t]);
+      await waitFor(m, (s) => (s.item(5)?.attempts ?? 0) >= 1, 'rejected');
+      expect(m.snapshot.item(5)!.isDone, isFalse);
+      expect(m.snapshot.item(5)!.error, contains('damaged'));
+      expect(await m.localFile(5), isNull);
+    });
+  });
+
+  group('session end locks, never wipes', () {
+    test('revoked: key wiped, files stay on disk', () async {
+      final t = server.add(1, 5000);
+      final m = await start();
+      await m.addTracks([t]);
+      await waitFor(m, (s) => s.item(1)?.isDone ?? false);
+      server.checkinError = const UnauthorizedException();
+      await m.checkin();
+      expect(m.snapshot.lock, LockReason.revoked);
+      expect(m.snapshot.items.map((i) => i.id), [1]);
+      expect(m.debugDir.listSync(), isNotEmpty);
+    });
+
+    test('expiry locks as signed out; the same account unlocks, another wipes', () async {
+      final t = server.add(1, 5000);
+      final m = await start();
+      await m.sessionStarted('srv#1');
+      await m.addTracks([t]);
+      await waitFor(m, (s) => s.item(1)?.isDone ?? false);
+
+      await m.sessionEnded();
+      await waitFor(m, (s) => s.lock == LockReason.signedOut, 'signed-out lock');
+      expect(await m.lockNow(), LockReason.signedOut);
+      expect(await m.localFile(1), isNull);
+      expect(m.snapshot.items.single.isDone, isTrue, reason: 'kept');
+      expect(m.debugDir.listSync(), isNotEmpty);
+
+      await m.sessionStarted('srv#1');
+      await waitFor(m, (s) => s.lock == null, 'unlocked again');
+      expect(decrypted((await m.localFile(1))!), server.audio[1]);
+
+      await m.sessionStarted('srv#2');
+      expect(m.snapshot.items, isEmpty);
+      expect(m.debugDir.listSync(), isEmpty);
+    });
+  });
+
+  group('tampered downloads', () {
+    test('a file that fails to decrypt is deleted, marked failed and reported', () async {
+      final t = server.add(5, 3 * mcacheChunk + 10);
+      final m = await start();
+      await m.addTracks([t]);
+      await waitFor(m, (s) => s.item(5)?.isDone ?? false);
+      final f = (await m.localFile(5))!;
+      final raw = File(f.path).readAsBytesSync();
+      raw[mcacheHeader + mcacheChunk + 28 + 500] ^= 1; // inside chunk 1
+      File(f.path).writeAsBytesSync(raw);
+
+      final reported = m.damaged.first;
+      await m.verifyOnce(5);
+      expect((await reported.timeout(const Duration(seconds: 5))).id, 5);
+      expect(stateOf(m, 5), DownloadState.failed);
+      expect(File(f.path).existsSync(), isFalse);
+      expect(await m.localFile(5), isNull);
+
+      await m.retry([5]);
+      await waitFor(m, (s) => s.item(5)?.isDone ?? false, 'downloaded again');
+      expect(decrypted((await m.localFile(5))!), server.audio[5]);
+    });
+  });
+
+  group('offline detection', () {
+    test('a network error anywhere flips offline at once; the next answer flushes', () async {
+      final m = await start();
+      expect(m.snapshot.online, isTrue);
+      m.reportReachable(false);
+      await waitFor(m, (s) => !s.online, 'offline');
+      await m.setLiked(3, true, () => server.setLiked(3, true));
+      expect(server.received, isEmpty, reason: 'queued, not sent while offline');
+      expect(m.snapshot.pendingSync, 1);
+
+      final before = server.checkins;
+      m.reportReachable(true);
+      await waitFor(m, (s) => s.online && s.pendingSync == 0, 'back online');
+      expect(server.checkins, before + 1);
+      expect(server.received, ['like 3 true']);
+    });
+
+    test('Liked Songs offline falls back to the last list plus offline likes', () async {
+      final t1 = server.add(1, 1000), t2 = server.add(2, 1000);
+      server.likedTracks = [t1];
+      final m = await start();
+      await m.addTracks([t2]);
+      expect((await m.liked(server.liked)).map((t) => t.id), [1]);
+      server.networkDown = true;
+      expect((await m.liked(server.liked)).map((t) => t.id), [1]);
+      expect(m.snapshot.online, isFalse);
+      await m.setLiked(2, true, () => server.setLiked(2, true));
+      await m.setLiked(1, false, () => server.setLiked(1, false));
+      expect((await m.liked(server.liked)).map((t) => t.id), [2]);
+    });
+
+    test('Liked Songs is remembered at check-in, without opening it online first', () async {
+      final t1 = server.add(1, 1000);
+      server.likedTracks = [t1];
+      final m = await start();
+      await m.checkin();
+      server.networkDown = true;
+      Future<List<Track>> never() => throw StateError('offline: no fetch');
+      m.reportReachable(false);
+      expect((await m.liked(never)).map((t) => t.id), [1]);
+    });
+  });
 }
 
 /// Fails with a network error when [failNow] says so.
@@ -471,7 +641,8 @@ class _Flaky implements OfflineBackend {
   @override
   Future<DeviceCheckin> checkin() => Completer<DeviceCheckin>().future; // never answers
   @override
-  Future<FetchResponse> fetch(Uri url, {int from = 0}) => inner.fetch(url, from: from);
+  Future<FetchResponse> fetch(Uri url, {int from = 0, String? ifRange}) =>
+      inner.fetch(url, from: from, ifRange: ifRange);
   @override
   Future<List<Track>> liked() => inner.liked();
   @override

@@ -38,6 +38,7 @@ abstract final class PrefKeys {
   static const setupPending = 'mesic.settings.setupPending';
   static const autoplaySet = 'mesic.settings.autoplaySet';
   static const dynamicColor = 'mesic.settings.dynamicColor';
+  static const lastfmPending = 'mesic.settings.lastfmPending';
 
   /// Update checks: `{auto: bool, lastCheck: ms}` (same key and shape as the old app).
   static const updates = 'mesic.updates';

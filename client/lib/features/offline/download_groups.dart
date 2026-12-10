@@ -45,6 +45,21 @@ class CollectionGroup extends ConsumerWidget {
     final offline = ref.watch(offlineModeProvider);
     final artSize = desktop ? 72.0 : 60.0;
     final incomplete = progress.done < col.trackIds.length;
+    // Nothing queued or running for it, yet songs are missing (removed to save space, damaged,
+    // failed): offer to fetch them again right on the row.
+    final idle =
+        progress.status != CollectionStatus.downloading &&
+        progress.status != CollectionStatus.queued &&
+        progress.status != CollectionStatus.paused;
+    final canRedownload = incomplete && idle && !offline;
+    Future<void> redownload() async {
+      try {
+        final n = await ref.read(downloadActionsProvider).download(col.kind, _id(col));
+        if (context.mounted) showToast(context, 'Downloading ${plural(n, 'song')} again');
+      } catch (e) {
+        if (context.mounted) showToast(context, "Couldn't download \"${col.title}\" again", error: true);
+      }
+    }
 
     final meta = dotJoin([
       col.subtitle,
@@ -80,11 +95,7 @@ class CollectionGroup extends ConsumerWidget {
           },
         ),
       if (!offline && incomplete)
-        MenuAction(
-          label: 'Download again',
-          icon: Icons.download_rounded,
-          onSelected: () => ref.read(downloadActionsProvider).download(col.kind, _id(col)),
-        ),
+        MenuAction(label: 'Download again', icon: Icons.download_rounded, onSelected: redownload),
       MenuAction(
         label: 'Remove download',
         icon: Icons.delete_outline_rounded,
@@ -130,9 +141,9 @@ class CollectionGroup extends ConsumerWidget {
                   Row(
                     children: [
                       Text(col.kind.label.toUpperCase(), style: t.overline.copyWith(color: c.textTertiary)),
-                      if (progress.status != CollectionStatus.done) ...[
+                      if (progress.status != CollectionStatus.done || incomplete) ...[
                         const SizedBox(width: Space.sm),
-                        _StatusChip(progress: progress),
+                        _StatusChip(progress: progress, incomplete: incomplete),
                       ],
                     ],
                   ),
@@ -170,13 +181,20 @@ class CollectionGroup extends ConsumerWidget {
                   },
                 ),
               ),
-            PlayButton(
-              playing: isThis && playing,
-              size: desktop ? 44 : 40,
-              onPressed: tracks.isEmpty
-                  ? null
-                  : () => isThis ? ref.read(playerProvider.notifier).toggle() : playDownloaded(context, ref, tracks),
-            ),
+            if (canRedownload)
+              CircleIconButton(
+                icon: Icons.download_rounded,
+                tooltip: 'Download again',
+                iconColor: c.accentStrong,
+                onPressed: redownload,
+              ),
+            if (tracks.isNotEmpty)
+              PlayButton(
+                playing: isThis && playing,
+                size: desktop ? 44 : 40,
+                onPressed: () =>
+                    isThis ? ref.read(playerProvider.notifier).toggle() : playDownloaded(context, ref, tracks),
+              ),
             const SizedBox(width: Space.xs),
             AnimatedRotation(
               turns: expanded ? 0.5 : 0,
@@ -211,8 +229,9 @@ class CollectionGroup extends ConsumerWidget {
 }
 
 class _StatusChip extends StatelessWidget {
-  const _StatusChip({required this.progress});
+  const _StatusChip({required this.progress, this.incomplete = false});
   final CollectionProgress progress;
+  final bool incomplete;
 
   @override
   Widget build(BuildContext context) {
@@ -222,6 +241,7 @@ class _StatusChip extends StatelessWidget {
       CollectionStatus.queued => ('QUEUED', c.textSecondary),
       CollectionStatus.paused => ('PAUSED', c.textSecondary),
       CollectionStatus.failed => ('INCOMPLETE', c.danger),
+      _ when incomplete => ('INCOMPLETE', c.warning),
       _ => ('', c.textSecondary),
     };
     if (label.isEmpty) return const SizedBox.shrink();

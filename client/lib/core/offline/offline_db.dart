@@ -11,21 +11,36 @@ import 'download_models.dart';
 
 /// A download row as the worker sees it.
 class DownloadJob {
-  const DownloadJob({required this.trackId, this.file, this.keyFp, this.tier, this.attempts = 0});
+  const DownloadJob({
+    required this.trackId,
+    this.file,
+    this.keyFp,
+    this.tier,
+    this.attempts = 0,
+    this.validator,
+    this.total,
+  });
   final Id trackId;
   final String? file;
   final String? keyFp;
   final Tier? tier;
   final int attempts;
+
+  /// ETag of the response the `.part` file came from (null: not resumable, start over).
+  final String? validator;
+
+  /// Size that response announced.
+  final int? total;
 }
 
 /// A finished download.
 class DoneFile {
-  const DoneFile({required this.file, required this.mime, required this.keyFp, this.tier});
+  const DoneFile({required this.file, required this.mime, required this.keyFp, this.tier, this.format});
   final String file;
   final String mime;
   final String keyFp;
   final Tier? tier;
+  final DownloadFormat? format;
 }
 
 /// One queued offline action.
@@ -50,7 +65,8 @@ class OfflineDb {
          track_id INTEGER PRIMARY KEY, seq INTEGER NOT NULL, state TEXT NOT NULL,
          source TEXT NOT NULL DEFAULT 'manual', file TEXT, mime TEXT, key_fp TEXT, tier TEXT,
          progress INTEGER NOT NULL DEFAULT 0, total INTEGER, size INTEGER NOT NULL DEFAULT 0,
-         attempts INTEGER NOT NULL DEFAULT 0, retry_at INTEGER, error TEXT, done_at INTEGER)''',
+         attempts INTEGER NOT NULL DEFAULT 0, retry_at INTEGER, error TEXT, done_at INTEGER,
+         validator TEXT, format TEXT)''',
     '''CREATE TABLE IF NOT EXISTS collections(
          kind TEXT NOT NULL, id TEXT NOT NULL, title TEXT NOT NULL, subtitle TEXT NOT NULL DEFAULT '',
          cover_id TEXT, cover_ids TEXT NOT NULL DEFAULT '[]', track_ids TEXT NOT NULL DEFAULT '[]',
@@ -64,10 +80,18 @@ class OfflineDb {
     final db = await factory.openDatabase(
       path,
       options: OpenDatabaseOptions(
-        version: 1,
+        version: 2,
         onCreate: (db, _) async {
           for (final s in _schema) {
             await db.execute(s);
+          }
+        },
+        onUpgrade: (db, from, _) async {
+          if (from < 2) {
+            // v2: resume validators and the format of each download. Partial files from v1
+            // carry no validator, so they start over (they may be a spliced transcode).
+            await db.execute('ALTER TABLE downloads ADD COLUMN validator TEXT');
+            await db.execute('ALTER TABLE downloads ADD COLUMN format TEXT');
           }
         },
       ),
@@ -97,6 +121,15 @@ class OfflineDb {
     final r = await _db.query('tracks', columns: ['json'], where: 'id = ?', whereArgs: [id]);
     if (r.isEmpty) return null;
     return _decodeTrack(r.first['json'] as String);
+  }
+
+  static Object? _decode(String? s) {
+    if (s == null) return null;
+    try {
+      return jsonDecode(s);
+    } catch (_) {
+      return null;
+    }
   }
 
   static Track? _decodeTrack(String s) {
@@ -180,7 +213,7 @@ class OfflineDb {
   /// The next queued job whose backoff is over, skipping [busy] (already running).
   Future<DownloadJob?> nextJob(int now, {Set<Id> busy = const {}}) async {
     final r = await _db.rawQuery(
-      "SELECT track_id, file, key_fp, tier, attempts FROM downloads WHERE state = 'queued' "
+      "SELECT track_id, file, key_fp, tier, attempts, validator, total FROM downloads WHERE state = 'queued' "
       'AND (retry_at IS NULL OR retry_at <= ?) '
       '${busy.isEmpty ? '' : 'AND track_id NOT IN (${busy.join(',')}) '}'
       'ORDER BY seq LIMIT 1',
@@ -194,6 +227,8 @@ class OfflineDb {
       keyFp: j['key_fp'] as String?,
       tier: Tier.tryParse(j['tier']),
       attempts: (j['attempts'] as int?) ?? 0,
+      validator: j['validator'] as String?,
+      total: j['total'] as int?,
     );
   }
 
@@ -211,6 +246,14 @@ class OfflineDb {
   Future<void> start(Id id, String file, String keyFp, Tier tier) => _db.update(
     'downloads',
     {'state': DownloadState.downloading.name, 'file': file, 'key_fp': keyFp, 'tier': tier.wire, 'error': null},
+    where: 'track_id = ?',
+    whereArgs: [id],
+  );
+
+  /// Remembers which representation the `.part` file holds (null validator: never resume it).
+  Future<void> setValidator(Id id, String? validator, int? total) => _db.update(
+    'downloads',
+    {'validator': validator, 'total': total, 'progress': 0},
     where: 'track_id = ?',
     whereArgs: [id],
   );
@@ -253,18 +296,32 @@ class OfflineDb {
   });
 
   /// Marks a download finished; false when the row was removed (or paused) meanwhile.
-  Future<bool> finish(Id id, int size, String mime, int now) async {
+  Future<bool> finish(Id id, int size, String mime, int now, {DownloadFormat? format, Tier? tier}) async {
     final n = await _db.rawUpdate(
       "UPDATE downloads SET state = 'done', size = ?, mime = ?, done_at = ?, progress = ?, error = NULL, "
-      "retry_at = NULL WHERE track_id = ? AND state = 'downloading'",
-      [size, mime, now, size, id],
+      'retry_at = NULL, validator = NULL, format = ?, tier = IFNULL(?, tier) '
+      "WHERE track_id = ? AND state = 'downloading'",
+      [size, mime, now, size, format == null ? null : jsonEncode(format.toJson()), tier?.wire, id],
     );
     return n == 1;
   }
 
+  /// A finished file failed authentication or its container is broken: forget the file and
+  /// mark the row failed so the user can download it again. Returns the file name.
+  Future<String?> damaged(Id id, String reason) => _db.transaction((tx) async {
+    final r = await tx.query('downloads', columns: ['file'], where: 'track_id = ?', whereArgs: [id]);
+    if (r.isEmpty) return null;
+    await tx.rawUpdate(
+      "UPDATE downloads SET state = 'failed', error = ?, file = NULL, size = 0, progress = 0, validator = NULL, "
+      'attempts = 0, retry_at = NULL WHERE track_id = ?',
+      [reason, id],
+    );
+    return r.first['file'] as String?;
+  });
+
   Future<DoneFile?> done(Id id) async {
     final r = await _db.rawQuery(
-      "SELECT file, IFNULL(mime, 'audio/mp4') AS mime, key_fp, tier FROM downloads "
+      "SELECT file, IFNULL(mime, 'audio/mp4') AS mime, key_fp, tier, format FROM downloads "
       "WHERE track_id = ? AND state = 'done' AND file IS NOT NULL AND key_fp IS NOT NULL",
       [id],
     );
@@ -275,6 +332,7 @@ class OfflineDb {
       mime: j['mime'] as String,
       keyFp: j['key_fp'] as String,
       tier: Tier.tryParse(j['tier']),
+      format: DownloadFormat.fromJson(_decode(j['format'] as String?)),
     );
   }
 
@@ -325,7 +383,7 @@ class OfflineDb {
     );
     await tx.rawUpdate(
       "UPDATE downloads SET state = CASE WHEN state IN ('evicted', 'paused') THEN state ELSE 'queued' END, "
-      'file = NULL, key_fp = NULL, progress = 0, size = 0, attempts = 0, retry_at = NULL '
+      'file = NULL, key_fp = NULL, progress = 0, size = 0, attempts = 0, retry_at = NULL, validator = NULL '
       'WHERE key_fp IS NOT NULL AND key_fp != ?',
       [keyFp],
     );

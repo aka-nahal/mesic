@@ -167,6 +167,7 @@ Allow? skipMode(GroupMember? me, GroupPermissions perms) {
 Allow? playPauseMode(GroupMember? me, GroupPermissions perms) => allow(me, perms.playPause, perms);
 
 const _ended = {
+  'ended_by_you': 'You ended the session',
   'ended_by_host': 'The host ended the session',
   'ended_by_admin': 'An admin ended the session',
   'host_left': 'The host left',
@@ -178,6 +179,22 @@ const _ended = {
 };
 
 String endedText(String reason) => _ended[reason] ?? 'The session ended';
+
+// ---------------------------------------------------------------------------------------------
+// Sync status
+
+/// Below this the stage says "In sync" (the drift loop keeps nudging down to its 40 ms deadband).
+const inSyncMs = 80;
+
+enum SyncPhase { reconnecting, syncing, inSync, catchingUp }
+
+/// What the stage says about this device's playback while the group plays.
+SyncPhase syncPhase({required bool online, required int? drift}) => switch (drift) {
+  _ when !online => SyncPhase.reconnecting,
+  null => SyncPhase.syncing,
+  final d when d.abs() < inSyncMs => SyncPhase.inSync,
+  _ => SyncPhase.catchingUp,
+};
 
 // ---------------------------------------------------------------------------------------------
 // Invites

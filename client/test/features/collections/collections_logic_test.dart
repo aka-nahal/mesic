@@ -202,8 +202,7 @@ void main() {
 
     test('collage covers are the first four distinct', () {
       final tracks = [
-        for (final (i, c) in [(1, 'a'), (2, 'a'), (3, null), (4, 'b'), (5, 'c'), (6, 'd'), (7, 'e')])
-          t(i, cover: c),
+        for (final (i, c) in [(1, 'a'), (2, 'a'), (3, null), (4, 'b'), (5, 'c'), (6, 'd'), (7, 'e')]) t(i, cover: c),
       ];
       expect(coverIdsOf(tracks), ['a', 'b', 'c', 'd']);
     });
@@ -221,7 +220,12 @@ void main() {
     });
 
     test('missingTracks skips what is already there', () {
-      expect([for (final x in missingTracks([t(1), t(2), t(3)], [t(2)])) x.id], [1, 3]);
+      expect(
+        [
+          for (final x in missingTracks([t(1), t(2), t(3)], [t(2)])) x.id,
+        ],
+        [1, 3],
+      );
       expect(missingTracks([t(2)], [t(2)]), isEmpty);
     });
   });
@@ -229,7 +233,12 @@ void main() {
   group('liked songs', () {
     test('session unlikes hide songs right away', () {
       final list = [t(1), t(2), t(3)];
-      expect([for (final x in visibleLiked(list, {2: false, 9: true})) x.id], [1, 3]);
+      expect(
+        [
+          for (final x in visibleLiked(list, {2: false, 9: true})) x.id,
+        ],
+        [1, 3],
+      );
     });
 
     test('sorts are stable and case-insensitive', () {
@@ -381,7 +390,12 @@ void main() {
         Track.fromJson({...trackJson(3, albumId: 11), 'artist_id': 7}),
         Track.fromJson({...trackJson(4, albumId: 12), 'artist_id': 8}),
       ];
-      expect([for (final a in appearsOn(tracks, 7, {10})) a.id], [11]);
+      expect(
+        [
+          for (final a in appearsOn(tracks, 7, {10})) a.id,
+        ],
+        [11],
+      );
     });
   });
 }

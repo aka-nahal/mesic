@@ -1,10 +1,13 @@
 // Download licence rules (port of app/src-tauri/src/downloads.rs). Pure functions, no I/O.
 //
 // Downloads (playback and new downloads) lock when:
-//  * there is no download key yet, the last successful check-in is older than the server's
-//    `download_checkin_days`, or the clock went back more than a day (before the last check-in
-//    or before the latest time this device has seen) -> [LockReason.checkin];
+//  * there is no download key yet, or the last successful check-in is older than the server's
+//    `download_checkin_days` -> [LockReason.checkin];
+//  * the clock went back more than a day (before the last check-in or before the latest time
+//    this device has seen) -> [LockReason.clock];
 //  * the server refused the check-in (device revoked / user removed) -> [LockReason.revoked];
+//  * the session ended without signing out (expired) -> [LockReason.signedOut] (the engine
+//    decides that one; files stay for the same account);
 //  * the server turned downloads off for the account -> [LockReason.disabled].
 // The check-in state is stored signed with the download key; edited, it counts as missing.
 // Honest limit: this stops casual copying of files, not someone with root on the device.
@@ -17,18 +20,28 @@ const int _day = 86400;
 
 enum LockReason {
   checkin,
+  clock,
   revoked,
+  signedOut,
   disabled;
 
   String get title => switch (this) {
     LockReason.checkin => 'Check-in needed',
-    LockReason.revoked => 'This device was signed out',
+    LockReason.clock => "This device's clock went back",
+    LockReason.revoked => 'This device was signed out on the server',
+    LockReason.signedOut => 'Your session ended',
     LockReason.disabled => 'Downloads are turned off',
   };
 
   String get message => switch (this) {
     LockReason.checkin => 'Connect to your server so Mesic can renew this device. Your downloads unlock right away.',
-    LockReason.revoked => 'This device was removed on the server. Sign in again to download music.',
+    LockReason.clock =>
+      "The date on this device is earlier than when downloads were last checked. Fix the device's date and "
+          'time, or connect to your server to check in again.',
+    LockReason.revoked =>
+      'The server ended this device\'s session or removed it. Your downloads are kept but locked: sign in '
+          'again to unlock them (if the device was removed they download again).',
+    LockReason.signedOut => 'Sign in again to unlock your downloads. They are still on this device.',
     LockReason.disabled => 'Your server admin turned off downloads for this account.',
   };
 }
@@ -76,7 +89,8 @@ LockReason? lockReason(Licence l, int now) {
   if (!l.allowed) return LockReason.disabled;
   final hw = l.highWater;
   final rolledBack = now < last - _day || (hw != null && now < hw - _day);
-  if (now - last > max(1, l.days) * _day || rolledBack) return LockReason.checkin;
+  if (rolledBack) return LockReason.clock;
+  if (now - last > max(1, l.days) * _day) return LockReason.checkin;
   return null;
 }
 

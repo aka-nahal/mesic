@@ -715,6 +715,56 @@ async fn connect_command_transfer_and_isolation() {
     assert_eq!(a.error().await.0, "bad_message");
 }
 
+// (7b) Connect: the playing device quits or drops → playback stops there (paused at the
+// position it reached), the user's other devices are told, and it no longer counts as live.
+#[tokio::test(flavor = "multi_thread")]
+async fn connect_playing_device_bye_pauses_playback() {
+    let s = server().await;
+    let (uid, a_tok) = s.user("vera").await;
+    let (_, b_tok) = s.device(uid, "vera", "desktop").await;
+    let mut a = s.client(&a_tok).await;
+    let mut b = s.client(&b_tok).await;
+    let aid = a.device_id.clone();
+    let now = s.st.hub.now_ms();
+    a.send(&ClientMsg::UpdatePlayback {
+        state: PlaybackState {
+            track_id: Some(1),
+            state: PlayState::Playing,
+            position_ms: 10_000,
+            server_time_ms: now,
+            queue: vec![1],
+            device_id: None,
+            volume: 1.0,
+        },
+    })
+    .await;
+    b.wait(|m| {
+        matches!(m, ServerMsg::Playback { state } if state.state == PlayState::Playing)
+            .then_some(())
+    })
+    .await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    a.close().await;
+    let st = b
+        .wait(|m| match m {
+            ServerMsg::Playback { state } if state.state == PlayState::Paused => {
+                Some(state.clone())
+            }
+            _ => None,
+        })
+        .await;
+    assert_eq!(st.device_id.as_deref(), Some(aid.as_str()));
+    let elapsed = st.server_time_ms - now;
+    assert!((st.position_ms - (10_000 + elapsed)).abs() <= 5, "{st:?}");
+    assert!(elapsed >= 300, "{elapsed}");
+    let p = s.st.hub.playback(uid).await.unwrap();
+    assert_eq!(p.state, PlayState::Paused);
+    // Another device's bye doesn't touch the state; a non-playing device's bye neither.
+    b.close().await;
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert_eq!(s.st.hub.playback(uid).await.unwrap(), st);
+}
+
 // (8) Restart: state persisted to SQLite and rebuilt by a fresh hub is equal.
 #[tokio::test(flavor = "multi_thread")]
 async fn restart_restores_sessions() {

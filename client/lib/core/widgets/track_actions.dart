@@ -1,6 +1,10 @@
 // Shared track actions: like state (optimistic, app-wide) and the standard track menu.
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
+
+import '../../features/social/group/group_controller.dart' show groupProvider;
+import '../../features/social/group/lobby.dart' show showStartGroupSheet;
 
 import '../auth/session.dart';
 import '../models/models.dart';
@@ -63,6 +67,16 @@ Future<void> toggleLike(BuildContext context, WidgetRef ref, Track t) async {
 List<MenuAction> trackMenuActions(BuildContext context, WidgetRef ref, Track t, {List<MenuAction> extra = const []}) {
   final player = ref.read(playerProvider.notifier);
   final liked = ref.read(likeOverridesProvider.notifier).isLiked(t);
+  // A feature's own version of a default (e.g. its "Share") replaces it.
+  final own = {for (final e in extra) e.label};
+  return [
+    for (final a in _defaultActions(context, ref, t, player, liked))
+      if (!own.contains(a.label)) a,
+    ...extra,
+  ];
+}
+
+List<MenuAction> _defaultActions(BuildContext context, WidgetRef ref, Track t, PlayerNotifier player, bool liked) {
   return [
     MenuAction(
       label: 'Play next',
@@ -93,6 +107,29 @@ List<MenuAction> trackMenuActions(BuildContext context, WidgetRef ref, Track t, 
     MenuAction(label: 'Go to album', icon: Icons.album_rounded, onSelected: () => context.openAlbum(t.albumId)),
     MenuAction(label: 'Go to artist', icon: Icons.person_rounded, onSelected: () => context.openArtist(t.artistId)),
     ...downloadMenuActions(context, ref, t),
-    ...extra,
+    // Same mix id as browse's openRadio (features/browse/browse_cards.dart radioMixId).
+    MenuAction(
+      label: 'Start radio',
+      icon: Icons.sensors_rounded,
+      onSelected: () => context.openMix('radio-track-${t.id}'),
+    ),
+    MenuAction(label: 'Share', icon: Icons.ios_share_rounded, onSelected: () => _shareTrack(context, ref, t)),
+    if (!ref.read(groupProvider).active)
+      MenuAction(
+        label: 'Start group session',
+        icon: Icons.groups_rounded,
+        onSelected: () => showStartGroupSheet(context, tracks: [t], from: t.title),
+      ),
   ];
+}
+
+/// Creates a public link for [t] and copies it.
+Future<void> _shareTrack(BuildContext context, WidgetRef ref, Track t) async {
+  try {
+    final s = await ref.read(apiProvider).createShare(ShareKind.track, t.id);
+    await Clipboard.setData(ClipboardData(text: s.url));
+    if (context.mounted) showToast(context, 'Link to "${t.title}" copied', icon: Icons.link_rounded);
+  } catch (e) {
+    if (context.mounted) showToast(context, "Couldn't create a share link", error: true);
+  }
 }

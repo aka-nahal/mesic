@@ -53,7 +53,14 @@ class PlaylistController extends AsyncNotifier<PlaylistDetail> {
 
   void _setTracks(List<Track> tracks) {
     final d = _now;
-    if (d != null) _set(PlaylistDetail(playlist: playlistWith(d.playlist, tracks: tracks), tracks: tracks));
+    if (d != null) {
+      _set(
+        PlaylistDetail(
+          playlist: playlistWith(d.playlist, tracks: tracks),
+          tracks: tracks,
+        ),
+      );
+    }
   }
 
   /// Other views (collage, sidebar counts) refresh without refetching this page.
@@ -107,13 +114,27 @@ class PlaylistController extends AsyncNotifier<PlaylistDetail> {
   Future<void> rename(String name) async {
     final p = await ref.read(apiProvider).updatePlaylist(id, name: name);
     final d = _now;
-    if (d != null) _set(PlaylistDetail(playlist: playlistWith(d.playlist, name: p.name), tracks: d.tracks));
+    if (d != null) {
+      _set(
+        PlaylistDetail(
+          playlist: playlistWith(d.playlist, name: p.name),
+          tracks: d.tracks,
+        ),
+      );
+    }
     ref.invalidate(sidebarPlaylistsProvider);
   }
 
   Future<void> setCollaborative(bool on) async {
     final d = _now;
-    if (d != null) _set(PlaylistDetail(playlist: playlistWith(d.playlist, collaborative: on), tracks: d.tracks));
+    if (d != null) {
+      _set(
+        PlaylistDetail(
+          playlist: playlistWith(d.playlist, collaborative: on),
+          tracks: d.tracks,
+        ),
+      );
+    }
     try {
       await ref.read(apiProvider).updatePlaylist(id, collaborative: on);
       ref.invalidate(sidebarPlaylistsProvider);

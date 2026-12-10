@@ -42,7 +42,7 @@ void playDownloaded(BuildContext context, WidgetRef ref, List<Track> tracks, {in
     showToast(context, 'Nothing here has finished downloading yet', icon: Icons.downloading_rounded);
     return;
   }
-  ref.read(playerProvider.notifier).playTracks(tracks, start: start, shuffle: shuffle);
+  ref.read(playerProvider.notifier).playTracks(tracks, start: shuffle ? null : start, shuffle: shuffle);
 }
 
 class DownloadsView extends ConsumerStatefulWidget {
@@ -254,20 +254,24 @@ class _Toolbar extends ConsumerWidget {
               onPressed: () => actions.setPaused(!paused),
             ),
           const Spacer(),
-          CircleIconButton(
-            icon: Icons.shuffle_rounded,
-            tooltip: 'Shuffle downloads',
-            size: 44,
-            iconColor: c.textSecondary,
-            onPressed: tracks.isEmpty ? null : () => playDownloaded(context, ref, tracks, shuffle: true),
-          ),
-          const SizedBox(width: Space.sm),
-          PlayButton(
-            playing: false,
-            size: 56,
-            tooltip: 'Play all downloads',
-            onPressed: tracks.isEmpty ? null : () => playDownloaded(context, ref, tracks),
-          ),
+          // Nothing to play yet (empty, or everything still downloading): no dead buttons.
+          if (tracks.isNotEmpty) ...[
+            CircleIconButton(
+              icon: Icons.shuffle_rounded,
+              tooltip: 'Shuffle downloads',
+              size: 44,
+              iconColor: c.textSecondary,
+              onPressed: () => playDownloaded(context, ref, tracks, shuffle: true),
+            ),
+            const SizedBox(width: Space.sm),
+            PlayButton(
+              playing: false,
+              size: 56,
+              tooltip: 'Play all downloads',
+              onPressed: () => playDownloaded(context, ref, tracks),
+            ),
+          ] else
+            const SizedBox(height: 56),
         ],
       ),
     );

@@ -59,9 +59,12 @@ class ApiOfflineBackend implements OfflineBackend {
   Future<List<Track>> liked() => api.liked();
 
   @override
-  Future<FetchResponse> fetch(Uri url, {int from = 0}) async {
+  Future<FetchResponse> fetch(Uri url, {int from = 0, String? ifRange}) async {
     final req = await _http.getUrl(url);
-    if (from > 0) req.headers.set(HttpHeaders.rangeHeader, 'bytes=$from-');
+    if (from > 0) {
+      req.headers.set(HttpHeaders.rangeHeader, 'bytes=$from-');
+      if (ifRange != null) req.headers.set(HttpHeaders.ifRangeHeader, ifRange);
+    }
     final token = api.tokens?.accessToken;
     if (token != null) req.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
     final res = await req.close();
@@ -71,6 +74,8 @@ class ApiOfflineBackend implements OfflineBackend {
       contentRange: res.headers.value(HttpHeaders.contentRangeHeader),
       contentType: res.headers.contentType?.mimeType,
       contentLength: res.contentLength >= 0 ? res.contentLength : null,
+      etag: res.headers.value(HttpHeaders.etagHeader),
+      acceptRanges: res.headers.value(HttpHeaders.acceptRangesHeader),
       abort: () {
         // After the response arrived this errors its body stream, ending the read loop.
         try {
@@ -101,16 +106,53 @@ final downloadManagerProvider = Provider<DownloadManager?>((ref) {
     },
   );
   m.setNetwork(ref.read(networkKindProvider));
-  m.setTier(resolveDownloadTier(ref.read(qualityPrefsProvider)));
+  void tier() => m.setTier(
+    resolveDownloadTier(ref.read(qualityPrefsProvider), originalAllowed: ref.read(originalDownloadsAllowedProvider)),
+  );
+  tier();
   ref.listen(networkKindProvider, (_, n) => m.setNetwork(n));
-  ref.listen(qualityPrefsProvider, (_, p) => m.setTier(resolveDownloadTier(p)));
-  ref.listen(sessionProvider.select((s) => s.isSignedIn), (was, now) {
-    if (was == true && !now) unawaited(m.wipe());
-    if (was == false && now) unawaited(m.checkin());
+  ref.listen(qualityPrefsProvider, (_, _) => tier());
+  ref.listen(originalDownloadsAllowedProvider, (_, _) => tier());
+  // Only an explicit Sign out deletes downloads. A session that ends on its own (expired,
+  // device revoked) leaves them locked for the same account to sign in again.
+  ref.listen(sessionProvider, (was, now) {
+    if (was?.isSignedIn == true && !now.isSignedIn) {
+      unawaited(now.notice == null ? m.wipe() : m.sessionEnded());
+    }
+    if (now.isSignedIn && was?.isSignedIn != true) unawaited(m.sessionStarted(_owner(now)));
+    if (now.isSignedIn && was?.isSignedIn == true && was?.user?.id != now.user?.id) {
+      unawaited(m.sessionStarted(_owner(now)));
+    }
   });
-  unawaited(m.start().catchError((Object e) => debugPrint('Downloads unavailable: $e')));
-  ref.onDispose(m.dispose);
+  final reach = MesicApi.reachability.listen(m.reportReachable);
+  unawaited(
+    m
+        .start()
+        .then((_) async {
+          final s = ref.read(sessionProvider);
+          if (s.isSignedIn) await m.sessionStarted(_owner(s));
+        })
+        .catchError((Object e) => debugPrint('Downloads unavailable: $e')),
+  );
+  ref.onDispose(() {
+    unawaited(reach.cancel());
+    unawaited(m.dispose());
+  });
   return m;
+});
+
+String _owner(AuthState s) => '${s.server}|${s.user?.id}';
+
+/// Whether downloads may use the Original tier: the server's `allow_original` (from `GET me`,
+/// the same source the player and Settings use). Unknown (offline, older server) counts as
+/// not allowed, so Original is never offered by mistake. (Not the player's state: the player
+/// resolves URLs through the offline engine, so watching it here would be a dependency cycle.)
+final originalDownloadsAllowedProvider = Provider<bool>((ref) => ref.watch(originalAllowedProvider).value ?? false);
+
+/// Downloaded tracks found damaged (removed and ready to download again), for a toast.
+final damagedDownloadProvider = StreamProvider<Track>((ref) {
+  final m = ref.watch(downloadManagerProvider);
+  return m == null ? const Stream.empty() : m.damaged;
 });
 
 /// Live downloads state (items, collections, licence, storage, offline queue).

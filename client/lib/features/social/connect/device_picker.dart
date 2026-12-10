@@ -8,13 +8,51 @@ import 'package:material_ui/material_ui.dart';
 import '../../../core/player/player_providers.dart';
 import '../../../core/realtime/connect.dart';
 import '../../../core/realtime/realtime_providers.dart';
+import '../../../core/router/routes.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/tokens.dart';
 import '../../../core/util/format.dart';
 import '../../../core/widgets/widgets.dart';
+import '../group/group_controller.dart';
 
 Future<void> showDevicePicker(BuildContext context) =>
     showMesicSheet<void>(context, title: 'Listen on', builder: (context) => const DevicePicker());
+
+/// "Playing on Laptop" / "Group session K7M2PQ" in the player bar and mini player while a
+/// remote drives playback; tapping opens the group page or the device picker.
+class RemoteBadge extends ConsumerWidget {
+  const RemoteBadge({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final remote = ref.watch(playbackRemoteProvider);
+    // The label reads these: rebuild when they change.
+    ref.watch(connectProvider.select((s) => s.activeDevice?.name));
+    ref.watch(groupProvider.select((s) => s.code));
+    if (remote == null) return const SizedBox.shrink();
+    final c = context.colors;
+    final t = context.text;
+    final route = remote.route;
+    return Pressable(
+      onTap: () => route != null ? context.goTo(route) : showDevicePicker(context),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(route != null ? Icons.groups_rounded : Icons.speaker_group_rounded, size: 14, color: c.accent),
+          const SizedBox(width: Space.xs),
+          Flexible(
+            child: Text(
+              remote.label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: t.label.copyWith(color: c.accent),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
 
 /// Player-bar button: accent while another device is playing.
 class DevicesButton extends ConsumerWidget {

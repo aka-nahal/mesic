@@ -202,10 +202,11 @@ builds are signed with the debug key.
 ## Releasing
 
 Bump the version in `Cargo.toml` (workspace), `client/pubspec.yaml` and `app/package.json`,
-then `git tag vX.Y.Z && git push --tags`. CI publishes the image (`X.Y.Z`, `stable`) and the
-"Mesic vX.Y.Z" release with `mesic-android.apk`, `mesic-android.aab`, `mesic-linux-x64.tar.gz`,
-`mesic-linux-amd64.deb`, `mesic-windows-x64.zip` and `mesic-macos.dmg`. The app's version comes
-from the tag.
+then `git tag vX.Y.Z && git push --tags`. CI publishes the image (`X.Y.Z`, `stable`) and builds
+the "Mesic vX.Y.Z" release as a draft with `mesic-android.apk`, `mesic-android.aab`,
+`mesic-linux-x64.tar.gz`, `mesic-linux-amd64.deb`, `mesic-windows-x64.zip` and `mesic-macos.dmg`.
+It publishes the release only once all six are attached; if a build fails it stays a draft, so
+update checks never see a release without its downloads. The app's version comes from the tag.
 
 Repository secrets: `ANDROID_KEYSTORE` (base64), `ANDROID_KEYSTORE_PASSWORD`,
 `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`. These are the same keystore the old Tauri app used,

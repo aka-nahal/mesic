@@ -140,6 +140,8 @@ class FriendActivity {
     required this.track,
     required this.at,
     required this.playingNow,
+    this.positionMs,
+    this.receivedAtMs = 0,
   });
   final Id userId;
   final String username;
@@ -149,12 +151,29 @@ class FriendActivity {
   final int at;
   final bool playingNow;
 
+  /// Where they were in [track] when the list was fetched (while playing).
+  final int? positionMs;
+
+  /// Local clock (ms) when this came in.
+  final int receivedAtMs;
+
+  /// Where they are now (assuming they kept playing), for "play along".
+  int positionNowMs([int? nowMs]) {
+    final p = positionMs;
+    if (p == null || !playingNow) return 0;
+    final now = p + ((nowMs ?? DateTime.now().millisecondsSinceEpoch) - receivedAtMs).clamp(0, 1 << 31);
+    final d = track.durationMs;
+    return d > 0 && now > d ? d : now;
+  }
+
   factory FriendActivity.fromJson(Json j) => FriendActivity(
     userId: asInt(j['user_id']),
     username: asString(j['username']),
     track: Track.fromJson(asJson(j['track'])),
     at: asInt(j['at']),
     playingNow: asBool(j['playing_now']),
+    positionMs: asIntOrNull(j['position_ms']),
+    receivedAtMs: DateTime.now().millisecondsSinceEpoch,
   );
 }
 

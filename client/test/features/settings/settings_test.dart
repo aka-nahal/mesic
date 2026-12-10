@@ -1,4 +1,6 @@
 // Settings, first-run setup and the update controller against a fake server.
+import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -189,11 +191,18 @@ void main() {
     expect(f.container.read(playerProvider).speed, 1.25);
   });
 
-  testWidgets('mesic://lastfm callback completes the link', (tester) async {
-    final f = await _pump(tester, at: '/settings?lastfm_token=tok');
+  testWidgets('mesic://lastfm callback completes a link this app started', (tester) async {
+    final started = jsonEncode({'account': 'http://music.test/#1', 'at': DateTime.now().millisecondsSinceEpoch});
+    final f = await _pump(tester, prefs: {PrefKeys.lastfmPending: started}, at: '/settings?lastfm_token=tok');
     expect(f.adapter.count('GET me/lastfm/callback'), 1);
     expect(find.text('Last.fm linked as rj'), findsOneWidget);
     await _toastsGone(tester);
+  });
+
+  testWidgets('an unsolicited mesic://lastfm link is ignored', (tester) async {
+    final f = await _pump(tester, at: '/settings?lastfm_token=attacker');
+    expect(f.adapter.count('GET me/lastfm/callback'), 0);
+    expect(find.textContaining('Last.fm linked'), findsNothing);
   });
 
   testWidgets('existing sessions skip first-run setup', (tester) async {
@@ -243,11 +252,77 @@ void main() {
     expect(_location(f.container), '/');
   });
 
+  testWidgets('a session that ended shows why on the first login step', (tester) async {
+    final server = _fakeServer()
+      ..routes['GET me'] = ((r) => (401, {'error': 'revoked'}))
+      ..routes['POST auth/refresh'] = ((r) => (401, {'error': 'revoked'}));
+    await _pump(tester, size: const Size(400, 860), adapter: server);
+    expect(find.text('Connect to your server'), findsOneWidget);
+    expect(find.text('Your session has ended. Sign in again.'), findsOneWidget);
+  });
+
+  testWidgets('no scheme typed: a bad https certificate is reported, never retried over http', (tester) async {
+    final server = FakeAdapter({
+      'GET version': (r) => r.uri.scheme == 'https'
+          ? throw const HandshakeException('CERTIFICATE_VERIFY_FAILED')
+          : (200, {'version': '0.2.0'}),
+    });
+    await _pump(tester, size: const Size(400, 860), signedIn: false, adapter: server);
+    await tester.enterText(find.byType(TextField).first, 'music.example.com');
+    await tester.tap(find.text('Continue'));
+    await _settle(tester);
+    expect(server.requests.where((r) => r.uri.scheme == 'http'), isEmpty);
+    expect(find.textContaining("certificate this device doesn't trust"), findsOneWidget);
+    expect(find.text('Sign in'), findsNothing);
+  });
+
+  testWidgets('unreachable https falls back to http and says it is not encrypted', (tester) async {
+    final server = FakeAdapter({
+      'GET version': (r) => r.uri.scheme == 'https'
+          ? throw const SocketException('Connection refused')
+          : (200, {'version': '0.2.0', 'commit': null}),
+    });
+    await _pump(tester, size: const Size(400, 860), signedIn: false, adapter: server);
+    await tester.enterText(find.byType(TextField).first, 'music.example.com');
+    await tester.tap(find.text('Continue'));
+    await _settle(tester);
+    expect(find.textContaining('Not encrypted (http)'), findsOneWidget);
+  });
+
+  testWidgets('a host that answers JSON but is not Mesic is rejected', (tester) async {
+    final server = FakeAdapter({
+      'GET version': (r) => (200, {'name': 'some other app'}),
+    });
+    await _pump(tester, size: const Size(400, 860), signedIn: false, adapter: server);
+    await tester.enterText(find.byType(TextField).first, 'http://10.0.0.5:8080/admin');
+    await tester.tap(find.text('Continue'));
+    await _settle(tester);
+    expect(server.requests.single.uri.toString(), 'http://10.0.0.5:8080/api/v1/version');
+    expect(find.textContaining("doesn't look like a Mesic server"), findsOneWidget);
+  });
+
   group('updates', () {
     final newer = ReleaseInfo.fromJson({
       'tag_name': 'v0.3.0',
       'html_url': 'https://github.com/aka-nahal/mesic/releases/tag/v0.3.0',
       'body': '* Better',
+      'assets': [
+        {
+          'name': 'mesic-linux-x64.tar.gz',
+          'browser_download_url': 'https://github.com/aka-nahal/mesic/releases/download/v0.3.0/mesic-linux-x64.tar.gz',
+          'size': 1000,
+          'state': 'uploaded',
+        },
+      ],
+    });
+
+    testWidgets('a newer release without this install\'s download is not offered', (tester) async {
+      final bare = ReleaseInfo.fromJson({'tag_name': 'v0.3.0', 'html_url': 'https://x.test/'});
+      final f = await _pump(tester, latest: bare, at: '/settings?s=about');
+      final found = await f.container.read(updateControllerProvider.notifier).check();
+      await _settle(tester, 4);
+      expect(found, isNull);
+      expect(find.text('Mesic 0.3.0 is ready'), findsNothing);
     });
 
     testWidgets('a newer release shows the banner and the About entry', (tester) async {

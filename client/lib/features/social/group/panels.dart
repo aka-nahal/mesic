@@ -361,6 +361,7 @@ class GroupChatPanel extends ConsumerStatefulWidget {
 class _GroupChatPanelState extends ConsumerState<GroupChatPanel> {
   final _text = TextEditingController();
   final _scroll = ScrollController();
+  final _focus = FocusNode(debugLabel: 'group chat');
   late final GroupController _g = ref.read(groupProvider.notifier);
 
   @override
@@ -374,6 +375,7 @@ class _GroupChatPanelState extends ConsumerState<GroupChatPanel> {
     _g.setChatOpen(false);
     _text.dispose();
     _scroll.dispose();
+    _focus.dispose();
     super.dispose();
   }
 
@@ -382,6 +384,8 @@ class _GroupChatPanelState extends ConsumerState<GroupChatPanel> {
     if (v.trim().isEmpty) return;
     _g.sendChat(v);
     _text.clear();
+    // Keep typing: losing focus here sent the next keystrokes to the global shortcuts.
+    _focus.requestFocus();
   }
 
   @override
@@ -435,7 +439,10 @@ class _GroupChatPanelState extends ConsumerState<GroupChatPanel> {
                   controller: _text,
                   maxLength: 500,
                   maxLengthEnforcement: MaxLengthEnforcement.enforced,
+                  focusNode: _focus,
                   textInputAction: TextInputAction.send,
+                  // A no-op completion keeps the focus in the field after Enter.
+                  onEditingComplete: () {},
                   onSubmitted: (_) => _send(),
                   decoration: const InputDecoration(hintText: 'Message everyone', counterText: '', isDense: true),
                 ),

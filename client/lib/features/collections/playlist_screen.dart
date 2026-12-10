@@ -119,7 +119,8 @@ class _PlaylistViewState extends ConsumerState<_PlaylistView> {
     final ok = await confirmAction(
       context,
       title: 'Delete playlist?',
-      message: '"${_p.name}" will be deleted for you${_p.collaborative ? ' and its collaborators' : ''}. '
+      message:
+          '"${_p.name}" will be deleted for you${_p.collaborative ? ' and its collaborators' : ''}. '
           "The songs stay in your library. This can't be undone.",
       confirmLabel: 'Delete',
       destructive: true,
@@ -192,10 +193,9 @@ class _PlaylistViewState extends ConsumerState<_PlaylistView> {
     final showShuffled = smartOn && shuffleItems != null && !_editing;
     final list = showShuffled ? [for (final s in shuffleItems) s.track] : _tracks;
 
-    final ids = {for (final tr in list) tr.id};
-    final current = ref.watch(currentTrackProvider);
+    final from = PlayContext.playlist(_id);
     final playing = ref.watch(playerProvider.select((s) => s.playing));
-    final isThis = current != null && ids.contains(current.id);
+    final isThis = ref.watch(playingFromProvider(from));
 
     final coverIds = coverIdsOf(_tracks);
     final coverId = _p.coverId ?? coverIds.firstOrNull;
@@ -203,10 +203,10 @@ class _PlaylistViewState extends ConsumerState<_PlaylistView> {
     final barColor = palette == null ? null : Color.lerp(context.pageColor, palette.backdrop(c.brightness), 0.9);
     final width = MediaQuery.sizeOf(context).width;
 
-    void play([int start = 0]) => player.playTracks(list, start: start);
+    void play([int start = 0]) => player.playTracks(list, start: start, from: from);
     void shuffle() {
       if (smartOn && shuffleItems != null) return play();
-      player.playTracks(_tracks, shuffle: true);
+      player.playTracks(_tracks, shuffle: true, from: from);
     }
 
     List<MenuAction> menu() => [
@@ -215,7 +215,11 @@ class _PlaylistViewState extends ConsumerState<_PlaylistView> {
         MenuAction(label: 'Edit songs', icon: Icons.reorder_rounded, onSelected: () => setState(() => _editing = true)),
       if (owner && _p.isSmart) MenuAction(label: 'Edit rules', icon: Icons.tune_rounded, onSelected: _editRules),
       if (owner && !_p.isSmart)
-        MenuAction(label: 'Collaborators', icon: Icons.group_add_rounded, onSelected: () => showCollaborators(context, _id)),
+        MenuAction(
+          label: 'Collaborators',
+          icon: Icons.group_add_rounded,
+          onSelected: () => showCollaborators(context, _id),
+        ),
       MenuAction(
         label: 'Play next',
         icon: Icons.playlist_play_rounded,
@@ -246,7 +250,12 @@ class _PlaylistViewState extends ConsumerState<_PlaylistView> {
         onSelected: () => shareLink(context, ref, ShareKind.playlist, _id),
       ),
       if (owner)
-        MenuAction(label: 'Delete playlist', icon: Icons.delete_outline_rounded, destructive: true, onSelected: _delete),
+        MenuAction(
+          label: 'Delete playlist',
+          icon: Icons.delete_outline_rounded,
+          destructive: true,
+          onSelected: _delete,
+        ),
     ];
 
     final overline = _p.isSmart
@@ -302,18 +311,27 @@ class _PlaylistViewState extends ConsumerState<_PlaylistView> {
             padding: EdgeInsets.fromLTRB(g, Space.sm, g, Space.lg),
             child: Container(
               padding: const EdgeInsets.fromLTRB(Space.lg, Space.sm, Space.sm, Space.sm),
-              decoration: BoxDecoration(color: c.accent.withValues(alpha: 0.12), borderRadius: Radii.circular(Radii.md)),
+              decoration: BoxDecoration(
+                color: c.accent.withValues(alpha: 0.12),
+                borderRadius: Radii.circular(Radii.md),
+              ),
               child: Row(
                 children: [
                   Icon(Icons.reorder_rounded, color: c.accentStrong, size: 20),
                   const SizedBox(width: Space.md),
                   Expanded(
                     child: Text(
-                      desktop ? 'Drag songs by the handle to reorder. Remove with the minus.' : 'Drag to reorder, tap minus to remove.',
+                      desktop
+                          ? 'Drag songs by the handle to reorder. Remove with the minus.'
+                          : 'Drag to reorder, tap minus to remove.',
                       style: t.bodySmall.copyWith(color: c.textPrimary),
                     ),
                   ),
-                  MesicButton.primary(label: 'Done', size: ButtonSize.small, onPressed: () => setState(() => _editing = false)),
+                  MesicButton.primary(
+                    label: 'Done',
+                    size: ButtonSize.small,
+                    onPressed: () => setState(() => _editing = false),
+                  ),
                 ],
               ),
             ),
@@ -486,9 +504,7 @@ class _PlaylistViewState extends ConsumerState<_PlaylistView> {
 /// Stable keys for a list that may hold the same track twice (`id#n` for the n-th copy).
 List<Key> _occurrenceKeys(List<Track> list) {
   final seen = <Id, int>{};
-  return [
-    for (final t in list) ValueKey('${t.id}#${seen.update(t.id, (n) => n + 1, ifAbsent: () => 0)}'),
-  ];
+  return [for (final t in list) ValueKey('${t.id}#${seen.update(t.id, (n) => n + 1, ifAbsent: () => 0)}')];
 }
 
 /// Loading placeholder for collection pages (hero + rows).

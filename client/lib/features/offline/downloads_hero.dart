@@ -326,6 +326,13 @@ class LicenceCard extends ConsumerWidget {
         LockReason.checkin.title,
         '${checkedInLine(snap.licence)} · your server asks every ${plural(snap.licence.days, 'day')}. ${LockReason.checkin.message}',
       ),
+      LockReason.clock => (
+        Icons.history_toggle_off_rounded,
+        c.warning,
+        LockReason.clock.title,
+        LockReason.clock.message,
+      ),
+      LockReason.signedOut => (Icons.lock_rounded, c.warning, LockReason.signedOut.title, LockReason.signedOut.message),
       final LockReason r => (Icons.block_rounded, c.danger, r.title, r.message),
     };
 
@@ -371,7 +378,7 @@ class LicenceCard extends ConsumerWidget {
                   ),
                 ),
               const SizedBox(width: Space.sm),
-              if (lock == LockReason.revoked)
+              if (lock == LockReason.revoked || lock == LockReason.signedOut)
                 const SizedBox.shrink()
               else
                 MesicButton(

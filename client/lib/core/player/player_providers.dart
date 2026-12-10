@@ -15,12 +15,14 @@ import '../offline/offline_source.dart';
 import '../storage/prefs.dart';
 import 'audio_settings.dart';
 import 'engine.dart';
+import 'play_context.dart';
 import 'playback_remote.dart';
 import 'player_controller.dart';
 import 'quality.dart';
 import 'queue.dart';
 
 export 'audio_settings.dart';
+export 'play_context.dart';
 export 'playback_remote.dart';
 export 'player_controller.dart' show PlayerSnapshot, PositionState;
 export 'quality.dart';
@@ -137,6 +139,7 @@ final playerControllerProvider = Provider<PlayerController>((ref) {
   ref.listen(sessionProvider.select((s) => s.isSignedIn), (was, now) {
     if (was == true && !now) unawaited(c.reset());
   });
+  c.sleepRemote = () => ref.read(playbackRemoteProvider)?.sleep?.call();
   ref.onDispose(c.dispose);
   return c;
 });
@@ -162,14 +165,23 @@ class PlayerNotifier extends Notifier<PlayerSnapshot> {
   }
 
   /// Replaces the queue with [tracks] and plays [start] (or a random track when [shuffle]).
-  Future<void> playTracks(List<Track> tracks, {int start = 0, bool shuffle = false}) async {
-    if (await _remote?.playTracks(tracks, start: start, shuffle: shuffle) ?? false) return;
+  /// [from] is the collection the tracks are (see play_context.dart).
+  /// Shuffled without a [start], playback begins on a random track.
+  Future<void> playTracks(List<Track> tracks, {int? start, bool shuffle = false, PlayContext? from}) async {
+    if (tracks.isEmpty) return;
+    if (await _remote?.playTracks(tracks, start: start ?? 0, shuffle: shuffle) ?? false) {
+      ref.read(playContextProvider.notifier).set(null);
+      return;
+    }
+    ref.read(playContextProvider.notifier).set(from);
     await _c.playTracks(tracks, start: start, shuffle: shuffle);
   }
 
   /// Replaces the queue and loads [start] at [position], playing or paused (no remote routing).
-  Future<void> playTracksAt(List<Track> tracks, {int start = 0, Duration position = Duration.zero, bool play = true}) =>
-      _c.playTracksAt(tracks, start: start, position: position, play: play);
+  Future<void> playTracksAt(List<Track> tracks, {int start = 0, Duration position = Duration.zero, bool play = true}) {
+    ref.read(playContextProvider.notifier).set(null);
+    return _c.playTracksAt(tracks, start: start, position: position, play: play);
+  }
 
   Future<void> playNext(List<Track> tracks) async {
     if (await _remote?.enqueue(tracks) ?? false) return;
@@ -196,6 +208,9 @@ class PlayerNotifier extends Notifier<PlayerSnapshot> {
   /// Relative seek (keyboard arrows, double-tap gestures).
   Future<void> seekBy(Duration delta) => seek(_c.position + delta);
   Future<void> setVolume(double volume) => _c.setVolume(volume);
+
+  /// Mute, or back to the level before muting.
+  Future<void> toggleMute() => _c.toggleMute();
   void setShuffle(bool on) => _c.setShuffle(on);
   void toggleShuffle() => _c.toggleShuffle();
   Future<void> setRepeat(QueueRepeat mode) => _c.setRepeat(mode);
@@ -241,6 +256,22 @@ class PlayerPositionNotifier extends Notifier<PositionState> {
   @override
   PositionState build() {
     final c = ref.watch(playerControllerProvider);
+    // Another device plays (Connect): its position, ticking.
+    final remote = ref.watch(remoteNowPlayingProvider);
+    if (remote != null) {
+      PositionState at() {
+        final d = remote.track?.durationMs ?? 0;
+        return PositionState(
+          remote.positionAt(DateTime.now().millisecondsSinceEpoch),
+          Duration.zero,
+          d > 0 ? Duration(milliseconds: d) : Duration.zero,
+        );
+      }
+
+      final tick = remote.playing ? Timer.periodic(const Duration(milliseconds: 250), (_) => state = at()) : null;
+      ref.onDispose(() => tick?.cancel());
+      return at();
+    }
     final sub = c.positions.listen((p) => state = p);
     ref.onDispose(sub.cancel);
     return c.positionState;
@@ -248,7 +279,11 @@ class PlayerPositionNotifier extends Notifier<PositionState> {
 }
 
 /// The current track (null when the queue is empty).
-final currentTrackProvider = Provider<Track?>((ref) => ref.watch(playerProvider.select((s) => s.track)));
+final currentTrackProvider = Provider<Track?>((ref) {
+  final remote = ref.watch(remoteNowPlayingProvider);
+  if (remote != null) return remote.track; // another device plays (Connect)
+  return ref.watch(playerProvider.select((s) => s.track));
+});
 
 /// What's streaming now: tier, codec, bitrate (null with nothing loaded).
 final currentQualityProvider = Provider<StreamQuality?>((ref) => ref.watch(playerProvider.select((s) => s.quality)));

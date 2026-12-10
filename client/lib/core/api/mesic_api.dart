@@ -109,11 +109,19 @@ class MesicApi {
               },
         options: Options(method: method, extra: {if (!auth) _noAuth: true}),
       );
+      _reach.add(true);
       return parse != null ? parse(res.data) : res.data as T;
     } catch (e) {
-      throw ApiException.from(e);
+      final err = ApiException.from(e);
+      if (err is NetworkException && !err.certificate) _reach.add(false);
+      throw err;
     }
   }
+
+  /// Every answer from a server (true) and every failure to reach one (false), app-wide:
+  /// the offline engine (core/offline) flips to offline mode and back from this at once.
+  static Stream<bool> get reachability => _reach.stream;
+  static final StreamController<bool> _reach = StreamController<bool>.broadcast();
 
   Future<T> _get<T>(
     String path,
@@ -181,11 +189,29 @@ class MesicApi {
   }
 
   /// Revokes the refresh token on the server (best effort) and forgets the tokens.
+  ///
+  /// From the first line on, this client is closed: a refresh still in flight (or the one
+  /// done here) never reaches [onTokens] or [onSessionExpired], so nothing can write the
+  /// session back. A stale access token is refreshed once and the logout is sent again with
+  /// the *rotated* refresh token; the interceptor's generic retry would resend the old one,
+  /// which the server no longer knows, and leave the new one alive.
   Future<void> logout() async {
-    final t = _tokens;
-    if (t == null) return;
+    _closed = true;
     try {
-      await _send('POST', 'auth/logout', body: {'refresh_token': t.refreshToken});
+      // Let a refresh that is already running finish, so we revoke the newest token.
+      try {
+        await _refreshing;
+      } on Object {
+        // The refresh failed: logout below works with whatever tokens are left.
+      }
+      var t = _tokens;
+      if (t == null) return;
+      try {
+        await _revoke(t);
+      } on UnauthorizedException {
+        t = await refresh();
+        await _revoke(t);
+      }
     } on ApiException {
       // Signing out locally must work offline too.
     } finally {
@@ -193,9 +219,25 @@ class MesicApi {
     }
   }
 
+  /// `POST auth/logout` without the interceptor's refresh-and-retry.
+  Future<void> _revoke(TokenPair t) async {
+    try {
+      await _plain.post<Object?>(
+        'auth/logout',
+        data: {'refresh_token': t.refreshToken},
+        options: Options(headers: {'authorization': 'Bearer ${t.accessToken}'}),
+      );
+    } catch (e) {
+      throw ApiException.from(e);
+    }
+  }
+
+  /// Set by [logout]: token changes are no longer reported.
+  bool _closed = false;
+
   void _setTokens(TokenPair t) {
     _tokens = t;
-    onTokens?.call(t);
+    if (!_closed) onTokens?.call(t);
   }
 
   Future<User> me() => _get('me', _obj(User.fromJson));
@@ -293,8 +335,6 @@ class MesicApi {
       _send('POST', 'playlists/$id/collaborators', body: {'username': username});
 
   Future<void> removePlaylistCollaborator(Id id, Id userId) => _send('DELETE', 'playlists/$id/collaborators/$userId');
-
-  Future<List<PlaylistFolder>> playlistFolders() => _get('playlist-folders', _list(PlaylistFolder.fromJson));
 
   /// Smart shuffle: the playlist shuffled with recommended songs mixed in.
   Future<List<ShuffleItem>> smartShuffle(Id playlistId) =>
@@ -420,7 +460,7 @@ class _AuthInterceptor extends Interceptor {
       final apiErr = ApiException.from(e);
       if (apiErr is UnauthorizedException || apiErr is NoSessionException) {
         api._tokens = null;
-        api.onSessionExpired?.call();
+        if (!api._closed) api.onSessionExpired?.call();
         return handler.reject(
           DioException(requestOptions: opts, response: err.response, error: const UnauthorizedException()),
         );

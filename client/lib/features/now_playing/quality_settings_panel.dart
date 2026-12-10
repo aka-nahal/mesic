@@ -11,11 +11,22 @@ import '../../core/theme/tokens.dart';
 import '../../core/widgets/widgets.dart';
 import 'quality_sheet.dart';
 
-class QualitySettingsPanel extends ConsumerWidget {
+class QualitySettingsPanel extends ConsumerStatefulWidget {
   const QualitySettingsPanel({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<QualitySettingsPanel> createState() => _QualitySettingsPanelState();
+}
+
+class _QualitySettingsPanelState extends ConsumerState<QualitySettingsPanel> {
+  @override
+  void initState() {
+    super.initState();
+    refreshOriginalAllowed(ref);
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final prefs = ref.watch(qualityPrefsProvider);
     final network = ref.watch(networkKindProvider);
     final quality = ref.watch(currentQualityProvider);
@@ -96,9 +107,15 @@ class _TargetRow extends StatelessWidget {
             const SizedBox(width: Space.sm),
             Text(target.label, style: t.bodyStrong),
             if (live) ...[const SizedBox(width: Space.sm), Tag('IN USE', color: c.accentStrong)],
-            const Spacer(),
-            Flexible(
-              child: Text(note, maxLines: 1, overflow: TextOverflow.ellipsis, style: t.caption),
+            const SizedBox(width: Space.md),
+            Expanded(
+              child: Text(
+                note,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.right,
+                style: t.caption,
+              ),
             ),
           ],
         ),
@@ -156,9 +173,9 @@ class _ChoiceChip extends StatelessWidget {
           borderRadius: Radii.circular(Radii.pill),
           builder: (context, hovered, child) => AnimatedContainer(
             duration: Motion.fast,
+            // No alignment: the chip hugs its label (an alignment would stretch it full width).
             height: 32,
             padding: const EdgeInsets.symmetric(horizontal: 14),
-            alignment: Alignment.center,
             decoration: BoxDecoration(
               color: selected ? c.accent : c.textPrimary.withValues(alpha: !enabled ? 0.03 : (hovered ? 0.14 : 0.08)),
               borderRadius: Radii.circular(Radii.pill),

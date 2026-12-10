@@ -143,25 +143,46 @@ impl Hub {
     }
 
     /// Unregisters a device connection (only if it is still the current one for that id).
+    /// When the device that was playing goes away (bye or dropped link), the playback stops
+    /// there: it is kept paused at the position it had reached, so the user no longer counts
+    /// as listening and another device can resume from that point.
     pub(crate) fn device_bye(&self, user_id: Id, device_id: &str, conn_id: u64) {
-        let mut users = self.0.users.lock().unwrap();
-        let Some(u) = users.get_mut(&user_id) else {
-            return;
-        };
-        if u.devices
-            .get(device_id)
-            .is_some_and(|d| d.conn_id == conn_id)
+        let now = self.now_ms();
+        let mut stopped = false;
         {
-            u.devices.remove(device_id);
-            u.send_devices();
-        }
-        if u.devices.is_empty() && !u.flush_pending {
-            // Keep nothing in memory for offline users; the state is in SQLite.
-            let playback = users.remove(&user_id).and_then(|u| u.playback);
-            if let Some(p) = playback {
-                let db = self.db().clone();
-                tokio::spawn(async move { write_playback(&db, user_id, &p).await });
+            let mut users = self.0.users.lock().unwrap();
+            let Some(u) = users.get_mut(&user_id) else {
+                return;
+            };
+            if u.devices
+                .get(device_id)
+                .is_some_and(|d| d.conn_id == conn_id)
+            {
+                u.devices.remove(device_id);
+                if let Some(p) = u.playback.as_mut().filter(|p| {
+                    p.state == PlayState::Playing && p.device_id.as_deref() == Some(device_id)
+                }) {
+                    p.position_ms = p.position_at(now);
+                    p.server_time_ms = now;
+                    p.state = PlayState::Paused;
+                    let st = p.clone();
+                    u.send_all(&ServerMsg::Playback { state: st });
+                    stopped = true;
+                }
+                u.send_devices();
             }
+            if u.devices.is_empty() && !u.flush_pending {
+                // Keep nothing in memory for offline users; the state is in SQLite.
+                let playback = users.remove(&user_id).and_then(|u| u.playback);
+                if let Some(p) = playback {
+                    let db = self.db().clone();
+                    tokio::spawn(async move { write_playback(&db, user_id, &p).await });
+                }
+                return;
+            }
+        }
+        if stopped {
+            self.schedule_playback_write(user_id);
         }
     }
 

@@ -7,9 +7,9 @@ use crate::state::AppState;
 use axum::extract::{Query, State};
 use axum::Json;
 use mesic_core::*;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
-use utoipa::IntoParams;
+use utoipa::{IntoParams, ToSchema};
 
 /// Friend activity window.
 pub const ACTIVITY_WINDOW: i64 = 15 * 60;
@@ -262,13 +262,33 @@ pub async fn put_privacy(
     Ok(Json(req))
 }
 
+/// A friend's activity and, while they are playing, where they are in the track right now
+/// (so "play along" starts at the same spot).
+#[derive(Serialize, ToSchema)]
+pub struct FriendActivityNow {
+    #[serde(flatten)]
+    pub activity: FriendActivity,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub position_ms: Option<i64>,
+}
+
+/// The playback that counts as "listening now": playing, recent, and on a device that is
+/// still connected (a device that quit or dropped while playing stops counting at once).
+fn live_playback(p: &PlaybackState, online: &[DeviceInfo], since: i64) -> bool {
+    p.state == PlayState::Playing
+        && p.server_time_ms / 1000 >= since
+        && p.device_id
+            .as_deref()
+            .is_some_and(|d| online.iter().any(|x| x.id == d))
+}
+
 /// What opted-in users are playing now (or played in the last 15 minutes). The caller must have
 /// opted in too (403 otherwise).
-#[utoipa::path(get, path = "/api/v1/friends/activity", tag = "social", responses((status = 200, body = Vec<FriendActivity>), (status = 403)))]
+#[utoipa::path(get, path = "/api/v1/friends/activity", tag = "social", responses((status = 200, body = Vec<FriendActivityNow>), (status = 403)))]
 pub async fn friend_activity(
     State(st): State<AppState>,
     u: AuthUser,
-) -> AppResult<Json<Vec<FriendActivity>>> {
+) -> AppResult<Json<Vec<FriendActivityNow>>> {
     if !shares_activity(&st, u.id).await? {
         return Err(AppError::Forbidden);
     }
@@ -280,12 +300,13 @@ pub async fn friend_activity(
     .fetch_all(&st.db)
     .await?;
     let since = now() - ACTIVITY_WINDOW;
-    let mut found: Vec<(Id, String, Id, i64, bool)> = Vec::new();
+    let mut found: Vec<(Id, String, Id, i64, Option<i64>)> = Vec::new();
     for (fid, name) in friends {
+        let online = st.hub.devices(fid);
         let live = st.hub.playback(fid).await.and_then(|p| {
-            let at = p.server_time_ms / 1000;
-            if p.state == PlayState::Playing && at >= since {
-                p.track_id.map(|t| (t, at))
+            if live_playback(&p, &online, since) {
+                let pos = p.position_at(st.hub.now_ms());
+                p.track_id.map(|t| (t, p.server_time_ms / 1000, pos))
             } else {
                 None
             }
@@ -294,33 +315,72 @@ pub async fn friend_activity(
             "SELECT track_id, played_at FROM plays WHERE user_id = ? AND played_at >= ? ORDER BY played_at DESC, id DESC LIMIT 1",
         )
         .bind(fid).bind(since).fetch_optional(&st.db).await?;
-        if let Some((t, at)) = live {
-            found.push((fid, name, t, at, true));
+        if let Some((t, at, pos)) = live {
+            found.push((fid, name, t, at, Some(pos)));
         } else if let Some((t, at)) = last {
-            found.push((fid, name, t, at, false));
+            found.push((fid, name, t, at, None));
         }
     }
     let ids: Vec<Id> = found.iter().map(|f| f.2).collect();
     let tracks = tracks_by_id(&st, u.id, &ids).await?;
-    let mut out: Vec<FriendActivity> = found
+    let mut out: Vec<FriendActivityNow> = found
         .into_iter()
-        .filter_map(|(user_id, username, tid, at, playing_now)| {
-            Some(FriendActivity {
-                user_id,
-                username,
-                track: tracks.get(&tid)?.clone(),
-                at,
-                playing_now,
+        .filter_map(|(user_id, username, tid, at, position_ms)| {
+            let track = tracks.get(&tid)?.clone();
+            let d = track.duration_ms;
+            let position_ms = position_ms.map(|p| if d > 0 { p.min(d) } else { p });
+            Some(FriendActivityNow {
+                activity: FriendActivity {
+                    user_id,
+                    username,
+                    track,
+                    at,
+                    playing_now: position_ms.is_some(),
+                },
+                position_ms,
             })
         })
         .collect();
-    out.sort_by(|a, b| b.playing_now.cmp(&a.playing_now).then(b.at.cmp(&a.at)));
+    out.sort_by(|a, b| {
+        let (a, b) = (&a.activity, &b.activity);
+        b.playing_now.cmp(&a.playing_now).then(b.at.cmp(&a.at))
+    });
     Ok(Json(out))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn live_needs_a_connected_playing_device() {
+        let dev = |id: &str| DeviceInfo {
+            id: id.into(),
+            name: id.into(),
+            platform: "linux".into(),
+            active: false,
+        };
+        let p = PlaybackState {
+            track_id: Some(1),
+            state: PlayState::Playing,
+            position_ms: 0,
+            server_time_ms: 1_000_000,
+            queue: vec![],
+            device_id: Some("a".into()),
+            volume: 1.0,
+        };
+        assert!(live_playback(&p, &[dev("a")], 900));
+        // The playing device is gone (quit or dropped): not listening any more.
+        assert!(!live_playback(&p, &[], 900));
+        assert!(!live_playback(&p, &[dev("b")], 900));
+        // Paused, or too old.
+        let paused = PlaybackState {
+            state: PlayState::Paused,
+            ..p.clone()
+        };
+        assert!(!live_playback(&paused, &[dev("a")], 900));
+        assert!(!live_playback(&p, &[dev("a")], 1_001));
+    }
 
     #[test]
     fn calendar_math() {

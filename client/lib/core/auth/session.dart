@@ -90,8 +90,10 @@ class SessionController extends Notifier<AuthState> {
     api = ref.read(apiFactoryProvider)(
       server: server,
       tokens: tokens,
+      // Only the live client may persist: a refresh that lands after sign-out (or after a
+      // newer login) must never write a session back.
       onTokens: (t) {
-        unawaited(ref.read(sessionStoreProvider).write(StoredSession(server: server, tokens: t)));
+        if (state.api == api) unawaited(ref.read(sessionStoreProvider).write(StoredSession(server: server, tokens: t)));
       },
       onSessionExpired: () {
         if (state.api == api) unawaited(_expire());
@@ -111,14 +113,20 @@ class SessionController extends Notifier<AuthState> {
     await prefs.setString(PrefKeys.lastServer, server.toString());
     await prefs.setString(PrefKeys.lastUsername, username.trim());
     state = AuthState.signedIn(api, tokens.user);
+    // onTokens ignored the login pair (the client wasn't live yet): persist it now.
+    await ref.read(sessionStoreProvider).write(StoredSession(server: server, tokens: api.tokens ?? tokens));
   }
 
-  /// Signs out: revokes the refresh token (best effort) and forgets the session.
+  /// Signs out: forgets the session, then revokes the refresh token on the server (best
+  /// effort; [MesicApi.logout] refreshes a stale access token first so the revoke lands).
   Future<void> logout() async {
     final api = state.api;
     state = AuthState.signedOut(lastServer: state.server);
     await ref.read(sessionStoreProvider).clear();
     await api?.logout();
+    // Belt and braces: nothing written while the revoke ran may survive it (unless the
+    // user has already signed in again).
+    if (!state.isSignedIn) await ref.read(sessionStoreProvider).clear();
   }
 
   Future<void> _expire() async {

@@ -128,12 +128,3 @@ final allMixesProvider = FutureProvider.autoDispose<List<Mix>>((ref) async {
   final weekly = await api.mix('discover-weekly').then<Mix?>((m) => m).catchError((Object _) => null);
   return [...daily, ?weekly].where((m) => m.tracks.isNotEmpty).toList();
 });
-
-/// Which mix page last started playback (so its play button shows pause while it plays).
-final playingMixProvider = NotifierProvider<PlayingMix, String?>(PlayingMix.new);
-
-class PlayingMix extends Notifier<String?> {
-  @override
-  String? build() => null;
-  void set(String? id) => state = id;
-}

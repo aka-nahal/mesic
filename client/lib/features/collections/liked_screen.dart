@@ -95,10 +95,8 @@ class _LikedScreenState extends ConsumerState<LikedScreen> {
     final all = visibleLiked(server, overrides);
     final list = filterTracks(sortTracks(all, sort), _filter.text);
     final player = ref.read(playerProvider.notifier);
-    final current = ref.watch(currentTrackProvider);
     final playing = ref.watch(playerProvider.select((s) => s.playing));
-    final ids = {for (final tr in all) tr.id};
-    final isThis = current != null && ids.contains(current.id);
+    final isThis = ref.watch(playingFromProvider(PlayContext.liked));
     final user = ref.watch(currentUserProvider)?.username ?? '';
     final total = all.fold(0, (a, tr) => a + tr.durationMs);
     final width = MediaQuery.sizeOf(context).width;
@@ -177,7 +175,7 @@ class _LikedScreenState extends ConsumerState<LikedScreen> {
             selection: _selection,
             showAlbum: desktop,
             showArtwork: true,
-            onPlay: () => player.playTracks(list, start: i),
+            onPlay: () => player.playTracks(list, start: i, from: PlayContext.liked),
             onLikeTap: () => _unlike([list[i]]),
           ),
         ),
@@ -207,8 +205,10 @@ class _LikedScreenState extends ConsumerState<LikedScreen> {
             SliverToBoxAdapter(
               child: CollectionActionRow(
                 playing: isThis && playing,
-                onPlay: list.isEmpty ? null : () => isThis ? player.toggle() : player.playTracks(list),
-                onShuffle: list.isEmpty ? null : () => player.playTracks(list, shuffle: true),
+                onPlay: list.isEmpty
+                    ? null
+                    : () => isThis ? player.toggle() : player.playTracks(list, from: PlayContext.liked),
+                onShuffle: list.isEmpty ? null : () => player.playTracks(list, shuffle: true, from: PlayContext.liked),
                 leading: [
                   MoreButton(
                     actions: () => [

@@ -61,6 +61,14 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
+          # Gradle downloads (plugins and dependencies) are cached: CI once failed on a Maven
+          # Central 429 while resolving them.
+          cache: gradle
+          cache-dependency-path: |
+            client/android/*.gradle*
+            client/android/app/*.gradle*
+            client/android/gradle/wrapper/gradle-wrapper.properties
+            client/pubspec.lock
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
@@ -75,5 +83,8 @@ jobs:
       - run: flutter pub get
       - run: flutter analyze
       - run: flutter test
-      - run: flutter build apk --debug
+      - name: Debug APK (retried on transient Maven/Gradle network errors)
+        run: |
+          retry() { for i in 1 2 3; do "$@" && return 0; echo "::warning::attempt $i of 3 failed: $*"; [ $i -lt 3 ] && sleep $((i * 45)); done; return 1; }
+          retry flutter build apk --debug
       - run: flutter build linux --release

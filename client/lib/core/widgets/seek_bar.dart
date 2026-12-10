@@ -42,7 +42,8 @@ class _SeekBarState extends ConsumerState<SeekBar> {
     final c = context.colors;
     final t = context.text;
     final pos = ref.watch(playerPositionProvider);
-    final enabled = ref.watch(playerProvider.select((s) => s.hasTrack));
+    final remote = ref.watch(remoteNowPlayingProvider); // another device plays (Connect)
+    final enabled = remote != null ? remote.track != null : ref.watch(playerProvider.select((s) => s.hasTrack));
     final d = pos.duration;
     final frac = _drag ?? pos.progress;
     final buffered = d.inMilliseconds <= 0 ? 0.0 : (pos.buffered.inMilliseconds / d.inMilliseconds).clamp(0.0, 1.0);

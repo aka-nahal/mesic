@@ -1,3 +1,5 @@
+import 'dart:io' show TlsException;
+
 import 'package:dio/dio.dart';
 
 /// Every failure from [MesicApi] is one of these. Switch on the type for behaviour and show
@@ -18,6 +20,10 @@ sealed class ApiException implements Exception {
     if (error is DioException) {
       final inner = error.error;
       if (inner is ApiException) return inner;
+      // TLS handshake failures (bad, expired or self-signed certificate) arrive as `unknown`
+      // or `connectionError`; they are not "unreachable" and must never trigger a fallback
+      // to plain http.
+      if (inner is TlsException) return const NetworkException(_badCertificate, certificate: true);
       switch (error.type) {
         case DioExceptionType.connectionTimeout:
         case DioExceptionType.sendTimeout:
@@ -28,7 +34,7 @@ sealed class ApiException implements Exception {
         case DioExceptionType.unknown when error.response == null:
           return const NetworkException("Can't reach the server. Check the address and your connection.");
         case DioExceptionType.badCertificate:
-          return const NetworkException("The server's certificate isn't trusted.");
+          return const NetworkException(_badCertificate, certificate: true);
         case DioExceptionType.cancel:
           return const CancelledException();
         case DioExceptionType.badResponse:
@@ -65,9 +71,14 @@ sealed class ApiException implements Exception {
 
 /// Offline, DNS failure, refused connection, timeout.
 final class NetworkException extends ApiException {
-  const NetworkException(super.message, {this.timeout = false});
+  const NetworkException(super.message, {this.timeout = false, this.certificate = false});
   final bool timeout;
+
+  /// The server answered but its TLS certificate isn't trusted.
+  final bool certificate;
 }
+
+const _badCertificate = "The server's certificate isn't trusted (expired, self-signed or for another name).";
 
 /// 401 that a token refresh could not fix: the session is over (signed out elsewhere,
 /// device revoked, password changed).

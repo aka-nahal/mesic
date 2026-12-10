@@ -355,23 +355,6 @@ class PlaylistDetail {
       PlaylistDetail(playlist: Playlist.fromJson(asJson(j['playlist'])), tracks: asList(j['tracks'], Track.fromJson));
 }
 
-/// A playlist folder (folders nest via `parentId`).
-@immutable
-class PlaylistFolder {
-  const PlaylistFolder({required this.id, required this.name, this.parentId, this.playlistIds = const []});
-  final Id id;
-  final String name;
-  final Id? parentId;
-  final List<Id> playlistIds;
-
-  factory PlaylistFolder.fromJson(Json j) => PlaylistFolder(
-    id: asInt(j['id']),
-    name: asString(j['name']),
-    parentId: asIntOrNull(j['parent_id']),
-    playlistIds: asIntList(j['playlist_ids']),
-  );
-}
-
 @immutable
 class LyricLine {
   const LyricLine({this.timeMs, required this.text});
@@ -416,6 +399,7 @@ class StreamUrl {
     this.bitrateKbps,
     this.sampleRate,
     this.lossless = false,
+    this.downloaded = false,
   });
   final String url;
 
@@ -431,6 +415,9 @@ class StreamUrl {
   final int? sampleRate;
   final bool lossless;
 
+  /// Played from a download on this device (core/offline), not streamed.
+  final bool downloaded;
+
   /// The same stream description with another (e.g. resolved absolute) [url].
   StreamUrl withUrl(String url) => StreamUrl(
     url: url,
@@ -440,6 +427,7 @@ class StreamUrl {
     bitrateKbps: bitrateKbps,
     sampleRate: sampleRate,
     lossless: lossless,
+    downloaded: downloaded,
   );
 
   DateTime get expires => DateTime.fromMillisecondsSinceEpoch(expiresAt * 1000);

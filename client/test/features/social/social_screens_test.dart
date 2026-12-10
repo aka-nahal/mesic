@@ -16,6 +16,7 @@ import 'package:mesic/core/storage/cover_cache.dart';
 import 'package:mesic/core/storage/prefs.dart';
 import 'package:mesic/core/storage/session_store.dart';
 import 'package:mesic/features/social/friends/friends_state.dart';
+import 'package:mesic/features/social/wrapped/story_cards.dart';
 import 'package:mesic/features/social/wrapped/story_viewer.dart';
 import 'package:mesic/features/social/wrapped/wrapped_state.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -51,7 +52,10 @@ Json _activity(int user, String name, {required bool now, int at = 100}) => {
   'track': trackJson(user),
   'at': at,
   'playing_now': now,
+  if (now) 'position_ms': 60000,
 };
+
+late FakeEngine _engine;
 
 Future<ProviderContainer> _pump(
   WidgetTester tester, {
@@ -73,6 +77,8 @@ Future<ProviderContainer> _pump(
     'GET mixes': (r) => (200, <Object>[]),
     'GET playlists': (r) => (200, <Object>[]),
     'GET me/wrapped': (r) => (200, _wrappedJson(plays: wrappedPlays)),
+    for (final id in [2, 3])
+      'GET tracks/$id/stream-url': (r) => (200, {'url': '/api/v1/stream/$id?sig=x', 'expires_at': 4102444800}),
     'GET me/privacy': (r) => (200, {'share_activity': sharing}),
     'GET friends/activity': (r) => sharing
         ? (200, [_activity(2, 'juniper', now: true, at: 300), _activity(3, 'robin', now: false, at: 200)])
@@ -109,7 +115,7 @@ Future<ProviderContainer> _pump(
           adapter: adapter,
         ),
       ),
-      audioEngineProvider.overrideWithValue(FakeEngine()),
+      audioEngineProvider.overrideWithValue(_engine = FakeEngine()),
     ],
     retry: (_, _) => null,
   );
@@ -156,6 +162,8 @@ void main() {
       expect(wrappedCards(empty), [WrappedCard.intro, WrappedCard.minutes, WrappedCard.summary]);
       expect(const WrappedPeriod(2026, 3).label, 'March 2026');
       expect(const WrappedPeriod(2026).label, '2026');
+      expect(playsText(1), '1 play');
+      expect(playsText(1200), '1,200 plays');
     });
   });
 
@@ -173,6 +181,15 @@ void main() {
     expect(find.text('JUNIPER'), findsWidgets);
     expect(find.textContaining('robin', findRichText: true), findsWidgets);
     expect(find.byTooltip('Play along'), findsWidgets);
+    // Play along starts where the friend is (not at 0:00) and the card then shows it playing.
+    await tester.tap(find.byTooltip('Play along').first);
+    await _settle(tester);
+    expect(_engine.loads.last.position.inMilliseconds, closeTo(60000, 3000));
+    expect(find.byTooltip('Pause'), findsWidgets);
+
+    // mesic://join/CODE?server=X keeps the server (the redirect used to drop the query).
+    await _go(tester, c, 'mesic://join/K7M2PQ?server=http://other.test');
+    expect(find.textContaining('another server than yours'), findsOneWidget);
 
     await _go(tester, c, AppRoutes.wrapped);
     expect(find.text('Wrapped'), findsWidgets);

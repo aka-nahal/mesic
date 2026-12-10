@@ -16,6 +16,7 @@ import 'package:sqflite/sqflite.dart' show DatabaseFactory;
 import '../api/api_error.dart';
 import '../models/models.dart';
 import '../player/quality.dart' show NetworkKind;
+import 'crypto_worker.dart';
 import 'download_models.dart';
 import 'key_store.dart';
 import 'licence.dart';
@@ -30,6 +31,8 @@ class FetchResponse {
     this.contentRange,
     this.contentType,
     this.contentLength,
+    this.etag,
+    this.acceptRanges,
     this._abort,
   });
 
@@ -38,6 +41,13 @@ class FetchResponse {
   final String? contentRange;
   final String? contentType;
   final int? contentLength;
+
+  /// The representation's validator; the server only sends one for a finished file (a track
+  /// still transcoding for the first time streams without one and without byte ranges).
+  final String? etag;
+
+  /// `Accept-Ranges` ("bytes" when a later Range request can resume this exact file).
+  final String? acceptRanges;
   final void Function()? _abort;
 
   /// Closes the connection (cancel / pause).
@@ -50,8 +60,9 @@ abstract interface class OfflineBackend {
   Future<DeviceCheckin> checkin();
   Future<StreamUrl> streamUrl(Id trackId, Tier tier);
 
-  /// GET [url] from byte [from] (a Range request when > 0).
-  Future<FetchResponse> fetch(Uri url, {int from = 0});
+  /// GET [url] from byte [from] (a Range request when > 0). With [ifRange] the server answers
+  /// the whole file (200) instead of the range when its validator changed.
+  Future<FetchResponse> fetch(Uri url, {int from = 0, String? ifRange});
   Future<void> setLiked(Id trackId, bool liked);
   Future<void> reportPlay(PlayReport report);
   Future<List<Track>> liked();
@@ -69,11 +80,15 @@ class OfflineEnvironment {
 
 /// A finished, playable download.
 class LocalTrackFile {
-  const LocalTrackFile({required this.path, required this.mime, required this.key, this.tier});
+  const LocalTrackFile({required this.path, required this.mime, required this.key, this.tier, this.format});
   final String path;
   final String mime;
   final DownloadKey key;
   final Tier? tier;
+
+  /// What the server said it sent when the file was downloaded (codec, bitrate, sample rate,
+  /// lossless); null for downloads made before this was recorded.
+  final DownloadFormat? format;
 }
 
 int _unixNow() => DateTime.now().millisecondsSinceEpoch ~/ 1000;
@@ -104,6 +119,15 @@ final class _Cancelled extends _Fail {
   const _Cancelled() : super('cancelled');
 }
 
+class _Finished {
+  const _Finished(this.name, this.size, this.mime, this.tier, this.format);
+  final String name;
+  final int size;
+  final String mime;
+  final Tier tier;
+  final DownloadFormat format;
+}
+
 class _Active {
   bool cancelled = false;
   String? name;
@@ -124,8 +148,10 @@ class DownloadManager {
     int Function()? clock,
     this.prefetchCover,
     this.checkinEvery = const Duration(hours: 24),
-    this.probeEvery = const Duration(minutes: 3),
-  }) : _now = clock ?? _unixNow;
+    this.probeMin = const Duration(seconds: 5),
+    this.probeEvery = const Duration(minutes: 1),
+  }) : _now = clock ?? _unixNow,
+       _probeDelay = probeMin;
 
   final OfflineEnvironment env;
 
@@ -135,7 +161,12 @@ class DownloadManager {
   /// Warms the cover cache so downloaded music has art offline.
   final Future<void> Function(String coverId)? prefetchCover;
   final Duration checkinEvery;
+
+  /// While the server doesn't answer it is probed again after [probeMin], doubling up to
+  /// [probeEvery].
+  final Duration probeMin;
   final Duration probeEvery;
+  Duration _probeDelay;
   final int Function() _now;
 
   late final OfflineDb _db;
@@ -195,6 +226,7 @@ class DownloadManager {
     final k = pickKey(await _keys.candidates(), want, (k) => DownloadKey.derive(k).fingerprint);
     _key = k == null ? null : DownloadKey.derive(k);
     _revoked = await _db.get('revoked') != null;
+    _signedOut = await _db.get('signed_out') != null;
     _lic = await _loadLicence();
     await _removeOrphans();
     _opened = true;
@@ -239,6 +271,7 @@ class DownloadManager {
     _emitTimer?.cancel();
     _licenceTimer?.cancel();
     await _changes.close();
+    await _damaged.close();
   }
 
   /// Files in the downloads folder the database doesn't know (e.g. after a crash).
@@ -303,6 +336,7 @@ class DownloadManager {
     final t = _now();
     final s = _lic;
     if (s != null && t > s.highWater + 60) await _saveLicence(s.withHighWater(t));
+    if (_signedOut && !_revoked) return LockReason.signedOut;
     return lockReason(licence, t);
   }
 
@@ -339,24 +373,25 @@ class DownloadManager {
       try {
         final c = await b.checkin();
         await _applyCheckin(c);
-        _online = true;
+        _setOnline(true);
         _checkinError = null;
       } on UnauthorizedException {
-        // The refresh token was refused too: device revoked or user removed.
+        // The refresh token was refused too: device revoked or user removed. Downloads lock
+        // (files stay); the key goes, so only a check-in by this device can unlock them.
         await _keys.delete();
         _key = null;
         _revoked = true;
         await _db.set('revoked', 1);
         _cancelAll();
-        _online = true;
+        _setOnline(true);
       } on NoSessionException {
         return false;
       } catch (e) {
         if (isNetworkError(e)) {
-          _online = false;
+          _setOnline(false);
           return false;
         }
-        _online = true;
+        _setOnline(true);
         _checkinError = e is ApiException ? e.message : '$e';
         return true;
       }
@@ -377,25 +412,59 @@ class DownloadManager {
     }
   }();
 
-  /// Checks in at launch, then daily (every few minutes while the server is unreachable).
+  /// Checks in at launch, then daily; while the server doesn't answer, probes with a short
+  /// backoff ([probeMin] doubling up to [probeEvery]).
   Future<void> _checkinLoop() async {
     _checkinTimer?.cancel();
     if (_disposed) return;
     final ok = _network == NetworkKind.offline ? false : await checkin();
     if (_disposed) return;
-    final wait = ok && _online ? checkinEvery : probeEvery;
+    if (ok && _online) {
+      _checkinDue = DateTime.now().add(checkinEvery);
+      _checkinTimer = Timer(checkinEvery, () => unawaited(_checkinLoop()));
+    } else {
+      _scheduleProbe();
+    }
+  }
+
+  void _scheduleProbe() {
+    final wait = _probeDelay;
+    _probeDelay = Duration(milliseconds: min(wait.inMilliseconds * 2, probeEvery.inMilliseconds));
+    _checkinTimer?.cancel();
     _checkinDue = DateTime.now().add(wait);
     _checkinTimer = Timer(wait, () => unawaited(_checkinLoop()));
   }
 
-  /// The server just failed to answer: try again within [probeEvery] (not right away).
+  /// The server just failed to answer: probe again soon (unless a probe is already due).
   void _probeSoon() {
     if (_disposed || !_opened) return;
     final due = _checkinDue;
-    if (due != null && due.isBefore(DateTime.now().add(probeEvery))) return;
-    _checkinTimer?.cancel();
-    _checkinDue = DateTime.now().add(probeEvery);
-    _checkinTimer = Timer(probeEvery, () => unawaited(_checkinLoop()));
+    if (due != null && due.isBefore(DateTime.now().add(_probeDelay))) return;
+    _scheduleProbe();
+  }
+
+  /// Whether the server answers. Going offline shows the banner at once and starts probing;
+  /// coming back resets the probe backoff and restarts the queue.
+  void _setOnline(bool ok) {
+    if (ok == _online) return;
+    _online = ok;
+    if (!_opened || _disposed) return;
+    if (ok) {
+      _probeDelay = probeMin;
+      unawaited(_pump());
+    } else {
+      _probeSoon();
+    }
+    _emitSoon(rebuildBlock: true);
+  }
+
+  /// Any API answer (true) or network failure (false) anywhere in the app: the offline
+  /// state follows at once, and the first answer after an outage checks in (which sends the
+  /// likes and plays queued meanwhile).
+  void reportReachable(bool ok) {
+    if (!_opened || _disposed || ok == _online) return;
+    _setOnline(ok);
+    if (ok) unawaited(checkin());
   }
 
   // ---------- settings / network ----------
@@ -418,8 +487,10 @@ class DownloadManager {
     final was = _network;
     _network = n;
     if (!_opened) return;
-    if (was == NetworkKind.offline && n != NetworkKind.offline) {
-      // Back online: check in (which also flushes the offline queue).
+    if (n != NetworkKind.offline && (was == NetworkKind.offline || !_online)) {
+      // A connection (again), or a different one while the server was unreachable: check in
+      // now (which also flushes the offline queue) instead of waiting for the next probe.
+      _probeDelay = probeMin;
       unawaited(_checkinLoop());
     }
     _emitSoon(rebuildBlock: true);
@@ -524,6 +595,8 @@ class DownloadManager {
     _key = null;
     _lic = null;
     _revoked = false;
+    _signedOut = false;
+    _verified.clear();
     _settings = const DownloadSettings();
     await _removeOrphans();
     await _refresh();
@@ -596,12 +669,12 @@ class DownloadManager {
   Future<void> _runJob(DownloadJob job, DownloadKey key, _Active a) async {
     final id = job.trackId;
     try {
-      final (name, size, mime) = await _download(job, key, a);
-      _online = true;
-      if (await _db.finish(id, size, mime, _now())) {
+      final f = await _download(job, key, a);
+      _setOnline(true);
+      if (await _db.finish(id, f.size, f.mime, _now(), format: f.format, tier: f.tier)) {
         await _enforceLimit(keep: id);
       } else {
-        await _deleteFiles([name]); // removed or paused while finishing
+        await _deleteFiles([f.name]); // removed or paused while finishing
       }
     } on _Cancelled {
       if (await _db.state(id) == null) {
@@ -613,7 +686,7 @@ class DownloadManager {
       if (a.cancelled) {
         await _db.requeue(id);
       } else {
-        if (e.network) _online = false;
+        if (e.network) _setOnline(false);
         if (job.attempts + 1 >= maxDownloadAttempts) {
           await _db.fail(id, e.message);
         } else {
@@ -628,7 +701,6 @@ class DownloadManager {
       _active.remove(id);
       if (!_disposed) {
         await _refresh();
-        if (!_online) _probeSoon();
         unawaited(_pump());
       }
     }
@@ -644,9 +716,11 @@ class DownloadManager {
     return _Retry('$e');
   }
 
-  /// Fetches one track (resuming a `.part` with a Range request) and encrypts it as it
-  /// arrives. Returns (file name, size on disk, mime).
-  Future<(String, int, String)> _download(DownloadJob job, DownloadKey key, _Active a) async {
+  /// Fetches one track and encrypts it as it arrives (on the crypto worker). A `.part` file
+  /// resumes with a Range request only when it provably holds the same representation the
+  /// server serves now (same ETag, same size, `If-Range`); anything else starts over. The
+  /// finished file is decrypted and checked once more before it counts as done.
+  Future<_Finished> _download(DownloadJob job, DownloadKey key, _Active a) async {
     final id = job.trackId;
     var tier = _tier;
     final reuse = job.file != null && job.keyFp == key.fingerprint && (job.tier == null || job.tier == tier);
@@ -669,34 +743,58 @@ class DownloadManager {
     } catch (e) {
       throw _classify(e);
     }
+    final uri = Uri.parse(url.url);
     final part = _path('$name.part');
-    McacheWriter w;
-    int have;
-    try {
-      (w, have) = reuse && File(part).existsSync()
-          ? McacheWriter.resume(part, key)
-          : (McacheWriter.create(part, key), 0);
-    } catch (_) {
-      (w, have) = (McacheWriter.create(part, key), 0);
+    final validator = reuse ? job.validator : null;
+
+    Future<FetchResponse> get({int from = 0, String? ifRange}) async {
+      try {
+        return await b.fetch(uri, from: from, ifRange: ifRange);
+      } catch (e) {
+        throw _classify(e);
+      }
     }
+
+    // Start or resume the .part file.
+    EncryptingWriter w;
+    var have = 0;
+    if (validator != null && File(part).existsSync()) {
+      try {
+        (w, have) = await EncryptingWriter.resume(part, key);
+      } on McacheException {
+        w = await EncryptingWriter.create(part, key);
+      }
+    } else {
+      w = await EncryptingWriter.create(part, key);
+    }
+    Future<void> restart() async {
+      await w.close();
+      w = await EncryptingWriter.create(part, key);
+      have = 0;
+    }
+
     try {
       // Resume one byte early: a .part that already holds the whole track still gets a 206
       // stating the size (asking from the very end would be answered 416).
       final from = max(0, have - 1);
       var skip = have - from;
-      final uri = Uri.parse(url.url);
-      FetchResponse resp;
-      try {
-        resp = await b.fetch(uri, from: from);
-        if (from > 0 && resp.status == 416) {
-          // Even that is past the end: the .part is not this track's.
+      var resp = await get(from: from, ifRange: from > 0 ? validator : null);
+      if (from > 0) {
+        final same =
+            resp.status == 206 &&
+            resp.etag == validator &&
+            (job.total == null || _totalFrom(resp.contentRange) == job.total);
+        if (resp.status == 200) {
+          // The whole file (If-Range said our copy is stale, or no ranges): start over with it.
+          await restart();
+          skip = 0;
+        } else if (!same) {
+          // Another representation (or a server that ignored the validator): start over.
           resp.abort();
-          w.close();
-          (w, have, skip) = (McacheWriter.create(part, key), 0, 0);
-          resp = await b.fetch(uri);
+          await restart();
+          skip = 0;
+          resp = await get();
         }
-      } catch (e) {
-        throw _classify(e);
       }
       a.response = resp;
       if (a.cancelled) {
@@ -708,13 +806,13 @@ class DownloadManager {
         final msg = 'Server answered ${resp.status}';
         throw const {403, 404, 410}.contains(resp.status) ? _Fatal(msg) : _Retry(msg);
       }
-      if (from > 0 && resp.status != 206) {
-        // Range ignored (e.g. a first-time transcode streaming as it encodes): start over.
-        w.close();
-        (w, have, skip) = (McacheWriter.create(part, key), 0, 0);
-      }
       final total =
           _totalFrom(resp.contentRange) ?? (resp.contentLength == null ? null : resp.contentLength! + have - skip);
+      if (have == 0) {
+        // Only a finished file (validator + byte ranges + known size) may be resumed later.
+        final resumable = resp.etag != null && resp.acceptRanges == 'bytes' && total != null;
+        await _db.setValidator(id, resumable ? resp.etag : null, total);
+      }
       final mime = (resp.contentType ?? '').startsWith('audio/') ? resp.contentType! : 'audio/mp4';
       var bytes = have;
       a
@@ -731,7 +829,7 @@ class DownloadManager {
             data = data.sublist(drop);
           }
           if (data.isEmpty) continue;
-          w.add(data);
+          await w.add(data);
           bytes += data.length;
           a.bytes = bytes;
           _emitSoon();
@@ -753,12 +851,21 @@ class DownloadManager {
         await _db.progress(id, bytes, total);
         throw _Retry('Incomplete download ($bytes of $total bytes)', network: true);
       }
-      w.finish();
+      await w.finish();
+      try {
+        final plain = await verifyDownload(part, key, mime);
+        if (total != null && plain != total) throw const McacheException('wrong size');
+      } on McacheException catch (e) {
+        // Never keep a file that doesn't decrypt or isn't a whole track: start over.
+        await _deleteFiles([name]);
+        await _db.setValidator(id, null, null);
+        throw _Retry('The download was damaged (${e.message}); starting over');
+      }
       final fin = File(_path(name));
       await File(part).rename(fin.path);
-      return (name, await fin.length(), mime);
+      return _Finished(name, await fin.length(), mime, tier, DownloadFormat.of(url));
     } finally {
-      w.close();
+      await w.close();
       a.response = null;
     }
   }
@@ -783,18 +890,124 @@ class DownloadManager {
     if (key == null || d == null || d.keyFp != key.fingerprint) return null;
     final p = _path(d.file);
     if (!await File(p).exists()) return null;
-    return LocalTrackFile(path: p, mime: d.mime, key: key, tier: d.tier);
+    return LocalTrackFile(path: p, mime: d.mime, key: key, tier: d.tier, format: d.format);
+  }
+
+  final Set<String> _verified = {};
+  final _damaged = StreamController<Track>.broadcast();
+
+  /// Tracks whose downloaded file turned out damaged (the row is now failed, ready to be
+  /// downloaded again); the UI tells the user.
+  Stream<Track> get damaged => _damaged.stream;
+
+  /// Checks a downloaded file end to end once per session, off the UI isolate.
+  Future<void> verifyOnce(Id id) async {
+    final f = await localFile(id);
+    if (f == null || !_verified.add(f.path)) return;
+    try {
+      await verifyDownload(f.path, f.key, f.mime);
+    } on McacheException catch (e) {
+      await markDamaged(id, e.message);
+    } catch (_) {
+      _verified.remove(f.path); // the worker failed, not the file: try again later
+    }
+  }
+
+  /// A downloaded file failed to decrypt (tampered, disk error) or isn't a whole track:
+  /// delete it, mark the download failed so it can be fetched again, tell the UI.
+  Future<void> markDamaged(Id id, [String? why]) async {
+    if (!_opened) return;
+    debugPrint('Downloads: track $id is damaged${why == null ? '' : ' ($why)'}');
+    final file = await _db.damaged(id, 'The downloaded file was damaged. Download it again.');
+    if (file != null) await _deleteFiles([file]);
+    final t = await _db.track(id);
+    await _refresh();
+    if (t != null && !_damaged.isClosed) _damaged.add(t);
+  }
+
+  // ---------- session ----------
+
+  bool _signedOut = false;
+
+  /// The session ended without the user signing out (expired, or the device was revoked):
+  /// downloads lock but stay on the device for when the same account signs in again.
+  Future<void> sessionEnded() async {
+    await _ready();
+    _signedOut = true;
+    await _db.set('signed_out', 1);
+    _cancelAll();
+    await _refresh();
+  }
+
+  /// Signed in as [owner] (server + user id). Another account's downloads are deleted first;
+  /// the same account's unlock after the check-in that follows.
+  Future<void> sessionStarted(String owner) async {
+    await _ready();
+    final was = await _db.get('owner');
+    if (was != null && was != owner) await wipe();
+    await _db.set('owner', owner);
+    if (_signedOut) {
+      _signedOut = false;
+      await _db.del('signed_out');
+    }
+    await _refresh();
+    unawaited(_checkinLoop());
+  }
+
+  // ---------- liked songs offline ----------
+
+  /// Liked Songs from the server, remembered for offline use; offline, the last list seen
+  /// with this device's offline likes and unlikes applied.
+  Future<List<Track>> liked(Future<List<Track>> Function() fetch) async {
+    if (_opened && !isOffline) {
+      try {
+        final list = await fetch();
+        _setOnline(true);
+        await _db.set('liked_cache', jsonEncode([for (final t in list) t.toJson()]));
+        return list;
+      } catch (e) {
+        if (!isNetworkError(e)) rethrow;
+        _setOnline(false);
+      }
+    } else if (!_opened) {
+      return fetch();
+    }
+    return _likedCache();
+  }
+
+  Future<List<Track>> _likedCache() async {
+    final j = _decodeJson(await _db.get('liked_cache'));
+    if (j is! List) return const [];
+    return [
+      for (final x in j)
+        if (x is Map) Track.fromJson(x.cast<String, dynamic>()),
+    ];
+  }
+
+  Future<void> _applyToLikedCache(Id id, bool liked) async {
+    final list = await _likedCache();
+    final had = list.any((t) => t.id == id);
+    if (liked == had) return;
+    if (liked) {
+      final t = await _db.track(id);
+      if (t == null) return; // not known offline; the server list will have it later
+      list.insert(0, t);
+    } else {
+      list.removeWhere((t) => t.id == id);
+    }
+    await _db.set('liked_cache', jsonEncode([for (final t in list) t.toJson()]));
   }
 
   // ---------- offline likes / plays ----------
 
   /// Likes a track; offline, the like is queued and sent later.
   Future<void> setLiked(Id id, bool liked, Future<void> Function() send) async {
-    if (_opened && _network == NetworkKind.offline) return _queueLike(id, liked);
+    if (_opened && isOffline) return _queueLike(id, liked);
     try {
       await send();
-      _online = true;
-      if (_opened && _settings.autoLiked) unawaited(syncLiked().catchError((_) {}));
+      _setOnline(true);
+      // Keeps the offline copy of Liked Songs (and auto-downloads) in step.
+      if (_opened) unawaited(syncLiked().catchError((_) {}));
     } catch (e) {
       if (!_opened || !isNetworkError(e)) rethrow;
       await _queueLike(id, liked);
@@ -802,22 +1015,21 @@ class DownloadManager {
   }
 
   Future<void> _queueLike(Id id, bool liked) async {
-    _online = false;
+    _setOnline(false);
     await _db.pushPending('like', {'id': id, 'liked': liked}, replaceLikeOf: id);
+    await _applyToLikedCache(id, liked);
     await _refresh();
-    _probeSoon();
   }
 
   /// Reports a play; offline, the report is queued and sent later.
   Future<void> reportPlay(PlayReport r, Future<void> Function() send) async {
     Future<void> queue() async {
-      _online = false;
+      _setOnline(false);
       await _db.pushPending('play', r.toJson());
       await _refresh();
-      _probeSoon();
     }
 
-    if (_opened && _network == NetworkKind.offline) return queue();
+    if (_opened && isOffline) return queue();
     try {
       await send();
     } catch (e) {
@@ -862,12 +1074,14 @@ class DownloadManager {
 
   static int _int(Object? v) => v is num ? v.toInt() : 0;
 
-  /// Auto-download Liked Songs: queue new likes, drop auto-downloads that were unliked.
+  /// Remembers Liked Songs for offline use (after each check-in and like); with auto-download
+  /// on, also queues new likes and drops auto-downloads that were unliked.
   Future<void> syncLiked() async {
-    if (!_settings.autoLiked) return;
     final b = backend();
     if (b == null) return;
     final liked = await b.liked();
+    await _db.set('liked_cache', jsonEncode([for (final t in liked) t.toJson()]));
+    if (!_settings.autoLiked) return;
     final ids = {for (final t in liked) t.id};
     final fresh = <Track>[];
     for (final t in liked) {
@@ -942,7 +1156,9 @@ class DownloadManager {
     if (rebuildBlock) {
       _snap = _snap.copyWith(online: !isOffline, block: _block(_snap.lock));
     }
-    _emitTimer ??= Timer(const Duration(milliseconds: 250), () {
+    _emitTimer ??= Timer(const Duration(milliseconds: 250), () async {
+      // Partial files grow while downloading: keep the storage meter honest.
+      if (_active.isNotEmpty && _opened) _snap = _snap.copyWith(usedBytes: await _usedBytes());
       _emitTimer = null;
       _emitNow();
     });

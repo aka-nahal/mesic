@@ -99,15 +99,18 @@ class _MesicPageState extends State<MesicPage> {
         SliverToBoxAdapter(child: SizedBox(height: context.shellBottomInset + Space.x3)),
       ],
     );
-    if (widget.onRefresh != null) {
-      scroll = RefreshIndicator(
-        onRefresh: widget.onRefresh!,
-        edgeOffset: top + barHeight,
-        color: c.accent,
-        backgroundColor: c.surfaceRaised,
-        child: scroll,
-      );
-    }
+    // Always wrapped (disabled without onRefresh) so the tree keeps its shape when the window
+    // crosses the phone/desktop breakpoint: otherwise the scroll view is rebuilt and the
+    // page jumps back to the top.
+    final onRefresh = widget.onRefresh;
+    scroll = RefreshIndicator(
+      onRefresh: onRefresh ?? () async {},
+      notificationPredicate: onRefresh == null ? (_) => false : defaultScrollNotificationPredicate,
+      edgeOffset: top + barHeight,
+      color: c.accent,
+      backgroundColor: c.surfaceRaised,
+      child: scroll,
+    );
     return Stack(
       children: [
         Positioned.fill(child: scroll),

@@ -18,6 +18,11 @@ import 'realtime_providers.dart';
 /// Minimum gap between two UpdatePlayback messages.
 const connectUpdateThrottle = Duration(milliseconds: 500);
 
+/// After a command or a transfer away, wait this long before publishing: the server's next
+/// Playback (e.g. naming the transfer target) must land first, or this device's update would
+/// mark it active again.
+const connectCommandHold = Duration(milliseconds: 900);
+
 /// Queue ids sent with each update (the server accepts up to 10 000).
 const _queueSent = 500;
 
@@ -92,6 +97,8 @@ class ConnectController extends Notifier<ConnectState> {
   Timer? _helloTimer;
   Timer? _throttle;
   DateTime _lastSent = DateTime.fromMillisecondsSinceEpoch(0);
+  DateTime _holdUntil = DateTime.fromMillisecondsSinceEpoch(0);
+  bool _loading = false;
   String _lastKey = '';
   PlaybackState? _sent;
   late final _ConnectRemote _remote = _ConnectRemote(this);
@@ -105,6 +112,11 @@ class ConnectController extends Notifier<ConnectState> {
   ConnectState build() {
     final client = ref.watch(realtimeClientProvider);
     _client = client;
+    // A new signed-in session starts clean (nothing published or held from the last one).
+    _sent = null;
+    _loading = false;
+    _helloPending = false;
+    _holdUntil = DateTime.fromMillisecondsSinceEpoch(0);
     if (client == null) return const ConnectState();
     final subs = <StreamSubscription<Object?>>[
       client.messages.listen(_onMessage),
@@ -117,6 +129,8 @@ class ConnectController extends Notifier<ConnectState> {
     subs.add(player.states.listen(_onLocalState));
     subs.add(player.positions.listen(_onLocalPosition));
     final remotes = ref.read(playbackRemoteProvider.notifier);
+    final view = ref.read(remoteNowPlayingProvider.notifier);
+    listenSelf((_, _) => _scheduleView());
     ref.onDispose(() {
       for (final s in subs) {
         unawaited(s.cancel());
@@ -127,6 +141,7 @@ class ConnectController extends Notifier<ConnectState> {
       scheduleMicrotask(() {
         try {
           remotes.clear(_remote);
+          view.set(null);
         } on Object {
           // The whole container went away.
         }
@@ -185,6 +200,32 @@ class ConnectController extends Notifier<ConnectState> {
     }
   }
 
+  bool _viewPending = false;
+
+  /// The player bar and mini player show the other device's track, state and position.
+  void _scheduleView() {
+    if (_viewPending) return;
+    _viewPending = true;
+    scheduleMicrotask(() {
+      _viewPending = false;
+      if (!ref.mounted) return;
+      final s = state;
+      final pb = s.playback;
+      ref
+          .read(remoteNowPlayingProvider.notifier)
+          .set(
+            !s.isRemote || pb == null
+                ? null
+                : RemoteNowPlaying(
+                    track: s.remoteTrack,
+                    playing: pb.playing,
+                    positionMs: pb.positionMs,
+                    atMs: _client?.localFor(pb.serverTimeMs) ?? pb.serverTimeMs,
+                  ),
+          );
+    });
+  }
+
   /// Shows the active remote device in the player (or gives local control back).
   void _syncRemoteMode() {
     final remotes = ref.read(playbackRemoteProvider.notifier);
@@ -218,17 +259,28 @@ class ConnectController extends Notifier<ConnectState> {
     final dur = tracks[at].durationMs;
     if (dur > 0 && pos > dur) pos = dur;
     _lastKey = '';
-    await _player.playTracksAt(
-      tracks,
-      start: at,
-      position: Duration(milliseconds: pos),
-      play: st.playing,
-    );
-    if ((st.volume - _player.state.volume).abs() > 0.001) await _player.setVolume(st.volume.clamp(0.0, 1.0));
+    // Nothing goes out until the queue is loaded at the right position (no `pos=0` takeover).
+    _loading = true;
+    try {
+      await _player.playTracksAt(
+        tracks,
+        start: at,
+        position: Duration(milliseconds: pos),
+        play: st.playing,
+      );
+      if ((st.volume - _player.state.volume).abs() > 0.001) await _player.setVolume(st.volume.clamp(0.0, 1.0));
+    } finally {
+      _loading = false;
+    }
+    if (!ref.mounted) return;
+    _lastKey = _key(_player.state);
+    _scheduleUpdate();
   }
 
   Future<void> _onCommand(RemoteCommand c) async {
     if (state.suspended) return;
+    // A transfer away arrives as Pause followed by the new Playback: let that land first.
+    _hold();
     ref.read(playbackRemoteProvider.notifier).clear(_remote);
     final p = _player;
     switch (c) {
@@ -283,9 +335,17 @@ class ConnectController extends Notifier<ConnectState> {
     if ((p.position.inMilliseconds - expected).abs() > 2500) _scheduleUpdate();
   }
 
+  void _hold() {
+    final until = DateTime.now().add(connectCommandHold);
+    if (until.isAfter(_holdUntil)) _holdUntil = until;
+  }
+
   void _scheduleUpdate() {
     if (_throttle?.isActive ?? false) return;
-    final wait = connectUpdateThrottle - DateTime.now().difference(_lastSent);
+    final now = DateTime.now();
+    var wait = connectUpdateThrottle - now.difference(_lastSent);
+    final held = _holdUntil.difference(now);
+    if (held > wait) wait = held;
     if (wait <= Duration.zero) {
       _sendUpdate();
     } else {
@@ -312,7 +372,11 @@ class ConnectController extends Notifier<ConnectState> {
 
   void _sendUpdate() {
     final client = _client;
-    if (client == null || !client.connected || state.suspended || state.isRemote) return;
+    if (client == null || !client.connected || state.suspended || state.isRemote || _loading) return;
+    if (DateTime.now().isBefore(_holdUntil)) return _scheduleUpdate();
+    // Another device holds playback and this one is idle: nothing to claim.
+    final owner = state.playback?.deviceId;
+    if (owner != null && owner != state.myDeviceId && !_player.state.playing) return;
     final st = _snapshot();
     if (st == null) return;
     if (client.send(UpdatePlaybackMsg(st))) {
@@ -347,6 +411,9 @@ class ConnectController extends Notifier<ConnectState> {
       // Make sure the server has this device's exact position first.
       final st = _snapshot();
       if (st != null) client.send(UpdatePlaybackMsg(st));
+      // The pause below must not be published after the transfer (it would take playback back).
+      _throttle?.cancel();
+      _hold();
       unawaited(_player.pause());
     }
     return client.send(TransferMsg(deviceId));
@@ -455,4 +522,10 @@ class _ConnectRemote extends PlaybackRemote {
 
   @override
   Future<bool> enqueue(List<Track> tracks) async => false;
+
+  /// The sleep timer ran out on this device while it controls another: that one stops.
+  @override
+  void Function()? get sleep => () {
+    if (c.current.playback?.playing ?? false) c.toggleRemote();
+  };
 }

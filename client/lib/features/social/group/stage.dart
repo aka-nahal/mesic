@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/models/models.dart';
+import '../../../core/realtime/realtime_providers.dart';
 import '../../../core/router/routes.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/tokens.dart';
@@ -605,6 +606,10 @@ class SyncStatus extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final s = ref.watch(groupProvider);
+    // Idle = no socket at all (realtime off); only a lost link counts as offline.
+    final online = ref.watch(
+      realtimeStateProvider.select((r) => r.status != RealtimeStatus.waiting && r.status != RealtimeStatus.connecting),
+    );
     final t = context.text;
     final c = context.colors;
     final st = s.st;
@@ -615,18 +620,24 @@ class SyncStatus extends ConsumerWidget {
         Icons.how_to_vote_rounded,
         'Vote to ${vote.action.replaceAll('_', ' ')}: ${vote.votes} of ${vote.needed}',
       ),
+      _ when !online => (Icons.wifi_off_rounded, 'Reconnecting…'),
       _ when s.localPaused => (Icons.bedtime_rounded, 'Muted on this device · tap play to rejoin'),
       GroupState(mode: GroupMode.jam) when !s.isHost => (
         Icons.speaker_group_rounded,
         'Jam · the music plays on ${s.host?.name ?? 'the host'}’s device',
       ),
       GroupState(nowPlaying: null) => (Icons.queue_music_rounded, 'Waiting for songs'),
-      GroupState(state: PlayState.playing) => (
-        Icons.graphic_eq_rounded,
-        s.drift == null ? 'Syncing…' : 'In sync with everyone · ${s.drift!.abs()} ms',
-      ),
+      GroupState(state: PlayState.playing) => switch (syncPhase(online: online, drift: s.drift)) {
+        SyncPhase.inSync => (Icons.graphic_eq_rounded, 'In sync with everyone'),
+        SyncPhase.catchingUp => (Icons.sync_rounded, 'Catching up'),
+        SyncPhase.reconnecting => (Icons.wifi_off_rounded, 'Reconnecting…'),
+        SyncPhase.syncing => (Icons.sync_rounded, 'Syncing…'),
+      },
       _ => (Icons.pause_circle_outline_rounded, 'Paused for everyone'),
     };
+    // The number changes every correction tick: it is shown but doesn't re-key the switcher.
+    final showDrift = icon == Icons.graphic_eq_rounded || text == 'Catching up';
+    final detail = showDrift && s.drift != null ? ' · ${s.drift!.abs()} ms' : '';
     return AnimatedSwitcher(
       duration: Motion.medium,
       child: Row(
@@ -637,7 +648,7 @@ class SyncStatus extends ConsumerWidget {
           const SizedBox(width: Space.xs + 2),
           Flexible(
             child: Text(
-              text,
+              '$text$detail',
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: t.label.copyWith(color: vote != null ? c.accent : c.textSecondary),

@@ -6,6 +6,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mesic/core/models/models.dart';
 import 'package:mesic/core/realtime/clock_sync.dart';
+import 'package:mesic/core/realtime/realtime_client.dart';
 
 Map<String, Object?> _action(SyncAction a) => switch (a) {
   SyncNone() => {'kind': 'none'},
@@ -146,6 +147,30 @@ void main() {
       c.reset();
       expect(c.known, isFalse);
       expect(c.offsetMs, 0);
+    });
+
+    test('a new connection drops the old probes but keeps the offset until new ones come', () {
+      final c = ClockEstimator();
+      // Old link: fast probes, server 5000 ms ahead.
+      for (var i = 0; i < 5; i++) {
+        c.add(ClockSample(i * 100, 5005 + i * 100, 10 + i * 100));
+      }
+      expect(c.offsetMs, 5000);
+      c.startOver();
+      expect(c.samples, isEmpty);
+      expect(c.known, isTrue);
+      expect(c.offsetMs, 5000, reason: 'no jump while reconnecting');
+      // New link is slower and the offset moved: the old fast samples must not win.
+      c.add(const ClockSample(10000, 15300, 10200));
+      expect(c.offsetMs, 5200);
+    });
+
+    test('the socket clock is monotonic', () async {
+      final now = RealtimeClient.monotonicNow();
+      final a = now();
+      expect((a - DateTime.now().millisecondsSinceEpoch).abs(), lessThan(50));
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(now() - a, greaterThanOrEqualTo(19));
     });
 
     test('keeps a bounded window', () {

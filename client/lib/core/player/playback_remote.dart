@@ -3,6 +3,7 @@
 // track taps) act on it instead of only the local engine. Port of the old client's
 // `playback.remote` (app/src/lib/playback.svelte.ts). Installed by core/realtime (Connect)
 // and features/social (group sessions); null means plain local playback.
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../models/models.dart';
@@ -46,5 +47,48 @@ class PlaybackRemoteNotifier extends Notifier<PlaybackRemote?> {
   /// Clears [remote] only if it is still the installed one.
   void clear(PlaybackRemote remote) {
     if (identical(state, remote)) state = null;
+  }
+}
+
+/// What another device plays while this one controls it (Connect), for the player bar, mini
+/// player and seek bar; null = they show the local player.
+@immutable
+class RemoteNowPlaying {
+  const RemoteNowPlaying({required this.track, required this.playing, required this.positionMs, required this.atMs});
+  final Track? track;
+  final bool playing;
+
+  /// Position at local time [atMs] (ms since epoch).
+  final int positionMs;
+  final int atMs;
+
+  Duration positionAt(int nowMs) {
+    final p = playing ? positionMs + (nowMs - atMs).clamp(0, 1 << 31) : positionMs;
+    final d = track?.durationMs ?? 0;
+    return Duration(milliseconds: d > 0 && p > d ? d : p);
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is RemoteNowPlaying &&
+      other.track?.id == track?.id &&
+      other.playing == playing &&
+      other.positionMs == positionMs &&
+      other.atMs == atMs;
+
+  @override
+  int get hashCode => Object.hash(track?.id, playing, positionMs, atMs);
+}
+
+final remoteNowPlayingProvider = NotifierProvider<RemoteNowPlayingNotifier, RemoteNowPlaying?>(
+  RemoteNowPlayingNotifier.new,
+);
+
+class RemoteNowPlayingNotifier extends Notifier<RemoteNowPlaying?> {
+  @override
+  RemoteNowPlaying? build() => null;
+
+  void set(RemoteNowPlaying? v) {
+    if (v != state) state = v;
   }
 }

@@ -175,11 +175,23 @@ class PlayerController {
   double _fadeFactor = 1.0;
   bool _switching = false;
 
+  /// The tier the running mid-track swap is loading (a newer choice supersedes it).
+  Tier? _swapTarget;
+
+  /// Volume to come back to on unmute.
+  double _unmuted = 0.7;
+  Timer? _persistTimer;
+
   /// Auto's own ceiling after stalls (null = none).
   Tier? _autoCap;
   final List<DateTime> _stalls = [];
   DateTime? _lastStall;
   Timer? _stallTimer;
+  Timer? _recoverTimer;
+
+  /// Buffering right after a load, seek or track change is expected, not a stall.
+  DateTime _stallGraceUntil = DateTime.fromMillisecondsSinceEpoch(0);
+  static const _stallGrace = Duration(seconds: 3);
 
   DateTime? _sleepAt;
   bool _sleepEndOfTrack = false;
@@ -193,6 +205,10 @@ class PlayerController {
 
   /// Fade-out before the sleep timer pauses.
   Duration sleepFade = const Duration(seconds: 8);
+
+  /// The sleep timer ran out while a group session or another Connect device drives playback:
+  /// stops this device's part there too (PlaybackRemote.sleep).
+  void Function()? sleepRemote;
 
   /// Auto steps down a tier when one stall lasts this long...
   Duration stallTimeout = const Duration(seconds: 4);
@@ -246,8 +262,9 @@ class PlayerController {
 
   // ---------- queue actions ----------
 
-  /// Replaces the queue with [tracks] and plays from [start] (optionally shuffled).
-  Future<void> playTracks(List<Track> tracks, {int start = 0, bool shuffle = false}) async {
+  /// Replaces the queue with [tracks] and plays from [start] (optionally shuffled). Shuffled
+  /// without a [start] begins on a random track.
+  Future<void> playTracks(List<Track> tracks, {int? start, bool shuffle = false}) async {
     if (tracks.isEmpty) return;
     _report(finished: false);
     _q.setTracks(tracks, start: start, shuffle: shuffle);
@@ -386,6 +403,11 @@ class PlayerController {
 
   Future<void> play() async {
     if (_q.current == null || _playing) return;
+    if (!_engineLoaded && _buffering && !_stopped) {
+      // A load is under way (paused during it): it starts playing when it lands.
+      _playing = true;
+      return _changed(persist: false);
+    }
     if (!_engineLoaded || _stopped) {
       return _loadCurrent(_stopped ? Duration.zero : _restorePos, autoplay: true);
     }
@@ -401,6 +423,7 @@ class PlayerController {
     if (!_playing) return;
     _playing = false;
     _changed();
+    // During a load the engine has nothing to pause yet; the load honours [_playing].
     await _engine.pause();
   }
 
@@ -434,15 +457,23 @@ class PlayerController {
     }
     _position = to;
     _emitPosition();
+    _graceStalls();
     if (_needsResign(to)) return _reload(to, play: _playing);
     await _engine.seek(to);
   }
 
   Future<void> setVolume(double v) async {
     _volume = v.clamp(0.0, 1.0);
+    if (_volume > 0.02) _unmuted = _volume;
     await _applyVolume();
     _changed(persist: false);
+    // Saved shortly after the last change (a slider drag sends many), paused or not.
+    _persistTimer?.cancel();
+    _persistTimer = Timer(const Duration(milliseconds: 400), _persist);
   }
+
+  /// Mute, or back to the level before muting.
+  Future<void> toggleMute() => setVolume(_volume <= 0.02 ? _unmuted : 0);
 
   // ---------- quality ----------
 
@@ -530,8 +561,9 @@ class PlayerController {
   Future<void> _sleepNow() async {
     _sleepTimer = null;
     _sleepAt = null;
+    if (_playing) await _fadeTo(0, sleepFade);
+    sleepRemote?.call();
     if (_playing) {
-      await _fadeTo(0, sleepFade);
       await pause();
       _fadeFactor = 1;
       await _applyVolume();
@@ -560,7 +592,14 @@ class PlayerController {
     final loaded = _loaded;
     if (entry == null) return _changed(persist: false);
     final choice = _prefs.forNetwork(_network);
+    if (_switching && _swapTarget != null) {
+      // A swap is still loading: a different choice supersedes it (the latest pick wins).
+      _preloaded = null;
+      if (effectiveTier != _swapTarget) return _swapStream(entry);
+      return _changed(persist: false);
+    }
     if (!_engineLoaded || loaded == null || loaded.key != entry.key) {
+      // A track load is under way; it re-checks the tier when it lands.
       return _changed(persist: false);
     }
     // The preloaded next track was signed for the old tier.
@@ -584,17 +623,19 @@ class PlayerController {
   Future<void> _swapStream(QueueEntry entry) async {
     final seq = ++_loadSeq;
     _switching = true;
+    _swapTarget = effectiveTier;
     _changed(persist: false);
     try {
       final r = await _resolve(entry);
       if (seq != _loadSeq || _disposed) return;
-      final wasPlaying = _playing;
       // A short dip instead of a click: fade out, swap at the position reached, fade in.
-      if (wasPlaying) await _fadeTo(0, swapFade);
+      if (_playing) await _fadeTo(0, swapFade);
       if (seq != _loadSeq || _disposed) return;
-      final at = _engine.position;
+      // An earlier swap may be loading still: then the last position heard is the one to keep.
+      final at = _engineLoaded ? _engine.position : _position;
       _buffering = true;
       _engineLoaded = false;
+      _restorePos = at;
       _changed(persist: false);
       await _engine.load(
         EngineSource(key: entry.key, url: r.uri),
@@ -606,24 +647,59 @@ class PlayerController {
       _preloaded = null;
       _position = at;
       _lastPosMs = at.inMilliseconds;
+      _graceStalls();
       await _engine.setLoopOne(_q.repeat == QueueRepeat.one);
       await _applyVolume();
-      if (wasPlaying) await _engine.play();
+      // Play or pause as the user wants now (they may have paused during the swap).
+      if (_playing) {
+        await _engine.play();
+      } else {
+        await _engine.pause();
+      }
       _probe(r);
-      if (wasPlaying) await _fadeTo(1, swapFade);
+      if (_playing) await _fadeTo(1, swapFade);
     } catch (e) {
       if (seq == _loadSeq) _error = _message(e);
     } finally {
-      if (_fadeFactor != 1 && !_disposed) {
-        _fadeFactor = 1;
-        unawaited(_applyVolume());
-      }
       if (seq == _loadSeq) {
+        if (_fadeFactor != 1 && !_disposed) {
+          _fadeFactor = 1;
+          unawaited(_applyVolume());
+        }
         _buffering = false;
         _switching = false;
+        _swapTarget = null;
       }
       _changed(persist: false);
     }
+    if (seq == _loadSeq && _loaded != null) _recheckQuality(_loaded!);
+  }
+
+  /// After a load or swap lands: a choice made while it ran is applied now (the latest wins).
+  void _recheckQuality(_Resolved r) {
+    if (!identical(_loaded, r) || _switching || _disposed) return;
+    final q = r.quality;
+    if (r.tier != effectiveTier || q.choice != _prefs.forNetwork(_network) || q.network != _network) {
+      unawaited(_applyQuality());
+    }
+  }
+
+  /// Any track load, swap or user action ends a running swap (its flag must not linger).
+  void _endSwap() {
+    if (!_switching) return;
+    _switching = false;
+    _swapTarget = null;
+    if (_fadeFactor != 1) {
+      _fadeFactor = 1;
+      unawaited(_applyVolume());
+    }
+  }
+
+  /// Buffering is expected for a moment after a load, seek or track change: not a stall.
+  void _graceStalls() {
+    _stallGraceUntil = _now().add(_stallGrace);
+    _stallTimer?.cancel();
+    _stallTimer = null;
   }
 
   // ---------- internals ----------
@@ -675,12 +751,15 @@ class PlayerController {
     final entry = _q.currentEntry;
     if (entry == null) return;
     final seq = ++_loadSeq;
+    _endSwap();
     _stopped = false;
     _error = null;
     _recoveries = 0;
     _listenedMs = 0;
     _lastPosMs = start.inMilliseconds;
     _position = start;
+    // Until the engine has it, this is the position to show (not one restored at launch).
+    _restorePos = start;
     _buffered = Duration.zero;
     _startedAt = _now();
     _buffering = true;
@@ -702,9 +781,11 @@ class PlayerController {
       if (seq != _loadSeq || _disposed) return;
       _loaded = r;
       _engineLoaded = true;
+      _graceStalls();
       await _engine.setLoopOne(_q.repeat == QueueRepeat.one);
       await _applyVolume();
-      if (autoplay) {
+      // [autoplay] was the wish when the load began; a pause or play since then wins.
+      if (_playing) {
         await _engine.play();
       } else {
         await _engine.pause();
@@ -718,6 +799,7 @@ class PlayerController {
       if (seq == _loadSeq) _buffering = false;
       _changed();
     }
+    if (seq == _loadSeq && _loaded != null) _recheckQuality(_loaded!);
     unawaited(_preloadNext());
   }
 
@@ -726,6 +808,7 @@ class PlayerController {
     final entry = _q.currentEntry;
     if (entry == null) return;
     final seq = ++_loadSeq;
+    _endSwap();
     _buffering = true;
     _playing = play;
     _changed(persist: false);
@@ -733,6 +816,7 @@ class PlayerController {
       final r = await _resolve(entry);
       if (seq != _loadSeq || _disposed) return;
       _engineLoaded = false;
+      _restorePos = at;
       await _engine.load(
         EngineSource(key: entry.key, url: r.uri),
         position: at,
@@ -743,9 +827,10 @@ class PlayerController {
       _engineLoaded = true;
       _position = at;
       _lastPosMs = at.inMilliseconds;
+      _graceStalls();
       await _engine.setLoopOne(_q.repeat == QueueRepeat.one);
       await _applyVolume();
-      if (play) await _engine.play();
+      if (_playing) await _engine.play();
       _probe(r);
     } catch (e) {
       if (seq == _loadSeq) {
@@ -823,6 +908,8 @@ class PlayerController {
     _buffered = Duration.zero;
     _startedAt = _now();
     _recoveries = 0;
+    _graceStalls();
+    _maybeRecoverAuto();
     unawaited(_applyVolume());
     if (_loaded != null) _probe(_loaded!);
     if (_sleepEndOfTrack) {
@@ -840,6 +927,7 @@ class PlayerController {
     if (_sleepEndOfTrack) {
       // Sleep timer "end of track": stop here, ready to play the next song.
       _sleepEndOfTrack = false;
+      sleepRemote?.call();
       if (_q.advance(auto: false)) return _loadCurrent(Duration.zero, autoplay: false);
       return _stop();
     }
@@ -889,8 +977,16 @@ class PlayerController {
   /// The stream stopped to buffer mid-track. Auto steps down a tier when one stall drags on
   /// or they keep coming; fixed choices are left alone.
   void _onStall() {
-    if (!_playing || _switching || _position < const Duration(seconds: 1)) return;
     final now = _now();
+    if (!_playing || _switching || _position < const Duration(seconds: 1)) return;
+    if (_loaded?.url.downloaded ?? false) return; // a local file never stalls on the network
+    // Expected waits: just after a load, seek or track change, and the last seconds of a track
+    // (the engine moving on to the next one).
+    if (now.isBefore(_stallGraceUntil)) return;
+    final d = _duration;
+    if (d > Duration.zero && d - _position < _stallGrace) return;
+    // With plenty already downloaded ahead of the playhead, the network isn't the problem.
+    if (_buffered - _position > const Duration(seconds: 10) || (d > Duration.zero && _buffered >= d)) return;
     _lastStall = now;
     _stalls
       ..add(now)
@@ -914,6 +1010,12 @@ class PlayerController {
     playerTrace(() => 'auto steps down to $lower');
     _autoCap = lower;
     _stalls.clear();
+    // After a calm while, Auto goes back up (from the next track; [_maybeRecoverAuto]).
+    _recoverTimer?.cancel();
+    _recoverTimer = Timer(autoRecovery, () {
+      _maybeRecoverAuto();
+      if (_autoCap == null) _changed(persist: false);
+    });
     unawaited(_applyQuality());
   }
 
@@ -947,6 +1049,8 @@ class PlayerController {
   /// Stops on the current track, keeping the queue (Play restarts it).
   Future<void> _stop() async {
     _loadSeq++;
+    _endSwap();
+    _buffering = false;
     _stopped = true;
     _listenedMs = 0;
     _playing = false;
@@ -1009,6 +1113,8 @@ class PlayerController {
       _restorePos = Duration(milliseconds: (j['position'] as num?)?.toInt() ?? 0);
       final v = j['volume'];
       if (v is num) _volume = v.toDouble().clamp(0.0, 1.0);
+      final u = j['unmuted'];
+      if (u is num && u > 0.02) _unmuted = u.toDouble().clamp(0.0, 1.0);
     } catch (_) {
       _q = PlayQueue();
     }
@@ -1018,7 +1124,9 @@ class PlayerController {
   void _persist() {
     _lastSave = _now();
     unawaited(
-      _store.save({'queue': _q.toJson(), 'position': position.inMilliseconds, 'volume': _volume}).catchError((_) {}),
+      _store
+          .save({'queue': _q.toJson(), 'position': position.inMilliseconds, 'volume': _volume, 'unmuted': _unmuted})
+          .catchError((_) {}),
     );
   }
 
@@ -1071,6 +1179,10 @@ class PlayerController {
   /// Signed out: stop, forget the queue and the saved position.
   Future<void> reset() async {
     _loadSeq++;
+    _endSwap();
+    _buffering = false;
+    _autoCap = null;
+    _stalls.clear();
     _report(finished: false);
     _q = PlayQueue();
     _loaded = null;
@@ -1091,6 +1203,8 @@ class PlayerController {
     _disposed = true;
     _sleepTimer?.cancel();
     _stallTimer?.cancel();
+    _recoverTimer?.cancel();
+    _persistTimer?.cancel();
     for (final s in _subs) {
       await s.cancel();
     }

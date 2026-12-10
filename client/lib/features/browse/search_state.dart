@@ -9,6 +9,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/api/api_error.dart';
 import '../../core/auth/session.dart';
 import '../../core/models/models.dart';
+import '../collections/library/library_state.dart' show libraryAlbumsProvider;
 
 enum SearchFilter {
   all('All'),
@@ -129,7 +130,7 @@ class SearchNotifier extends Notifier<SearchState> {
     if (q.isEmpty) {
       _stop();
       _seq++;
-      state = SearchState(filter: state.filter == SearchFilter.lyrics ? SearchFilter.all : state.filter);
+      state = const SearchState();
       return;
     }
     state = state._with(query: q, loading: true, clearError: true, clearGenre: true);
@@ -162,7 +163,9 @@ class SearchNotifier extends Notifier<SearchState> {
       final results = withBestTop(await api.search(q, limit: 30, cancelToken: token), q);
       final lyrics = await lyricsF;
       if (!ref.mounted || seq != _seq) return;
-      state = state._with(results: results, resultsFor: q, lyrics: lyrics, loading: false, clearError: true);
+      final next = state._with(results: results, resultsFor: q, lyrics: lyrics, loading: false, clearError: true);
+      // A filter with nothing to show for this query falls back to All instead of an empty page.
+      state = next.availableFilters.contains(next.filter) ? next : next._with(filter: SearchFilter.all);
     } on CancelledException {
       // A newer query took over.
     } catch (e) {
@@ -174,6 +177,11 @@ class SearchNotifier extends Notifier<SearchState> {
   }
 
   void setFilter(SearchFilter f) => state = state._with(filter: f);
+
+  /// The Search page closed: the next visit starts on All (the query is kept).
+  void leave() {
+    if (ref.mounted && state.filter != SearchFilter.all) state = state._with(filter: SearchFilter.all);
+  }
 
   /// Opens (or with null closes) a genre from the browse grid.
   void openGenre(String? key) => state = key == null ? state._with(clearGenre: true) : state._with(genre: key);
@@ -322,9 +330,10 @@ List<Genre> buildGenres(Iterable<Album> albums) {
   return out;
 }
 
-/// The library's genres (from album tags; the API has no genre endpoint).
+/// The library's genres (from album tags; the API has no genre endpoint). Built from every
+/// album, paged in (the server caps a page at 500), shared with the Library's album list.
 final genresProvider = FutureProvider.autoDispose<List<Genre>>(
-  (ref) async => buildGenres(await ref.watch(apiProvider).albums(sort: 'newest', limit: 1000)),
+  (ref) async => buildGenres(await ref.watch(libraryAlbumsProvider.future)),
 );
 
 // ---------- keyboard navigation ----------

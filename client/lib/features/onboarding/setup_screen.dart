@@ -1,5 +1,5 @@
 // First-run setup after a new sign-in on this device ("Make it yours"): streaming and download
-// quality (QualitySettingsPanel), sharing what you play, then "You're all set". Shown once; Skip
+// quality (QualitySettingsPanel), downloads on Wi-Fi only, sharing what you play, then "You're all set". Shown once; Skip
 // counts as done. Everything here is in Settings too.
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/api/api_error.dart';
 import '../../core/auth/session.dart';
+import '../../core/offline/offline_providers.dart';
 import '../../core/router/routes.dart';
 import '../../core/storage/prefs.dart';
 import '../../core/theme/app_theme.dart';
@@ -80,6 +81,8 @@ class _ChoicesStep extends ConsumerWidget {
     final t = context.text;
     final privacy = ref.watch(privacyProvider);
     final share = privacy.value?.shareActivity;
+    final downloads = ref.watch(downloadsProvider);
+    final canDownload = ref.watch(downloadManagerProvider) != null;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -105,20 +108,35 @@ class _ChoicesStep extends ConsumerWidget {
           clipBehavior: Clip.antiAlias,
           child: Material(
             type: MaterialType.transparency,
-            child: SettingsSwitch(
-              icon: Icons.podcasts_rounded,
-              title: "Share what I'm playing with friends",
-              subtitle: 'People on this server who share too see it in Friends',
-              value: share ?? false,
-              onChanged: share == null
-                  ? null
-                  : (on) async {
-                      try {
-                        await ref.read(privacyProvider.notifier).setShare(on);
-                      } catch (e) {
-                        if (context.mounted) showToast(context, ApiException.from(e).message, error: true);
-                      }
-                    },
+            child: Column(
+              children: [
+                if (canDownload) ...[
+                  SettingsSwitch(
+                    icon: Icons.wifi_rounded,
+                    title: 'Download on Wi-Fi only',
+                    subtitle: 'Downloads wait for Wi-Fi instead of using mobile data',
+                    value: downloads.settings.wifiOnly,
+                    onChanged: (on) =>
+                        ref.read(downloadActionsProvider).setSettings(downloads.settings.copyWith(wifiOnly: on)),
+                  ),
+                  Divider(indent: Space.lg, endIndent: Space.lg, color: c.outline),
+                ],
+                SettingsSwitch(
+                  icon: Icons.podcasts_rounded,
+                  title: "Share what I'm playing with friends",
+                  subtitle: 'People on this server who share too see it in Friends',
+                  value: share ?? false,
+                  onChanged: share == null
+                      ? null
+                      : (on) async {
+                          try {
+                            await ref.read(privacyProvider.notifier).setShare(on);
+                          } catch (e) {
+                            if (context.mounted) showToast(context, ApiException.from(e).message, error: true);
+                          }
+                        },
+                ),
+              ],
             ),
           ),
         ),

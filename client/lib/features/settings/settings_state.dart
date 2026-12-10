@@ -73,17 +73,30 @@ class ScrobbleNotifier extends AsyncNotifier<ScrobbleStatus?> {
   }
 
   /// The Last.fm page to sign in at; it sends the browser back to `mesic://lastfm?token=`.
-  Future<Uri> lastfmAuthUrl() => ref
-      .read(apiProvider)
-      .request(
-        'GET',
-        'me/lastfm/auth-url',
-        query: {'cb': 'mesic://lastfm'},
-        parse: (o) => Uri.parse(asString(asJson(o)['url'])),
-      );
+  /// Marks a link flow as started: only then is a callback accepted (see [completeLastfm]).
+  Future<Uri> lastfmAuthUrl() async {
+    final url = await ref
+        .read(apiProvider)
+        .request(
+          'GET',
+          'me/lastfm/auth-url',
+          query: {'cb': 'mesic://lastfm'},
+          parse: (o) => Uri.parse(asString(asJson(o)['url'])),
+        );
+    await LastfmLinkFlow.begin(ref.read(sharedPreferencesProvider), _account());
+    return url;
+  }
 
-  /// Completes the Last.fm link from the callback token; returns the Last.fm user name.
-  Future<String> completeLastfm(String token) async {
+  String _account() {
+    final s = ref.read(sessionProvider);
+    return '${s.server}#${s.user?.id}';
+  }
+
+  /// Completes the Last.fm link from the callback token; returns the Last.fm user name, or
+  /// null when this app didn't start a link flow for this account in the last
+  /// [LastfmLinkFlow.ttl] (any web page can open a `mesic://lastfm` link: ignore those).
+  Future<String?> completeLastfm(String token) async {
+    if (!await LastfmLinkFlow.take(ref.read(sharedPreferencesProvider), _account())) return null;
     final name = await ref
         .read(apiProvider)
         .request('GET', 'me/lastfm/callback', query: {'token': token}, parse: (o) => asString(asJson(o)['name']));
@@ -91,6 +104,29 @@ class ScrobbleNotifier extends AsyncNotifier<ScrobbleStatus?> {
     return name;
   }
 }
+
+/// The one-shot "this device asked Last.fm to link" marker behind [ScrobbleNotifier.completeLastfm].
+abstract final class LastfmLinkFlow {
+  static const ttl = Duration(minutes: 15);
+
+  static Future<void> begin(SharedPreferences prefs, String account, {DateTime? now}) =>
+      prefs.setJson(PrefKeys.lastfmPending, {'account': account, 'at': (now ?? DateTime.now()).millisecondsSinceEpoch});
+
+  /// True (once) when a flow for [account] started less than [ttl] ago. Always clears it.
+  static Future<bool> take(SharedPreferences prefs, String account, {DateTime? now}) async {
+    final j = prefs.getJson(PrefKeys.lastfmPending);
+    await prefs.remove(PrefKeys.lastfmPending);
+    if (j == null || j['account'] != account) return false;
+    final at = DateTime.fromMillisecondsSinceEpoch((j['at'] as num?)?.toInt() ?? 0);
+    final age = (now ?? DateTime.now()).difference(at);
+    return !age.isNegative && age < ttl;
+  }
+}
+
+// ---------- share links ----------
+
+/// Public share links this user made (track, album, playlist), newest first.
+final shareLinksProvider = FutureProvider.autoDispose<List<ShareLink>>((ref) => ref.watch(apiProvider).shares());
 
 // ---------- autoplay ----------
 

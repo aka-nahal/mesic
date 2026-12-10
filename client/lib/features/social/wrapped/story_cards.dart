@@ -86,6 +86,9 @@ class CountUp extends StatelessWidget {
   );
 }
 
+/// "1 play", "12 plays", "1,204 plays".
+String playsText(int n) => '${_thousands(n)} ${n == 1 ? 'play' : 'plays'}';
+
 String _thousands(int n) {
   final s = n.toString();
   final b = StringBuffer();
@@ -271,7 +274,7 @@ class MinutesCard extends StatelessWidget {
               spacing: Space.x3,
               runSpacing: Space.lg,
               children: [
-                _MiniStat(value: w.totalPlays, label: 'plays'),
+                _MiniStat(value: w.totalPlays, label: w.totalPlays == 1 ? 'play' : 'plays'),
                 _MiniStat(value: w.daysActive, label: w.daysActive == 1 ? 'day with music' : 'days with music'),
               ],
             ),
@@ -338,7 +341,7 @@ class TopArtistCard extends StatelessWidget {
                 active: active,
                 delay: const Duration(milliseconds: 450),
                 child: Text(
-                  '${_thousands(top.plays)} plays · ${listeningTime(top.minutes).value} ${listeningTime(top.minutes).unit}',
+                  '${playsText(top.plays)} · ${listeningTime(top.minutes).value} ${listeningTime(top.minutes).unit}',
                   style: t.body.copyWith(color: _inkSoft()),
                 ),
               ),
@@ -368,7 +371,7 @@ class TopArtistCard extends StatelessWidget {
                             style: t.bodyStrong.copyWith(color: _ink),
                           ),
                         ),
-                        Text('${a.plays}', style: t.label.copyWith(color: _inkSoft())),
+                        Text(playsText(a.plays), style: t.label.copyWith(color: _inkSoft())),
                       ],
                     ),
                   ),
@@ -479,7 +482,7 @@ class TopSongsCard extends ConsumerWidget {
                             style: (i == 0 ? t.title : t.bodyStrong).copyWith(color: _ink, fontWeight: FontWeight.w800),
                           ),
                           Text(
-                            '${s.track.artist} · ${s.plays} plays',
+                            '${s.track.artist} · ${playsText(s.plays)}',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: t.caption.copyWith(color: _inkSoft()),
@@ -551,7 +554,7 @@ class GenresCard extends StatelessWidget {
                           overflow: TextOverflow.ellipsis,
                         ),
                       ),
-                      Text('${g.plays} plays', style: t.caption.copyWith(color: _inkSoft())),
+                      Text(playsText(g.plays), style: t.caption.copyWith(color: _inkSoft())),
                     ],
                   ),
                   const SizedBox(height: Space.xs),

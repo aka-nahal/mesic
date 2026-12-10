@@ -29,13 +29,7 @@ Future<bool> showSmartRulesEditor(
 }
 
 class SmartRulesEditor extends StatefulWidget {
-  const SmartRulesEditor({
-    super.key,
-    this.rules,
-    this.askName = false,
-    this.saveLabel = 'Save',
-    required this.onSave,
-  });
+  const SmartRulesEditor({super.key, this.rules, this.askName = false, this.saveLabel = 'Save', required this.onSave});
   final Object? rules;
   final bool askName;
   final String saveLabel;
@@ -108,7 +102,11 @@ class _SmartRulesEditorState extends State<SmartRulesEditor> {
             children: [
               Text('Match', style: t.label),
               const SizedBox(width: Space.sm),
-              Pill(label: 'All rules', selected: _form.match == 'all', onTap: () => setState(() => _form.match = 'all')),
+              Pill(
+                label: 'All rules',
+                selected: _form.match == 'all',
+                onTap: () => setState(() => _form.match = 'all'),
+              ),
               const SizedBox(width: Space.sm),
               Pill(label: 'Any rule', selected: _form.match == 'any', onTap: () => setState(() => _form.match = 'any')),
             ],

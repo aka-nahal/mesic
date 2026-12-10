@@ -48,7 +48,7 @@ final routerProvider = Provider<GoRouter>((ref) {
     redirect: (context, state) {
       final uri = state.uri;
       // mesic://join/CODE and friends: the host is the first path segment.
-      if (uri.scheme == 'mesic') return '/${uri.host}${uri.path}';
+      if (uri.scheme == 'mesic') return '/${uri.host}${uri.path}${uri.hasQuery ? '?${uri.query}' : ''}';
       final atLogin = uri.path == AppRoutes.login;
       if (!signedIn.value) {
         if (atLogin) return null;
@@ -60,7 +60,8 @@ final routerProvider = Provider<GoRouter>((ref) {
         return (from != null && from.startsWith('/') && !from.startsWith(AppRoutes.login)) ? from : AppRoutes.home;
       }
       // First-run setup after a new sign-in on this device (features/onboarding/setup_screen.dart).
-      if (uri.path != AppRoutes.setup && (ref.read(sharedPreferencesProvider).getBool(PrefKeys.setupPending) ?? false)) {
+      if (uri.path != AppRoutes.setup &&
+          (ref.read(sharedPreferencesProvider).getBool(PrefKeys.setupPending) ?? false)) {
         final from = uri.path == AppRoutes.home ? null : uri.toString();
         return from == null ? AppRoutes.setup : '${AppRoutes.setup}?from=${Uri.encodeComponent(from)}';
       }
@@ -72,7 +73,10 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(path: AppRoutes.calibrate, pageBuilder: (context, state) => _fade(state, const CalibrateScreen())),
       ShellRoute(
         navigatorKey: shellNavigatorKey,
-        builder: (context, state, child) => AppShell(location: state.uri.path, child: OfflineBanner(child: child)),
+        builder: (context, state, child) => AppShell(
+          location: state.uri.path,
+          child: OfflineBanner(child: child),
+        ),
         routes: [
           _r(AppRoutes.home, (s) => const HomeScreen()),
           _r(AppRoutes.search, (s) => const SearchScreen()),
@@ -104,10 +108,11 @@ int _id(GoRouterState s) => int.tryParse(s.pathParameters['id'] ?? '') ?? -1;
 GoRoute _r(String path, Widget Function(GoRouterState) build) =>
     GoRoute(path: path, pageBuilder: (context, state) => _fade(state, build(state)));
 
-/// Shared page transition: a quick fade with a slight rise. Keyed by the full location so
-/// pushing /album/1 over /album/2 animates.
+/// Shared page transition: a quick fade with a slight rise. Keyed by go_router's per-match
+/// page key, which stays unique when the same location is pushed more than once (a
+/// location-based key made the navigator assert on duplicate keys).
 Page<void> _fade(GoRouterState state, Widget child) => CustomTransitionPage<void>(
-  key: ValueKey(state.uri.toString()),
+  key: state.pageKey,
   name: state.name,
   child: child,
   transitionDuration: Motion.medium,

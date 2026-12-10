@@ -44,7 +44,11 @@ class AppShell extends ConsumerWidget {
       child: SocialHost(
         child: _ShellShortcuts(
           child: desktop
-              ? _DesktopShell(location: location, child: child)
+              // Toasts (window-level overlays) keep clear of the desktop player bar.
+              ? ChromeInsets(
+                  bottom: PlayerBar.height,
+                  child: _DesktopShell(location: location, child: child),
+                )
               : _PhoneShell(location: location, child: child),
         ),
       ),

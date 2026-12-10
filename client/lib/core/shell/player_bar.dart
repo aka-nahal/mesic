@@ -53,7 +53,9 @@ class _NowPlaying extends ConsumerWidget {
             child: Icon(Icons.music_note_rounded, color: c.textTertiary),
           ),
           const SizedBox(width: Space.md),
-          Text('Nothing playing', style: t.bodySmall),
+          Flexible(
+            child: Text('Nothing playing', maxLines: 1, overflow: TextOverflow.ellipsis, style: t.bodySmall),
+          ),
         ],
       );
     }
@@ -84,6 +86,7 @@ class _NowPlaying extends ConsumerWidget {
                 onTap: () => context.openArtist(track.artistId),
                 child: Text(track.artist, maxLines: 1, overflow: TextOverflow.ellipsis, style: t.bodySmall),
               ),
+              const RemoteBadge(), // "Playing on …" / "Group session …"
             ],
           ),
         ),
@@ -109,7 +112,10 @@ class _Center extends ConsumerWidget {
     final s = ref.watch(playerProvider);
     final p = ref.read(playerProvider.notifier);
     final c = context.colors;
-    final has = s.hasTrack;
+    // Another device plays (Connect): show its state, not the idle local player.
+    final remote = ref.watch(remoteNowPlayingProvider);
+    final has = remote != null ? remote.track != null : s.hasTrack;
+    final playing = remote?.playing ?? s.playing;
     return Column(
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
@@ -135,13 +141,13 @@ class _Center extends ConsumerWidget {
             ),
             const SizedBox(width: Space.sm),
             PlayButton(
-              playing: s.playing,
-              buffering: s.buffering,
+              playing: playing,
+              buffering: remote == null && s.buffering,
               size: 40,
               color: c.textPrimary,
               iconColor: c.background,
               onPressed: has ? p.toggle : null,
-              tooltip: s.playing ? 'Pause (Space)' : 'Play (Space)',
+              tooltip: playing ? 'Pause (Space)' : 'Play (Space)',
             ),
             const SizedBox(width: Space.sm),
             CircleIconButton(
@@ -175,30 +181,44 @@ class _Right extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final c = context.colors;
     final q = ref.watch(currentQualityProvider);
     final volume = ref.watch(playerProvider.select((s) => s.volume));
     final expanded = ref.watch(nowPlayingPanelProvider);
-    final p = ref.read(playerProvider.notifier);
     final trackId = ref.watch(currentTrackProvider)?.id;
     final lyrics = trackId == null ? null : ref.watch(lyricsProvider(trackId));
     final noLyrics = lyrics != null && lyrics.hasValue && !lyrics.isLoading && lyrics.value == null;
+    // Narrow windows (900-1100 px) leave this section ~240 px: the volume slider goes first
+    // (the mute button stays), then the lyrics button.
+    return LayoutBuilder(builder: (context, box) => _row(context, ref, box.maxWidth, q, volume, expanded, noLyrics));
+  }
+
+  Widget _row(
+    BuildContext context,
+    WidgetRef ref,
+    double width,
+    StreamQuality? q,
+    double volume,
+    bool expanded,
+    bool noLyrics,
+  ) {
+    final c = context.colors;
+    final p = ref.read(playerProvider.notifier);
+    final showSlider = width >= 300;
+    final showLyrics = width >= 200;
     return Row(
       mainAxisAlignment: MainAxisAlignment.end,
       children: [
-        if (q != null)
-          Flexible(
-            child: LiveQualityChip(dense: true, onTap: () => showQualitySheet(context)),
-          ),
+        if (q != null) Flexible(child: LiveQualityChip(dense: true, onTap: () => showQualitySheet(context))),
         const SizedBox(width: Space.xs),
-        CircleIconButton(
-          icon: Icons.lyrics_outlined,
-          size: 34,
-          iconSize: 19,
-          iconColor: c.textSecondary,
-          tooltip: noLyrics ? 'No lyrics for this song' : 'Lyrics',
-          onPressed: noLyrics ? null : () => context.open(AppRoutes.lyrics),
-        ),
+        if (showLyrics)
+          CircleIconButton(
+            icon: Icons.lyrics_outlined,
+            size: 34,
+            iconSize: 19,
+            iconColor: c.textSecondary,
+            tooltip: noLyrics ? 'No lyrics for this song' : 'Lyrics',
+            onPressed: noLyrics ? null : () => context.open(AppRoutes.lyrics),
+          ),
         CircleIconButton(
           icon: Icons.queue_music_rounded,
           size: 34,
@@ -216,16 +236,17 @@ class _Right extends ConsumerWidget {
           iconSize: 19,
           iconColor: c.textSecondary,
           tooltip: volume == 0 ? 'Unmute' : 'Mute',
-          onPressed: () => p.setVolume(volume == 0 ? 0.7 : 0),
+          onPressed: p.toggleMute,
         ),
-        SizedBox(
-          width: 96,
-          child: SliderTheme(
-            data: SliderTheme.of(context)
-                .copyWith(trackHeight: 3, thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 5)),
-            child: Slider(value: volume, onChanged: p.setVolume),
+        if (showSlider)
+          SizedBox(
+            width: 96,
+            child: SliderTheme(
+              data: SliderTheme.of(context)
+                  .copyWith(trackHeight: 3, thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 5)),
+              child: Slider(value: volume, onChanged: p.setVolume),
+            ),
           ),
-        ),
         CircleIconButton(
           icon: expanded ? Icons.close_fullscreen_rounded : Icons.open_in_full_rounded,
           size: 34,

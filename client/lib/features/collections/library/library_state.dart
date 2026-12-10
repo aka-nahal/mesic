@@ -149,7 +149,19 @@ class LibraryViewSettings extends Notifier<LibraryView> {
 
 // ---------- sorting / filtering ----------
 
-int _cmp(String a, String b) => a.toLowerCase().compareTo(b.toLowerCase());
+/// A-Z collation shared by the name sorts and the scrubber: by index letter ('#' first),
+/// then by the name without a leading "The " with accents folded. Sorting and
+/// [letterIndex] must agree or the scrubber jumps to the wrong rows.
+String collationKey(String name) {
+  final rank = alphabet.indexOf(indexLetter(name)).toString().padLeft(2, '0');
+  return '$rank${sortName(name).toUpperCase().split('').map(_fold).join()}';
+}
+
+/// Compares by [collationKey], computing each key once.
+Comparator<T> _byName<T>(Iterable<T> items, String Function(T) name) {
+  final keys = <T, String>{for (final x in items) x: collationKey(name(x))};
+  return (a, b) => keys[a]!.compareTo(keys[b]!);
+}
 
 /// Name without a leading "The " (how people look artists up).
 String sortName(String s) {
@@ -165,7 +177,7 @@ bool _matches(String haystack, String q) {
 
 List<Playlist> sortPlaylists(List<Playlist> list, PlaylistSort sort, Id? me, {String query = ''}) {
   final out = list.where((p) => _matches('${p.name} ${p.owner}', query)).toList();
-  int byName(Playlist a, Playlist b) => _cmp(a.name, b.name);
+  final byName = _byName<Playlist>(out, (p) => p.name);
   out.sort(switch (sort) {
     PlaylistSort.name => byName,
     PlaylistSort.songs => (a, b) => b.trackCount != a.trackCount ? b.trackCount.compareTo(a.trackCount) : byName(a, b),
@@ -187,10 +199,12 @@ List<Album> sortAlbums(List<Album> list, AlbumSort sort, {String query = ''}) {
     case AlbumSort.recent:
       break;
     case AlbumSort.name:
-      out.sort((a, b) => cmp(_cmp(a.title, b.title), a, b));
+      final byTitle = _byName<Album>(out, (a) => a.title);
+      out.sort((a, b) => cmp(byTitle(a, b), a, b));
     case AlbumSort.artist:
+      final byArtist = _byName<Album>(out, (a) => a.artist);
       out.sort((a, b) {
-        final r = _cmp(sortName(a.artist), sortName(b.artist));
+        final r = byArtist(a, b);
         return cmp(r != 0 ? r : (b.year ?? 0).compareTo(a.year ?? 0), a, b);
       });
     case AlbumSort.year:
@@ -201,7 +215,7 @@ List<Album> sortAlbums(List<Album> list, AlbumSort sort, {String query = ''}) {
 
 List<Artist> sortArtists(List<Artist> list, ArtistSort sort, {String query = ''}) {
   final out = list.where((a) => _matches(a.name, query)).toList();
-  int byName(Artist a, Artist b) => _cmp(sortName(a.name), sortName(b.name));
+  final byName = _byName<Artist>(out, (a) => a.name);
   out.sort(switch (sort) {
     ArtistSort.name => byName,
     ArtistSort.albums => (a, b) => b.albumCount != a.albumCount ? b.albumCount.compareTo(a.albumCount) : byName(a, b),

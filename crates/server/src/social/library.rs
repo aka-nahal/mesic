@@ -292,20 +292,97 @@ pub async fn search_lyrics(
     .await?;
     let mut tracks: std::collections::HashMap<Id, Track> =
         rows.iter().map(track_row).map(|t| (t.id, t)).collect();
-    Ok(Json(
-        hits.into_iter()
-            .filter_map(|(id, snip)| {
-                Some(LyricsHit {
-                    track: tracks.remove(&id)?,
-                    snippet: strip_lrc_tags(&snip),
-                })
-            })
-            .collect(),
-    ))
+    let mut out = Vec::with_capacity(hits.len());
+    for (id, snip) in hits {
+        let Some(track) = tracks.remove(&id) else {
+            continue;
+        };
+        let mut snippet = strip_lrc_tags(&snip);
+        if snippet.is_empty() {
+            // The excerpt was all LRC header (`[ti:…]`): quote the first lyric line that
+            // matches instead, or leave the song out when only its header did.
+            let lyrics: Option<String> =
+                sqlx::query_scalar("SELECT lyrics FROM tracks_fts WHERE rowid = ?")
+                    .bind(id)
+                    .fetch_optional(&st.db)
+                    .await?;
+            match lyrics.as_deref().and_then(|l| matching_line(l, &text)) {
+                Some(line) => snippet = line,
+                None => continue,
+            }
+        }
+        out.push(LyricsHit { track, snippet });
+    }
+    Ok(Json(out))
 }
 
-/// Removes `[mm:ss.xx]` time tags from an excerpt.
+/// The first lyric line (not an LRC header) containing `query`, without time tags and with
+/// the match marked `[` `]` like an FTS snippet.
+fn matching_line(lyrics: &str, query: &str) -> Option<String> {
+    let q = query.to_lowercase();
+    lyrics
+        .lines()
+        .filter(|l| !is_lrc_header(l, false))
+        .map(strip_lrc_tags)
+        .find_map(|l| {
+            let lower = l.to_lowercase();
+            let i = lower.find(&q)?;
+            // Mark the match when lowercasing kept byte offsets (it does for most text).
+            Some(
+                if lower.len() == l.len()
+                    && l.is_char_boundary(i)
+                    && l.is_char_boundary(i + q.len())
+                {
+                    format!("{}[{}]{}", &l[..i], &l[i..i + q.len()], &l[i + q.len()..])
+                } else {
+                    l
+                },
+            )
+        })
+}
+
+/// LRC header lines (`[ti:Title]`, `[ar:Artist]`, `[offset:+120]`) are metadata, not lyrics.
+/// The excerpt may start inside one (`ti:[Morning] Blue]`), and matches inside are marked with
+/// `[` `]` as well, so only the key is looked at.
+fn is_lrc_header(line: &str, first: bool) -> bool {
+    let l = line.trim().trim_start_matches('…').trim_start();
+    let body = match l.strip_prefix('[') {
+        Some(b) => b,
+        None if first && (l.ends_with(']') || l.ends_with('…')) => l,
+        None => return false,
+    };
+    let Some((key, _)) = body.split_once(':') else {
+        return false;
+    };
+    const KEYS: [&str; 13] = [
+        "ti", "ar", "al", "au", "by", "re", "ve", "length", "offset", "tool", "la", "id", "#",
+    ];
+    KEYS.contains(&key.trim_matches(['[', ']']).to_ascii_lowercase().as_str())
+}
+
+/// Removes LRC header lines and `[mm:ss.xx]` time tags from an excerpt.
 fn strip_lrc_tags(s: &str) -> String {
+    let lyrics: Vec<&str> = s
+        .lines()
+        .enumerate()
+        .filter(|(i, l)| !is_lrc_header(l, *i == 0))
+        .map(|(_, l)| l)
+        .collect();
+    let s = lyrics.join("\n");
+    let time_char = |c: char| c.is_ascii_digit() || c == ':' || c == '.';
+    // The excerpt may start or end inside a time tag: `…48]Line 2`, `Line 1 [00:0…`.
+    let mut s = s.as_str();
+    if let Some(body) = s.trim_start_matches('…').split_once(']').map(|(a, _)| a) {
+        if !body.is_empty() && body.chars().all(time_char) {
+            s = &s[s.find(']').map_or(0, |j| j + 1)..];
+        }
+    }
+    if let Some(i) = s.rfind('[') {
+        let tail = s[i + 1..].trim_end_matches('…');
+        if !s[i..].contains(']') && tail.chars().all(time_char) {
+            s = &s[..i];
+        }
+    }
     let mut out = String::with_capacity(s.len());
     let mut rest = s;
     while let Some(i) = rest.find('[') {
@@ -338,6 +415,38 @@ mod tests {
         assert_eq!(
             super::strip_lrc_tags("[00:12.50]Hello [wor]ld\n[01:00]x [42]"),
             "Hello [wor]ld x [42]"
+        );
+    }
+
+    #[test]
+    fn drops_lrc_header_lines() {
+        let snip = "ti:[Morning] Blue]\n[ar:Amber Coast]\n[offset:+20]\n[00:01.00]Line 1 of [Morning] Blue";
+        assert_eq!(super::strip_lrc_tags(snip), "Line 1 of [Morning] Blue");
+        assert_eq!(
+            super::strip_lrc_tags("…[al:Big]\n[00:02]Real [big] words"),
+            "Real [big] words"
+        );
+        // Cut-off time tags at either end.
+        assert_eq!(super::strip_lrc_tags("…48]\n[Line 2] of…"), "[Line 2] of…");
+        assert_eq!(
+            super::strip_lrc_tags("a [line] here\n[00:1…"),
+            "a [line] here"
+        );
+        // Only a header in the excerpt: nothing of it is shown.
+        assert_eq!(super::strip_lrc_tags("[ti:[Morning] …"), "");
+        let lrc = "[ti:Morning Blue]\n[ar:Amber Coast]\n[00:00.00]Line 1 of Morning Blue";
+        assert_eq!(
+            super::matching_line(lrc, "morning").as_deref(),
+            Some("Line 1 of [Morning] Blue")
+        );
+        assert_eq!(
+            super::matching_line("[ti:Morning]\n[00:01]la la", "morning"),
+            None
+        );
+        // Lyrics that merely contain a colon stay.
+        assert_eq!(
+            super::strip_lrc_tags("[00:03]Time: [now] or never"),
+            "Time: [now] or never"
         );
     }
 }

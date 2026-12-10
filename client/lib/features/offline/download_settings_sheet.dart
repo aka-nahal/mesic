@@ -4,7 +4,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../../core/auth/session.dart';
 import '../../core/models/models.dart';
 import '../../core/offline/offline_providers.dart';
 import '../../core/player/player_providers.dart';
@@ -30,7 +29,9 @@ class DownloadSettingsPanel extends ConsumerWidget {
     final s = snap.settings;
     final actions = ref.read(downloadActionsProvider);
     final choice = ref.watch(qualityPrefsProvider.select((p) => p.download));
-    final originalAllowed = ref.watch(currentUserProvider.select((u) => u?.allowOriginal)) ?? true;
+    // One source of truth with Settings and the player: what the server allows.
+    final originalAllowed = ref.watch(originalDownloadsAllowedProvider);
+    final effective = resolveDownloadTier(QualityPrefs(download: choice), originalAllowed: originalAllowed);
     void update(DownloadSettings next) => actions.setSettings(next);
 
     Widget label(String text) => Padding(
@@ -60,7 +61,7 @@ class DownloadSettingsPanel extends ConsumerWidget {
                 if (tier != Tier.original || originalAllowed)
                   Pill(
                     label: tier == Tier.original ? 'Lossless / original' : '${tier.label} · ${tier.kbps} kbps',
-                    selected: resolveDownloadTier(QualityPrefs(download: choice)) == tier,
+                    selected: effective == tier,
                     onTap: () => ref.read(qualityPrefsProvider.notifier).setDownload(TierChoice.fromTier(tier)),
                   ),
             ],
@@ -68,7 +69,12 @@ class DownloadSettingsPanel extends ConsumerWidget {
         ),
         Padding(
           padding: const EdgeInsets.fromLTRB(Space.xxl, Space.sm, Space.xxl, 0),
-          child: Text('Applies to new downloads. Higher quality takes more space.', style: t.caption),
+          child: Text(
+            choice == TierChoice.original && !originalAllowed
+                ? "Your server doesn't allow Original quality, so downloads use High. Applies to new downloads."
+                : 'Applies to new downloads. Higher quality takes more space.',
+            style: t.caption,
+          ),
         ),
         label('Network'),
         toggle(
@@ -167,9 +173,22 @@ class DownloadSettingsPanel extends ConsumerWidget {
     );
   }
 
+  /// Parses the custom limit: null when it isn't a size (the dialog then shows why), 0 for
+  /// "no limit" only when the field says 0 or is empty.
+  static int? parseLimitMb(String text, {required bool gb}) {
+    final s = text.trim();
+    if (s.isEmpty) return 0;
+    final v = double.tryParse(s);
+    if (v == null || v < 0 || v.isNaN || v.isInfinite) return null;
+    if (v == 0) return 0;
+    final mb = (gb ? v * 1024 : v).round();
+    return mb < 1 ? null : mb.clamp(1, 1 << 30);
+  }
+
   static Future<int?> _askLimit(BuildContext context, int current) {
     final ctl = TextEditingController(text: current == 0 ? '' : '${current ~/ 1024 > 0 ? current / 1024 : current}');
     var gb = current == 0 || current >= 1024;
+    String? error;
     return showDialog<int>(
       context: context,
       builder: (ctx) => StatefulBuilder(
@@ -183,7 +202,10 @@ class DownloadSettingsPanel extends ConsumerWidget {
                   autofocus: true,
                   keyboardType: const TextInputType.numberWithOptions(decimal: true),
                   inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9.]'))],
-                  decoration: const InputDecoration(hintText: '0 = no limit'),
+                  decoration: InputDecoration(hintText: '0 = no limit', errorText: error),
+                  onChanged: (_) {
+                    if (error != null) setState(() => error = null);
+                  },
                 ),
               ),
               const SizedBox(width: Space.md),
@@ -202,8 +224,12 @@ class DownloadSettingsPanel extends ConsumerWidget {
             TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
             TextButton(
               onPressed: () {
-                final v = double.tryParse(ctl.text.trim()) ?? 0;
-                Navigator.pop(ctx, (gb ? v * 1024 : v).round().clamp(0, 1 << 30));
+                final mb = parseLimitMb(ctl.text, gb: gb);
+                if (mb == null) {
+                  setState(() => error = 'Enter a size of at least 1 MB, or 0 for no limit');
+                  return;
+                }
+                Navigator.pop(ctx, mb);
               },
               child: const Text('Apply'),
             ),

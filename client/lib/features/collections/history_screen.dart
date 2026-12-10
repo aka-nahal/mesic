@@ -105,17 +105,18 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
       );
     } else {
       for (final day in days) {
-        slivers.add(SliverToBoxAdapter(child: _DayHeader(day: day, first: day == days.first)));
+        slivers.add(
+          SliverToBoxAdapter(
+            child: _DayHeader(day: day, first: day == days.first),
+          ),
+        );
         slivers.add(
           SliverPadding(
             padding: EdgeInsets.symmetric(horizontal: g - Space.sm),
             sliver: SliverList.builder(
               itemCount: day.entries.length,
-              itemBuilder: (context, i) => _HistoryRow(
-                entry: day.entries[i],
-                index: day.start + i,
-                selection: _selection,
-              ),
+              itemBuilder: (context, i) =>
+                  _HistoryRow(entry: day.entries[i], index: day.start + i, selection: _selection),
             ),
           ),
         );
@@ -290,4 +291,3 @@ class _HistoryRow extends ConsumerWidget {
     );
   }
 }
-

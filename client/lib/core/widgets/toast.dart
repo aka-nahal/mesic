@@ -22,7 +22,8 @@ void showToast(
 }) {
   final overlay = Overlay.maybeOf(context, rootOverlay: true);
   if (overlay == null) return;
-  final bottom = context.shellBottomInset;
+  // Inside the content area the shell's insets apply; anywhere, stay above the player bar.
+  final bottom = context.shellBottomInset + ChromeInsets.of(context);
   _dismiss();
   final key = GlobalKey<_ToastState>();
   final entry = OverlayEntry(

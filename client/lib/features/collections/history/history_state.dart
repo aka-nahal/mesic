@@ -19,13 +19,18 @@ class HistoryState {
 
   bool get initialLoading => loading && entries.isEmpty;
 
-  HistoryState copyWith({List<HistoryEntry>? entries, bool? loading, bool? done, Object? error, bool clearError = false}) =>
-      HistoryState(
-        entries: entries ?? this.entries,
-        loading: loading ?? this.loading,
-        done: done ?? this.done,
-        error: clearError ? null : (error ?? this.error),
-      );
+  HistoryState copyWith({
+    List<HistoryEntry>? entries,
+    bool? loading,
+    bool? done,
+    Object? error,
+    bool clearError = false,
+  }) => HistoryState(
+    entries: entries ?? this.entries,
+    loading: loading ?? this.loading,
+    done: done ?? this.done,
+    error: clearError ? null : (error ?? this.error),
+  );
 }
 
 final historyProvider = NotifierProvider.autoDispose<HistoryPager, HistoryState>(HistoryPager.new);

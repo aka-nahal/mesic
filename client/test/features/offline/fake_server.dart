@@ -11,10 +11,58 @@ import 'package:mesic/core/offline/download_manager.dart';
 
 import '../../helpers.dart';
 
-Uint8List sample(int n, [int seed = 0]) => Uint8List.fromList(List<int>.generate(n, (i) => (i * 31 + seed) % 251));
+/// [n] bytes shaped like a whole MP4 (ftyp, moov, then mdat to the end) so the engine's
+/// container check accepts it; the payload is a pattern seeded by [seed].
+Uint8List sample(int n, [int seed = 0]) {
+  final b = Uint8List.fromList(List<int>.generate(n, (i) => (i * 31 + seed) % 251));
+  if (n < 48) return b;
+  void box(int at, int size, String type) {
+    ByteData.sublistView(b).setUint32(at, size);
+    b.setRange(at + 4, at + 8, type.codeUnits);
+  }
+
+  box(0, 16, 'ftyp');
+  box(16, 16, 'moov');
+  box(32, n - 32, 'mdat');
+  return b;
+}
+
+/// A fragmented MP4 as a live transcode streams it (ftyp, moov, then moof/mdat pairs): a
+/// different byte layout of the same track than [sample].
+Uint8List liveSample(int n, [int seed = 0]) {
+  final b = Uint8List.fromList(List<int>.generate(n, (i) => (i * 17 + seed) % 241));
+  void box(int at, int size, String type) {
+    ByteData.sublistView(b).setUint32(at, size);
+    b.setRange(at + 4, at + 8, type.codeUnits);
+  }
+
+  box(0, 16, 'ftyp');
+  box(16, 16, 'moov');
+  var at = 32;
+  while (at < n) {
+    final rest = n - at;
+    final frag = rest < 80000 ? rest : 40000;
+    box(at, 16, 'moof');
+    box(at + 16, frag - 16, 'mdat');
+    at += frag;
+  }
+  return b;
+}
 
 class FakeServer implements OfflineBackend {
   final Map<int, Uint8List> audio = {};
+
+  /// Tracks still being transcoded for the first time: they stream [live] bytes as they are
+  /// encoded (200, no length, no ETag, no ranges) until [finishTranscode].
+  final Map<int, Uint8List> live = {};
+
+  /// Per-track representation version (the ETag changes when the file is rebuilt).
+  final Map<int, int> version = {};
+
+  /// A server that answers Range with 206 whatever If-Range says.
+  bool ignoreIfRange = false;
+  final List<String?> ifRanges = [];
+  String contentType = 'audio/mp4';
 
   // check-in
   String downloadKey = 'KEY';
@@ -71,16 +119,24 @@ class FakeServer implements OfflineBackend {
     return StreamUrl(url: 'http://fake/stream/$trackId?tier=${tier.wire}', expiresAt: 1 << 40);
   }
 
+  String etagOf(int id) => '"${audio[id]!.length.toRadixString(16)}-v${version[id] ?? 1}"';
+
+  /// The first-time transcode of [id] finished: from now on the cached file is served.
+  void finishTranscode(int id) => live.remove(id);
+
   @override
-  Future<FetchResponse> fetch(Uri url, {int from = 0}) async {
+  Future<FetchResponse> fetch(Uri url, {int from = 0, String? ifRange}) async {
     if (networkDown) throw const SocketException('Connection refused');
     final id = int.parse(url.pathSegments.last);
-    final data = audio[id]!;
+    final transcoding = live.containsKey(id);
+    final data = transcoding ? live[id]! : audio[id]!;
     ranges.add(from);
+    ifRanges.add(ifRange);
     if (failStatus != null) {
       return FetchResponse(status: failStatus!, body: const Stream.empty());
     }
-    final ranged = from > 0 && !ignoreRange;
+    final stale = ifRange != null && !ignoreIfRange && !transcoding && ifRange != etagOf(id);
+    final ranged = from > 0 && !ignoreRange && !transcoding && !stale;
     if (ranged && from >= data.length) {
       return FetchResponse(status: 416, body: const Stream.empty(), contentRange: 'bytes */${data.length}');
     }
@@ -115,9 +171,11 @@ class FakeServer implements OfflineBackend {
     return FetchResponse(
       status: ranged ? 206 : 200,
       body: ctl.stream,
-      contentType: 'audio/mp4',
-      contentLength: data.length - start,
+      contentType: contentType,
+      contentLength: transcoding ? null : data.length - start,
       contentRange: ranged ? 'bytes $start-${data.length - 1}/${data.length}' : null,
+      etag: transcoding ? null : etagOf(id),
+      acceptRanges: transcoding ? 'none' : 'bytes',
       abort: () {
         aborted = true;
         if (!ctl.isClosed) {

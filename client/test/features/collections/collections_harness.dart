@@ -66,7 +66,9 @@ Future<(ProviderContainer, FakeAdapter)> pumpCollections(
     overrides: [
       sharedPreferencesProvider.overrideWithValue(sp),
       sessionStoreProvider.overrideWithValue(MemorySessionStore()),
-      initialSessionProvider.overrideWithValue(StoredSession(server: _server, tokens: TokenPair.fromJson(tokensJson()))),
+      initialSessionProvider.overrideWithValue(
+        StoredSession(server: _server, tokens: TokenPair.fromJson(tokensJson())),
+      ),
       apiFactoryProvider.overrideWithValue(
         ({required server, tokens, onTokens, onSessionExpired}) => MesicApi(
           server: server,

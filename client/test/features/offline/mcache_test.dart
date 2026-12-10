@@ -37,7 +37,10 @@ void main() {
     });
 
     test('decrypts a file written by the old client', () {
-      final r = McacheReader.open('test/features/offline/fixtures/rust_v1.mcache', DownloadKey.derive('test-download-key'));
+      final r = McacheReader.open(
+        'test/features/offline/fixtures/rust_v1.mcache',
+        DownloadKey.derive('test-download-key'),
+      );
       expect(r.length, 66000);
       expect(r.readAll(), sample(66000));
       r.close();

@@ -11,6 +11,11 @@ import 'group/group_controller.dart';
 /// Group notices ("Added … to the group queue", "The host ended the session").
 final groupNoticesProvider = StreamProvider<String>((ref) => ref.watch(groupProvider.notifier).notices);
 
+/// Socket errors worth a toast. `unauthorized` is not: the socket refreshes its token and
+/// reconnects by itself (e.g. after another device of this user signed out), and a session
+/// that really ended is shown by the sign-in screen.
+bool showsServerError(ServerErrorMsg e) => e.message.isNotEmpty && e.code != 'unauthorized';
+
 class SocialHost extends ConsumerWidget {
   const SocialHost({super.key, required this.child});
   final Widget child;
@@ -23,8 +28,8 @@ class SocialHost extends ConsumerWidget {
       if (next case AsyncData(:final value)) showToast(context, value, icon: Icons.groups_rounded);
     });
     ref.listen(realtimeMessagesProvider, (_, next) {
-      if (next case AsyncData(value: ServerErrorMsg(:final message)) when message.isNotEmpty) {
-        showToast(context, message, error: true);
+      if (next case AsyncData(value: final ServerErrorMsg e) when showsServerError(e)) {
+        showToast(context, e.message, error: true);
       }
     });
     ref.listen(connectProvider.select((s) => s.resumeOffer), (prev, offer) {

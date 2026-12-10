@@ -1,7 +1,7 @@
 /// The Mesic widget catalogue. Import this barrel in feature code.
 library;
 
-export '../shell/shell_state.dart' show ShellInsets, ShellInsetsContext, nowPlayingPanelProvider;
+export '../shell/shell_state.dart' show ChromeInsets, ShellInsets, ShellInsetsContext, nowPlayingPanelProvider;
 export 'add_to_playlist.dart';
 export 'artwork.dart';
 export 'backdrop.dart';

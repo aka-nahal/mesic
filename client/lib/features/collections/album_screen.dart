@@ -100,7 +100,8 @@ class _AlbumViewState extends ConsumerState<_AlbumView> {
     final multiDisc = discs.length > 1;
     final width = MediaQuery.sizeOf(context).width;
 
-    void play(int i) => ref.read(playerProvider.notifier).playTracks(tracks, start: i);
+    void play(int i) =>
+        ref.read(playerProvider.notifier).playTracks(tracks, start: i, from: PlayContext.album(album.id));
 
     final rows = <Widget>[];
     int? lastDisc;
@@ -286,9 +287,9 @@ class _Actions extends ConsumerWidget {
     final c = context.colors;
     final g = Space.gutter(context);
     final player = ref.read(playerProvider.notifier);
-    final current = ref.watch(currentTrackProvider);
+    final from = PlayContext.album(album.id);
     final playing = ref.watch(playerProvider.select((s) => s.playing));
-    final isThis = current != null && current.albumId == album.id;
+    final isThis = ref.watch(playingFromProvider(from));
     final saved = ref.watch(savedAlbumIdsProvider).value?.contains(album.id) ?? false;
     List<MenuAction> menu() => [
       MenuAction(label: 'Play next', icon: Icons.playlist_play_rounded, onSelected: () => player.playNext(tracks)),
@@ -372,13 +373,13 @@ class _Actions extends ConsumerWidget {
             tooltip: 'Shuffle',
             size: 44,
             iconColor: c.textSecondary,
-            onPressed: tracks.isEmpty ? null : () => player.playTracks(tracks, shuffle: true),
+            onPressed: tracks.isEmpty ? null : () => player.playTracks(tracks, shuffle: true, from: from),
           ),
           const SizedBox(width: Space.sm),
           PlayButton(
             playing: isThis && playing,
             size: 56,
-            onPressed: tracks.isEmpty ? null : () => isThis ? player.toggle() : player.playTracks(tracks),
+            onPressed: tracks.isEmpty ? null : () => isThis ? player.toggle() : player.playTracks(tracks, from: from),
           ),
         ],
       ),

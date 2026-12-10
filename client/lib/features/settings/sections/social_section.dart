@@ -1,9 +1,12 @@
-// Friends & privacy: share what you play; scrobbling to ListenBrainz and Last.fm.
+// Friends & privacy: share what you play, your public share links, scrobbling to ListenBrainz
+// and Last.fm.
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../../core/api/api_error.dart';
+import '../../../core/auth/session.dart';
 import '../../../core/models/models.dart';
 import '../../../core/router/routes.dart';
 import '../../../core/theme/app_theme.dart';
@@ -48,6 +51,7 @@ class SocialSection extends ConsumerWidget {
               chevron: true,
               onTap: () => context.open(AppRoutes.friends),
             ),
+            const _ShareLinksTile(),
           ],
         ),
         const _ScrobbleGroup(),
@@ -229,6 +233,157 @@ class _LastfmTileState extends ConsumerState<_LastfmTile> {
                     }),
             )
           : const StatusTag('Unavailable'),
+    );
+  }
+}
+
+class _ShareLinksTile extends ConsumerWidget {
+  const _ShareLinksTile();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final links = ref.watch(shareLinksProvider);
+    final n = links.value?.length;
+    return SettingsTile(
+      icon: Icons.link_rounded,
+      title: 'Share links',
+      subtitle: switch (n) {
+        null when links.hasError => "Couldn't load your share links",
+        null => 'Links you shared to songs, albums and playlists',
+        0 => 'You have no share links',
+        1 => '1 link anyone can open',
+        _ => '$n links anyone can open',
+      },
+      chevron: true,
+      onTap: () => showMesicSheet<void>(context, title: 'Share links', builder: (_) => const ShareLinksList()),
+    );
+  }
+}
+
+/// Your share links: copy one, or delete it so it stops working.
+class ShareLinksList extends ConsumerWidget {
+  const ShareLinksList({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final c = context.colors;
+    final t = context.text;
+    final links = ref.watch(shareLinksProvider);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(Space.lg, 0, Space.lg, Space.lg),
+      child: switch (links) {
+        AsyncValue(:final value?) when value.isEmpty => Padding(
+          padding: const EdgeInsets.symmetric(vertical: Space.xxl),
+          child: Text(
+            'Share a song, album or playlist from its menu to get a link anyone can open.',
+            style: t.body.copyWith(color: c.textSecondary),
+            textAlign: TextAlign.center,
+          ),
+        ),
+        AsyncValue(:final value?) => Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [for (final l in value) _ShareLinkRow(link: l)],
+        ),
+        AsyncValue(:final error?) => Padding(
+          padding: const EdgeInsets.symmetric(vertical: Space.xxl),
+          child: Text(ApiException.from(error).message, style: t.body.copyWith(color: c.danger)),
+        ),
+        _ => const Padding(
+          padding: EdgeInsets.all(Space.xxl),
+          child: Center(child: CircularProgressIndicator()),
+        ),
+      },
+    );
+  }
+}
+
+class _ShareLinkRow extends ConsumerStatefulWidget {
+  const _ShareLinkRow({required this.link});
+  final ShareLink link;
+
+  @override
+  ConsumerState<_ShareLinkRow> createState() => _ShareLinkRowState();
+}
+
+class _ShareLinkRowState extends ConsumerState<_ShareLinkRow> {
+  bool _busy = false;
+
+  Future<void> _delete() async {
+    setState(() => _busy = true);
+    try {
+      await ref.read(apiProvider).deleteShare(widget.link.token);
+      ref.invalidate(shareLinksProvider);
+      if (mounted) showToast(context, 'Link deleted. It no longer opens.');
+    } catch (e) {
+      if (mounted) showToast(context, ApiException.from(e).message, error: true);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l = widget.link;
+    final c = context.colors;
+    final t = context.text;
+    final url = ref.read(apiProvider).resolve(l.url).toString();
+    final expires = l.expiresAt == null
+        ? null
+        : DateTime.fromMillisecondsSinceEpoch(l.expiresAt! * (l.expiresAt! < 100000000000 ? 1000 : 1));
+    final kind = switch (l.kind) {
+      ShareKind.track => 'Song',
+      ShareKind.album => 'Album',
+      ShareKind.playlist => 'Playlist',
+      null => 'Link',
+    };
+    final details = [
+      kind,
+      '${l.views} ${l.views == 1 ? 'view' : 'views'}',
+      if (expires != null) 'until ${MaterialLocalizations.of(context).formatMediumDate(expires)}',
+    ].join(' · ');
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: Space.xs),
+      child: Row(
+        children: [
+          SettingsIcon(switch (l.kind) {
+            ShareKind.track => Icons.music_note_rounded,
+            ShareKind.album => Icons.album_rounded,
+            ShareKind.playlist => Icons.queue_music_rounded,
+            null => Icons.link_rounded,
+          }),
+          const SizedBox(width: Space.md),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(l.title.isEmpty ? url : l.title, style: t.bodyStrong, overflow: TextOverflow.ellipsis),
+                Text(
+                  details,
+                  style: t.caption.copyWith(color: c.textSecondary),
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ],
+            ),
+          ),
+          CircleIconButton(
+            icon: Icons.copy_rounded,
+            tooltip: 'Copy link',
+            size: 36,
+            onPressed: () {
+              Clipboard.setData(ClipboardData(text: url));
+              showToast(context, 'Link copied');
+            },
+          ),
+          CircleIconButton(
+            icon: Icons.delete_outline_rounded,
+            tooltip: 'Delete link',
+            size: 36,
+            iconColor: c.danger,
+            onPressed: _busy ? null : _delete,
+          ),
+        ],
+      ),
     );
   }
 }

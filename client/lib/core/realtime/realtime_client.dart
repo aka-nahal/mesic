@@ -125,8 +125,16 @@ class RealtimeClient {
     int Function()? now,
     Duration Function(int attempt)? backoff,
     this.idleTimeout = const Duration(seconds: 45),
-  }) : _now = now ?? (() => DateTime.now().millisecondsSinceEpoch),
+  }) : _now = now ?? monotonicNow(),
        _backoff = backoff ?? reconnectDelay;
+
+  /// Wall-clock ms at the start, then advanced by a monotonic stopwatch: a wall-clock jump
+  /// (NTP step, manual change, sleep/resume adjustments) can't skew the offset or schedules.
+  static int Function() monotonicNow() {
+    final base = DateTime.now().millisecondsSinceEpoch;
+    final sw = Stopwatch()..start();
+    return () => base + sw.elapsedMilliseconds;
+  }
 
   final Future<Uri> Function() _url;
   final WsConnector _connector;
@@ -253,6 +261,7 @@ class RealtimeClient {
     final msg = ServerMsg.fromJson(decoded.cast<String, dynamic>());
     switch (msg) {
       case WelcomeMsg(:final deviceId):
+        clock.startOver();
         _set(
           _state.copyWith(
             status: RealtimeStatus.connected,

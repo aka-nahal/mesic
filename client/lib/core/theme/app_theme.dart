@@ -294,7 +294,11 @@ abstract final class MesicTheme {
     final chroma = hct.chroma < 36 ? 36.0 : hct.chroma;
     final accent = Color(Hct.from(hct.hue, chroma, 48).toInt());
     final strong = Color(Hct.from(hct.hue, chroma, c.isDark ? 62 : 38).toInt());
-    return c.copyWith(accent: accent, accentStrong: strong, accentSoft: accent.withValues(alpha: c.isDark ? 0.2 : 0.12));
+    return c.copyWith(
+      accent: accent,
+      accentStrong: strong,
+      accentSoft: accent.withValues(alpha: c.isDark ? 0.2 : 0.12),
+    );
   }
 
   static ThemeData _build(MesicColors c) {

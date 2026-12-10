@@ -161,6 +161,10 @@ class ClockEstimator {
     return changed;
   }
 
+  /// A new connection (maybe over another network path): drops the old probes, which no
+  /// longer describe this link, but keeps the last offset until new probes replace it.
+  void startOver() => _samples.clear();
+
   void reset() {
     _samples.clear();
     _offset = 0;

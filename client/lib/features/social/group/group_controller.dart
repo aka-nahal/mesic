@@ -27,6 +27,18 @@ import '../../../core/storage/prefs.dart';
 import 'group_api.dart';
 import 'group_rules.dart';
 
+/// The server's queue size limit (crates/server ws/group.rs MAX_QUEUE).
+const groupQueueMax = 500;
+
+/// Most songs one "play" or "add to queue" puts into the group queue.
+const groupAddMax = 100;
+
+/// Adds sent at once; the rest follow at 4/s (the server allows bursts of 10, then 5/s).
+const groupAddBurst = 8;
+
+/// After a late start, how long the engine gets before its position is checked.
+const lateSettleMs = 700;
+
 /// Quick reactions offered in a session.
 const groupReactions = ['🔥', '❤️', '😂', '🙌', '💃', '🤯'];
 
@@ -182,12 +194,14 @@ class GroupController extends Notifier<GroupSession> {
   Future<void> _chain = Future.value();
   Timer? _correctTimer;
   Timer? _startTimer;
+  Timer? _verifyTimer;
   int _seq = 0;
   bool _chatOpen = false;
   String? _endedSentFor;
   StreamResolver? _savedResolver;
   bool? _savedAutoplay;
   _LocalSnapshot? _savedLocal;
+  bool _built = false;
 
   /// Short user-facing notices ("Added … to the group queue"); the social host shows toasts.
   Stream<String> get notices => _notices.stream;
@@ -201,6 +215,10 @@ class GroupController extends Notifier<GroupSession> {
   @override
   GroupSession build() {
     final client = ref.watch(realtimeClientProvider);
+    // Rebuilt = the signed-in session changed (sign-out, expiry, another account): the old
+    // session, its saved code and the queue it would put back belong to someone else now.
+    if (_built) _dropSession();
+    _built = true;
     _client = client;
     final subs = <StreamSubscription<Object?>>[
       if (client != null) client.messages.listen(_onMessage),
@@ -212,18 +230,63 @@ class GroupController extends Notifier<GroupSession> {
       }
       _correctTimer?.cancel();
       _startTimer?.cancel();
+      _verifyTimer?.cancel();
     });
-    final saved = ref.read(sharedPreferencesProvider).getJson(PrefKeys.groupSession)?['code'];
-    if (saved is String && saved.isNotEmpty && client != null) {
-      Future.microtask(() => join(saved, quiet: true).catchError((Object _) => _forgetSaved()));
+    final saved = ref.read(sharedPreferencesProvider).getJson(PrefKeys.groupSession);
+    final code = saved?['code'];
+    if (code is String && code.isNotEmpty && client != null) {
+      // Only the account that joined rejoins after a restart.
+      if (saved?['account'] == _account()) {
+        Future.microtask(() => join(code, quiet: true).catchError((Object _) => _forgetSaved()));
+      } else {
+        _forgetSaved();
+      }
     }
     return const GroupSession();
+  }
+
+  /// Server and user the session belongs to (null while signed out).
+  String? _account() {
+    final s = ref.read(sessionProvider);
+    final id = s.user?.id;
+    return s.isSignedIn && id != null ? '${s.server}#$id' : null;
+  }
+
+  /// Local teardown when the account goes away under a session: nothing is sent (the old
+  /// socket is gone) and nothing is put back into the player.
+  void _dropSession() {
+    _correctTimer?.cancel();
+    _startTimer?.cancel();
+    _verifyTimer?.cancel();
+    _correctTimer = null;
+    _loadedItem = null;
+    _anchor = '';
+    _endedSentFor = null;
+    _savedLocal = null;
+    final p = _player;
+    if (_savedResolver != null) p.resolveStreamUrl = _savedResolver!;
+    if (_savedAutoplay != null) p.autoplay = _savedAutoplay!;
+    _savedResolver = null;
+    _savedAutoplay = null;
+    _forgetSaved();
+    final remotes = ref.read(playbackRemoteProvider.notifier);
+    final engine = ref.read(audioEngineProvider);
+    // Other providers can't be changed while this one builds.
+    scheduleMicrotask(() {
+      try {
+        remotes.clear(_remote);
+        unawaited(engine.setSpeed(1).catchError((Object _) {}));
+      } on Object {
+        // The container went away.
+      }
+    });
   }
 
   // ---------- server clock helpers ----------
 
   int _serverNow() => _client?.serverNow() ?? DateTime.now().millisecondsSinceEpoch;
-  int _localNow() => DateTime.now().millisecondsSinceEpoch;
+  // The socket's clock (monotonic), so local and server times stay on one timeline.
+  int _localNow() => _client?.localNow() ?? DateTime.now().millisecondsSinceEpoch;
   int _toLocal(int serverMs) => _client?.localFor(serverMs) ?? serverMs;
 
   /// Group position now (without this device's latency), for display.
@@ -275,7 +338,9 @@ class GroupController extends Notifier<GroupSession> {
     _drift = DriftState();
     _chatOpen = false;
     state = GroupSession(code: r.code, memberId: r.memberId, shareUrl: r.shareUrl, st: r.state);
-    unawaited(ref.read(sharedPreferencesProvider).setJson(PrefKeys.groupSession, {'code': r.code}));
+    unawaited(
+      ref.read(sharedPreferencesProvider).setJson(PrefKeys.groupSession, {'code': r.code, 'account': _account()}),
+    );
     ref.read(connectProvider.notifier).setSuspended(true);
 
     final p = _player;
@@ -381,10 +446,13 @@ class GroupController extends Notifier<GroupSession> {
   Future<void> _onEnded(String reason) async {
     if (state.code == null || state.ended != null) return;
     final code = state.code!;
+    // The server tells the host who ended it the same as everyone else.
+    if (reason == 'ended_by_host' && state.isHost) reason = 'ended_by_you';
     state = state.copyWith(ended: reason);
     _notices.add(endedText(reason));
     await _teardown();
-    if (state.recap == null && reason != 'left') {
+    // Anyone who was in the session gets its recap, also after leaving it.
+    if (state.recap == null) {
       try {
         final r = await _api.groupRecap(code);
         if (ref.mounted && state.code == code) state = state.copyWith(recap: r);
@@ -403,6 +471,7 @@ class GroupController extends Notifier<GroupSession> {
   Future<void> _teardown() async {
     _correctTimer?.cancel();
     _startTimer?.cancel();
+    _verifyTimer?.cancel();
     _correctTimer = null;
     _loadedItem = null;
     _anchor = '';
@@ -477,15 +546,40 @@ class GroupController extends Notifier<GroupSession> {
     _send(GroupAddMsg(t.id));
   }
 
+  /// How many more songs this member may queue (the server's per-member limit; the host is
+  /// exempt; the queue holds at most [groupQueueMax]).
+  int queueRoom() {
+    final st = state.st;
+    if (st == null) return 0;
+    final total = math.max(0, groupQueueMax - st.queue.length);
+    final max = st.permissions.maxQueuedPerMember;
+    if (max <= 0 || state.isHost) return total;
+    final mine = st.queue.where((i) => i.addedBy == state.memberId).length;
+    return math.min(total, math.max(0, max - mine));
+  }
+
+  /// Adds [tracks] in order, as many as the queue takes, paced under the server's action
+  /// rate (a burst of [groupAddBurst], then 4 a second); says how many went in.
   void addAll(List<Track> tracks) {
-    for (final t in tracks.take(20)) {
-      add(t);
+    if (!state.active || tracks.isEmpty) return;
+    final take = tracks.take(math.min(queueRoom(), groupAddMax)).toList();
+    final max = state.st?.permissions.maxQueuedPerMember ?? 0;
+    _notices.add(switch (take.length) {
+      0 => max > 0 && !state.isHost ? 'You can have at most $max songs queued' : 'The group queue is full',
+      1 when tracks.length == 1 => 'Added “${tracks.first.title}” to the group queue',
+      final n when n < tracks.length => 'Added $n of ${tracks.length} songs to the group queue',
+      final n => 'Added $n songs to the group queue',
+    });
+    unawaited(_addPaced(take));
+  }
+
+  Future<void> _addPaced(List<Track> tracks) async {
+    final code = state.code;
+    for (var i = 0; i < tracks.length; i++) {
+      if (i >= groupAddBurst) await Future<void>.delayed(const Duration(milliseconds: 250));
+      if (!ref.mounted || !state.active || state.code != code) return;
+      add(tracks[i]);
     }
-    _notices.add(
-      tracks.length == 1
-          ? 'Added “${tracks.first.title}” to the group queue'
-          : 'Added ${math.min(20, tracks.length)} songs to the group queue',
-    );
   }
 
   void remove(GroupQueueItem i) => _send(GroupRemoveMsg(i.itemId));
@@ -615,13 +709,20 @@ class GroupController extends Notifier<GroupSession> {
         _startTimer = Timer(Duration(milliseconds: wait), () => unawaited(p.play()));
       }
     } else {
-      // Late (joined mid-track, reconnected): jump to where the group is now.
+      // Late (joined mid-track, reconnected): start where the group is now. A fresh source
+      // is loaded at that offset and not seeked right away: some engines can't seek a stream
+      // that is still opening and reload it from the start. The drift check shortly after
+      // start (the source is playing by then) closes whatever gap the load opened.
       if (fresh) {
         await p.playTracksAt([track], position: Duration(milliseconds: _expected() + latency), play: false);
+      } else {
+        await p.seek(Duration(milliseconds: _expected() + latency));
       }
-      await p.seek(Duration(milliseconds: _expected() + latency));
+      if (!ref.mounted || !state.active || _anchor != key) return;
       await p.play();
-      _drift.settleUntil = _localNow() + 1000;
+      _drift.settleUntil = _localNow() + lateSettleMs;
+      _verifyTimer?.cancel();
+      _verifyTimer = Timer(const Duration(milliseconds: lateSettleMs + 100), () => unawaited(_correct()));
     }
   }
 
@@ -636,7 +737,9 @@ class GroupController extends Notifier<GroupSession> {
     final int latency = ref.read(syncLatencyProvider);
     final int expected = _expected() + latency;
     if (np.durationMs > 0 && expected > np.durationMs - 1000) return;
-    final local = p.position.inMilliseconds;
+    // The engine's own position: the player's copy is refreshed only every 200 ms, which read
+    // as 0-200 ms of drift that the rate nudges chased without ever settling.
+    final local = ref.read(audioEngineProvider).position.inMilliseconds;
     final step = driftStep(_drift, local, expected, _localNow());
     if (step.drift != state.drift) state = state.copyWith(drift: step.drift);
     final rate = step.setRate;
@@ -676,10 +779,11 @@ class _GroupRemote extends PlaybackRemote {
   @override
   Future<void> seek(Duration position) async => g.seek(position.inMilliseconds);
 
+  /// Playing a list during a session queues it for the group, from the picked track on.
   @override
   Future<bool> playTracks(List<Track> tracks, {int start = 0, bool shuffle = false}) async {
     if (!g.session.active || start < 0 || start >= tracks.length) return false;
-    g.addAll([tracks[start]]);
+    g.addAll(shuffle ? ([...tracks]..shuffle()) : tracks.sublist(start));
     return true;
   }
 

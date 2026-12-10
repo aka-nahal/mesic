@@ -53,10 +53,13 @@ extension MesicNavigation on BuildContext {
     go(location);
   }
 
-  /// Open a detail page on top of the current one.
+  /// Open a detail page on top of the current one. Opening the page that is already on top
+  /// (a double click) does nothing instead of stacking a copy.
   void open(String location) {
     _collapsePlayer();
-    push(location);
+    final router = GoRouter.of(this);
+    if (router.routerDelegate.currentConfiguration.uri.toString() == location) return;
+    router.push(location);
   }
 
   void openAlbum(Id id) => open(AppRoutes.album(id));

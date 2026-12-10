@@ -1,10 +1,15 @@
-// Pure logic behind updates, deep links and latency calibration.
+// Pure logic behind updates, deep links, the Last.fm link flow and latency calibration.
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mesic/core/api/server_url.dart';
+import 'package:mesic/core/models/models.dart';
 import 'package:mesic/core/platform/deep_links.dart';
 import 'package:mesic/core/platform/desktop_integration.dart';
 import 'package:mesic/core/platform/updates.dart';
+import 'package:mesic/core/player/quality.dart';
 import 'package:mesic/features/settings/calibration.dart';
+import 'package:mesic/features/settings/settings_state.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
   group('versions', () {
@@ -59,14 +64,21 @@ void main() {
       expect(installKindFor(TargetPlatform.iOS), InstallKind.unsupported);
     });
 
-    test('offers the matching asset, else the release page', () {
-      expect(downloadUrlFor(release, InstallKind.linuxPackage).path, '/${ReleaseAssets.linuxDeb}');
-      expect(downloadUrlFor(release, InstallKind.linuxPortable).path, '/${ReleaseAssets.linuxTarball}');
-      expect(downloadUrlFor(release, InstallKind.windows).path, '/${ReleaseAssets.windowsZip}');
-      expect(downloadUrlFor(release, InstallKind.macos).path, '/${ReleaseAssets.macosDmg}');
+    test('offers the matching uploaded asset, else nothing', () {
+      expect(downloadUrlFor(release, InstallKind.linuxPackage)!.path, '/${ReleaseAssets.linuxDeb}');
+      expect(downloadUrlFor(release, InstallKind.linuxPortable)!.path, '/${ReleaseAssets.linuxTarball}');
+      expect(downloadUrlFor(release, InstallKind.windows)!.path, '/${ReleaseAssets.windowsZip}');
+      expect(downloadUrlFor(release, InstallKind.macos)!.path, '/${ReleaseAssets.macosDmg}');
       final bare = ReleaseInfo.fromJson({'tag_name': 'v0.3.0', 'html_url': 'https://github.com/x/y/releases/v0.3.0'});
-      expect(downloadUrlFor(bare, InstallKind.windows), bare.page);
-      expect(downloadUrlFor(bare, InstallKind.android), latestApkUrl);
+      expect(downloadUrlFor(bare, InstallKind.windows), isNull);
+      expect(downloadUrlFor(bare, InstallKind.android), isNull, reason: 'no blind releases/latest/download link');
+      final uploading = ReleaseInfo.fromJson({
+        'tag_name': 'v0.3.0',
+        'assets': [
+          {'name': ReleaseAssets.androidApk, 'browser_download_url': 'https://x.test/a.apk', 'state': 'starter'},
+        ],
+      });
+      expect(downloadUrlFor(uploading, InstallKind.android), isNull);
     });
 
     test('the APK link the old app uses stays the same', () {
@@ -187,5 +199,55 @@ void main() {
       }
       expect(peak, greaterThan(10000));
     });
+  });
+
+  group('Last.fm link flow', () {
+    test('accepts one callback for the same account within 15 minutes', () async {
+      SharedPreferences.setMockInitialValues({});
+      final p = await SharedPreferences.getInstance();
+      final t0 = DateTime(2026, 12, 10, 12);
+      expect(await LastfmLinkFlow.take(p, 'srv#1', now: t0), isFalse, reason: 'nothing started');
+      await LastfmLinkFlow.begin(p, 'srv#1', now: t0);
+      expect(await LastfmLinkFlow.take(p, 'srv#2', now: t0), isFalse, reason: 'other account');
+      await LastfmLinkFlow.begin(p, 'srv#1', now: t0);
+      expect(await LastfmLinkFlow.take(p, 'srv#1', now: t0.add(const Duration(minutes: 16))), isFalse);
+      await LastfmLinkFlow.begin(p, 'srv#1', now: t0);
+      expect(await LastfmLinkFlow.take(p, 'srv#1', now: t0.add(const Duration(minutes: 2))), isTrue);
+      expect(
+        await LastfmLinkFlow.take(p, 'srv#1', now: t0.add(const Duration(minutes: 3))),
+        isFalse,
+        reason: 'one-shot',
+      );
+    });
+  });
+
+  group('sign-in checks', () {
+    Uri root(String s) => (parseServerUrl(s) as ValidServerUrl).uri;
+
+    test('pasted admin panel URLs resolve to the server root', () {
+      expect(root('http://localhost:8080/admin'), Uri.parse('http://localhost:8080/'));
+      expect(root('http://localhost:8080/admin/users/3'), Uri.parse('http://localhost:8080/'));
+      expect(root('https://music.example.com/mesic/admin/'), Uri.parse('https://music.example.com/mesic/'));
+      expect(root('https://music.example.com/administrator'), Uri.parse('https://music.example.com/administrator/'));
+    });
+
+    test('only a real version answer counts as a Mesic server', () {
+      expect(VersionInfo.fromJson({'version': '0.1.6', 'commit': null}).version, '0.1.6');
+      expect(VersionInfo.fromJson({'version': '1.2.3-rc1', 'commit': 'abc'}).commit, 'abc');
+      for (final bad in <Map<String, dynamic>>[
+        {},
+        {'name': 'other'},
+        {'version': 'nginx'},
+        {'version': 3},
+        {'version': '1.2.3', 'commit': 7},
+      ]) {
+        expect(() => VersionInfo.fromJson(bad), throwsFormatException, reason: '$bad');
+      }
+    });
+  });
+
+  test('download quality defaults to Normal, as in the old app', () {
+    expect(const QualityPrefs().download, TierChoice.normal);
+    expect(QualityPrefs.fromJson(const {}).download, TierChoice.normal);
   });
 }

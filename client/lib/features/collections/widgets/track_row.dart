@@ -100,7 +100,10 @@ class CollectionTrackRow extends ConsumerWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           if (tag != null)
-            Padding(padding: const EdgeInsets.only(right: Space.xs), child: Tag(tag!, color: c.accentStrong)),
+            Padding(
+              padding: const EdgeInsets.only(right: Space.xs),
+              child: Tag(tag!, color: c.accentStrong),
+            ),
           CircleIconButton(
             icon: liked ? Icons.favorite_rounded : Icons.favorite_border_rounded,
             tooltip: liked ? 'Remove from Liked Songs' : 'Add to Liked Songs',

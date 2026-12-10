@@ -3,6 +3,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../features/social/connect/device_picker.dart';
 import '../player/player_providers.dart';
 import '../theme/app_theme.dart';
 import '../theme/palette.dart';
@@ -26,6 +27,10 @@ class MiniPlayer extends ConsumerWidget {
     if (track == null) return const SizedBox.shrink();
     final s = ref.watch(playerProvider);
     final p = ref.read(playerProvider.notifier);
+    // Another device plays (Connect) or a group session drives playback.
+    final remote = ref.watch(remoteNowPlayingProvider);
+    final remoteOn = ref.watch(playbackRemoteProvider.select((r) => r != null));
+    final playing = remote?.playing ?? s.playing;
     final c = context.colors;
     final t = context.text;
     final palette = ref.watch(artworkPaletteProvider(track.coverId)).value;
@@ -79,27 +84,30 @@ class MiniPlayer extends ConsumerWidget {
                               style: t.bodyStrong.copyWith(fontSize: 14),
                             ),
                             const SizedBox(height: 1),
-                            Text(
-                              track.artist,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: t.bodySmall.copyWith(color: c.textPrimary.withValues(alpha: 0.7)),
-                            ),
+                            if (remoteOn)
+                              const RemoteBadge()
+                            else
+                              Text(
+                                track.artist,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: t.bodySmall.copyWith(color: c.textPrimary.withValues(alpha: 0.7)),
+                              ),
                           ],
                         ),
                       ),
                     ),
-                    if (s.buffering)
+                    if (remote == null && s.buffering)
                       const Padding(
                         padding: EdgeInsets.all(12),
                         child: SizedBox.square(dimension: 20, child: CircularProgressIndicator(strokeWidth: 2)),
                       )
                     else
                       CircleIconButton(
-                        icon: s.playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
+                        icon: playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
                         size: 44,
                         iconSize: 30,
-                        tooltip: s.playing ? 'Pause' : 'Play',
+                        tooltip: playing ? 'Pause' : 'Play',
                         onPressed: p.toggle,
                       ),
                     CircleIconButton(

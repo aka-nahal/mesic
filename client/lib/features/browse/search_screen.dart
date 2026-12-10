@@ -2,6 +2,8 @@
 // into top result, songs, artists, albums, playlists and lyrics, with sticky filters.
 // Empty field: recent searches and genre tiles. Desktop: "/" or Ctrl+K focuses the field,
 // arrows move through results, Enter plays or opens, Esc clears.
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -31,6 +33,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
   @override
   void initState() {
     super.initState();
+    _notifier = ref.read(searchProvider.notifier);
     _focus.onKeyEvent = _onFieldKey;
     _focus.addListener(_onFocus);
     HardwareKeyboard.instance.addHandler(_onGlobalKey);
@@ -39,8 +42,14 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
     });
   }
 
+  // Read in initState: ref can't be used in dispose.
+  late final SearchNotifier _notifier;
+
   @override
   void dispose() {
+    // After the tree settles: providers can't change while widgets unmount.
+    final notifier = _notifier;
+    scheduleMicrotask(notifier.leave);
     HardwareKeyboard.instance.removeHandler(_onGlobalKey);
     _focus.removeListener(_onFocus);
     _focus.dispose();
@@ -205,7 +214,9 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
     }
 
     final filters = s.idle || s.stale ? const <SearchFilter>[] : s.availableFilters;
-    final showPills = filters.length > 2;
+    // With a single result type the pills add nothing, unless a filter is on: then they are
+    // the way back to All.
+    final showPills = filters.length > 2 || (filters.length > 1 && s.filter != SearchFilter.all);
     final top = MediaQuery.paddingOf(context).top;
     return PopScope(
       canPop: s.genre == null,

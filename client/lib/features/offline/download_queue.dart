@@ -65,7 +65,9 @@ class _DownloadQueueSectionState extends ConsumerState<DownloadQueueSection> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        remaining > 0 ? 'DOWNLOADING · ${plural(remaining, 'SONG')} LEFT' : 'NEEDS ATTENTION',
+                        remaining > 0
+                            ? 'DOWNLOADING · ${plural(remaining, 'song')} left'.toUpperCase()
+                            : 'NEEDS ATTENTION',
                         style: t.overline.copyWith(color: c.textPrimary),
                       ),
                       if (waiting != null || failed.isNotEmpty)

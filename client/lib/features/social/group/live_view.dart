@@ -35,9 +35,50 @@ class GroupLiveView extends ConsumerWidget {
       header: ArtworkBackdrop(
         coverId: cover,
         intensity: 0.9,
-        child: SafeArea(bottom: false, child: desktop ? const _DesktopHeader() : const _PhoneHeader()),
+        child: _UnderBarFade(
+          barHeight: desktop ? 64 : 56,
+          child: SafeArea(bottom: false, child: desktop ? const _DesktopHeader() : const _PhoneHeader()),
+        ),
       ),
       slivers: [desktop ? const _DesktopPanels() : const _PhonePanels()],
+    );
+  }
+}
+
+/// Fades the header's content out where it scrolls under the page's (still see-through)
+/// title bar, so the stage, labels and buttons don't draw over the bar's buttons and title.
+class _UnderBarFade extends StatelessWidget {
+  const _UnderBarFade({required this.barHeight, required this.child});
+  final double barHeight;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final position = Scrollable.maybeOf(context)?.position;
+    if (position == null) return child;
+    final barBottom = MediaQuery.paddingOf(context).top + barHeight;
+    return AnimatedBuilder(
+      animation: position,
+      child: child,
+      builder: (context, child) {
+        final off = position.hasPixels ? position.pixels : 0.0;
+        if (off <= 0) return child!;
+        return ShaderMask(
+          blendMode: BlendMode.dstIn,
+          shaderCallback: (bounds) {
+            final h = bounds.height <= 0 ? 1.0 : bounds.height;
+            final cut = ((off + barBottom) / h).clamp(0.0, 1.0);
+            final soft = ((off + barBottom + Space.xxl) / h).clamp(0.0, 1.0);
+            return LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: const [Colors.transparent, Colors.transparent, Colors.black, Colors.black],
+              stops: [0, cut, soft, 1],
+            ).createShader(bounds);
+          },
+          child: child,
+        );
+      },
     );
   }
 }

@@ -16,7 +16,12 @@ import 'toast.dart';
 
 // ---------- play helpers (also used by detail pages) ----------
 
-Future<void> _play(BuildContext context, Future<List<Track>> Function() load, {bool shuffle = false}) async {
+Future<void> _play(
+  BuildContext context,
+  Future<List<Track>> Function() load, {
+  bool shuffle = false,
+  PlayContext? from,
+}) async {
   final player = ProviderScope.containerOf(context, listen: false).read(playerProvider.notifier);
   try {
     final tracks = await load();
@@ -24,28 +29,41 @@ Future<void> _play(BuildContext context, Future<List<Track>> Function() load, {b
       if (context.mounted) showToast(context, 'Nothing to play here');
       return;
     }
-    await player.playTracks(tracks, shuffle: shuffle);
+    await player.playTracks(tracks, shuffle: shuffle, from: from);
   } catch (e) {
     if (context.mounted) showToast(context, "Couldn't start playback", error: true);
   }
 }
 
-Future<void> playAlbum(BuildContext context, WidgetRef ref, Id id, {bool shuffle = false}) =>
-    _play(context, () async => (await ref.read(apiProvider).album(id)).tracks, shuffle: shuffle);
+Future<void> playAlbum(BuildContext context, WidgetRef ref, Id id, {bool shuffle = false}) => _play(
+  context,
+  () async => (await ref.read(apiProvider).album(id)).tracks,
+  shuffle: shuffle,
+  from: PlayContext.album(id),
+);
 
-Future<void> playPlaylist(BuildContext context, WidgetRef ref, Id id, {bool shuffle = false}) =>
-    _play(context, () async => (await ref.read(apiProvider).playlist(id)).tracks, shuffle: shuffle);
+Future<void> playPlaylist(BuildContext context, WidgetRef ref, Id id, {bool shuffle = false}) => _play(
+  context,
+  () async => (await ref.read(apiProvider).playlist(id)).tracks,
+  shuffle: shuffle,
+  from: PlayContext.playlist(id),
+);
 
 /// An artist's catalogue, album by album (shuffled by default, like most players do).
-Future<void> playArtist(BuildContext context, WidgetRef ref, Id id, {bool shuffle = true}) => _play(context, () async {
-  final api = ref.read(apiProvider);
-  final detail = await api.artist(id);
-  final albums = await Future.wait(detail.albums.map((a) => api.album(a.id)));
-  return [for (final a in albums) ...a.tracks.where((t) => t.artistId == id || a.album.artistId == id)];
-}, shuffle: shuffle);
+Future<void> playArtist(BuildContext context, WidgetRef ref, Id id, {bool shuffle = true}) => _play(
+  context,
+  () async {
+    final api = ref.read(apiProvider);
+    final detail = await api.artist(id);
+    final albums = await Future.wait(detail.albums.map((a) => api.album(a.id)));
+    return [for (final a in albums) ...a.tracks.where((t) => t.artistId == id || a.album.artistId == id)];
+  },
+  shuffle: shuffle,
+  from: PlayContext.artist(id),
+);
 
 Future<void> playMix(BuildContext context, Mix mix, {bool shuffle = false}) =>
-    _play(context, () async => mix.tracks, shuffle: shuffle);
+    _play(context, () async => mix.tracks, shuffle: shuffle, from: PlayContext.mix(mix.id));
 
 // ---------- cards ----------
 

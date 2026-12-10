@@ -65,8 +65,9 @@ pub fn signed_url(state: &AppState, id: Id, tier: Tier) -> StreamUrl {
     }
 }
 
-/// Codec name for a source file's extension (as stored in `tracks.format`). `.m4a`/`.mp4`
-/// hold either AAC or ALAC; above 500 kbps it can only be ALAC.
+/// Codec name guessed from a source file's extension (as stored in `tracks.format`), for when
+/// [`probe_codec`] can't read the file. `.m4a`/`.mp4` hold AAC or ALAC; above 500 kbps it can
+/// only be ALAC.
 pub fn source_codec(format: &str, bitrate_kbps: Option<u32>) -> String {
     let f = format.trim().to_ascii_lowercase();
     match f.as_str() {
@@ -89,6 +90,44 @@ pub fn source_codec(format: &str, bitrate_kbps: Option<u32>) -> String {
     .to_string()
 }
 
+/// The codec inside a source file, read from its headers: an extension doesn't say it all
+/// (`.ogg` holds Vorbis or Opus, `.m4a` AAC or ALAC). None when the file can't be read.
+pub fn probe_codec(path: &std::path::Path) -> Option<&'static str> {
+    use lofty::file::{AudioFile, FileType};
+    use lofty::mp4::Mp4Codec;
+    let file_type = lofty::probe::Probe::open(path)
+        .ok()?
+        .guess_file_type()
+        .ok()?
+        .file_type()?;
+    Some(match file_type {
+        FileType::Flac => "FLAC",
+        FileType::Mpeg => "MP3",
+        FileType::Aac => "AAC",
+        FileType::Opus => "Opus",
+        FileType::Vorbis => "Vorbis",
+        FileType::Speex => "Speex",
+        FileType::Wav => "WAV",
+        FileType::Aiff => "AIFF",
+        FileType::Ape => "APE",
+        FileType::WavPack => "WavPack",
+        FileType::Mpc => "Musepack",
+        FileType::Mp4 => {
+            let mut f = std::fs::File::open(path).ok()?;
+            let mp4 =
+                lofty::mp4::Mp4File::read_from(&mut f, lofty::config::ParseOptions::new()).ok()?;
+            match mp4.properties().codec() {
+                Mp4Codec::AAC => "AAC",
+                Mp4Codec::ALAC => "ALAC",
+                Mp4Codec::MP3 => "MP3",
+                Mp4Codec::FLAC => "FLAC",
+                _ => return None,
+            }
+        }
+        _ => return None,
+    })
+}
+
 /// Whether a source codec is lossless.
 pub fn is_lossless(codec: &str) -> bool {
     matches!(
@@ -104,12 +143,13 @@ pub async fn signed_url_with_info(
     id: Id,
     tier: Tier,
 ) -> Result<Option<StreamUrl>, sqlx::Error> {
-    let row: Option<(Option<String>, Option<i64>, Option<i64>)> =
-        sqlx::query_as("SELECT format, bitrate, sample_rate FROM tracks WHERE id = ?")
+    type Row = (String, Option<String>, Option<i64>, Option<i64>);
+    let row: Option<Row> =
+        sqlx::query_as("SELECT path, format, bitrate, sample_rate FROM tracks WHERE id = ?")
             .bind(id)
             .fetch_optional(&state.db)
             .await?;
-    let Some((format, bitrate, rate)) = row else {
+    let Some((path, format, bitrate, rate)) = row else {
         return Ok(None);
     };
     let mut s = signed_url(state, id, tier);
@@ -122,7 +162,16 @@ pub async fn signed_url_with_info(
         }
         None => {
             let kbps = positive(bitrate);
-            let codec = source_codec(format.as_deref().unwrap_or(""), kbps);
+            // What the file really holds; the extension only when it can't be read.
+            let probed =
+                tokio::task::spawn_blocking(move || probe_codec(std::path::Path::new(&path)))
+                    .await
+                    .ok()
+                    .flatten();
+            let codec = probed.map_or_else(
+                || source_codec(format.as_deref().unwrap_or(""), kbps),
+                str::to_string,
+            );
             s.lossless = is_lossless(&codec);
             s.codec = Some(codec);
             s.bitrate_kbps = kbps;

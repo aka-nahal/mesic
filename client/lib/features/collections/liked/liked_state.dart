@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/auth/session.dart';
 import '../../../core/models/models.dart';
+import '../../../core/offline/offline_source.dart';
 import '../../../core/storage/prefs.dart';
 import '../../../core/widgets/track_actions.dart';
 
@@ -14,7 +15,8 @@ final likedTracksProvider = FutureProvider.autoDispose<List<Track>>((ref) async 
     final added = next.entries.where((e) => e.value && prev?[e.key] != true && !known.contains(e.key));
     if (added.isNotEmpty) ref.invalidateSelf();
   });
-  final list = await ref.watch(apiProvider).liked();
+  ref.watch(apiProvider); // refetch per session
+  final list = await ref.read(offlineSourceProvider).liked(); // offline: the last list seen (core/offline)
   known = {for (final t in list) t.id};
   return list;
 });

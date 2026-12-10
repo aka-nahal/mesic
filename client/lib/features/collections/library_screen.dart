@@ -190,7 +190,13 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
     final grid = view.isGrid(tab);
     final showScrubber = alphaSorted && names.length >= 30 && query.isEmpty;
     final contentWidth = width - 2 * g - (showScrubber ? 28 : 0);
-    final geo = _Geometry.of(grid: grid, width: contentWidth, desktop: desktop, pinned: pinned, circle: tab == LibraryTab.artists);
+    final geo = _Geometry.of(
+      grid: grid,
+      width: contentWidth,
+      desktop: desktop,
+      pinned: pinned,
+      circle: tab == LibraryTab.artists,
+    );
     final letters = showScrubber ? letterIndex(names) : const <String, int>{};
 
     // ---------- header ----------
@@ -388,7 +394,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
             index: i,
             selection: _selection,
             showAlbum: desktop,
-            onPlay: () => player.playTracks(list, start: i),
+            onPlay: () => player.playTracks(list, start: i, from: PlayContext.liked),
           ),
         ),
       );
@@ -427,7 +433,12 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
       onRefresh: desktop ? null : _refresh,
       slivers: [
         if (quickLinks != null) SliverToBoxAdapter(child: quickLinks),
-        SliverToBoxAdapter(child: Padding(padding: const EdgeInsets.only(top: Space.md), child: tabs)),
+        SliverToBoxAdapter(
+          child: Padding(
+            padding: const EdgeInsets.only(top: Space.md),
+            child: tabs,
+          ),
+        ),
         SliverToBoxAdapter(child: toolbar),
         content,
       ],
@@ -778,7 +789,9 @@ class _LibraryRow extends StatelessWidget {
       hoverColor: c.textPrimary.withValues(alpha: 0.06),
       borderRadius: Radii.circular(Radii.sm),
       onLongPress: menu == null ? null : () => showContextMenu(context, actions: menu!()),
-      onSecondaryTapUp: menu == null ? null : (d) => showContextMenu(context, actions: menu!(), position: d.globalPosition),
+      onSecondaryTapUp: menu == null
+          ? null
+          : (d) => showContextMenu(context, actions: menu!(), position: d.globalPosition),
       semanticLabel: title,
       builder: (context, hovered, _) => Padding(
         padding: const EdgeInsets.symmetric(horizontal: Space.sm, vertical: Space.sm),
@@ -829,7 +842,9 @@ class _LikedRow extends ConsumerWidget {
       title: 'Liked Songs',
       subtitle: dotJoin(['Playlist', if (list != null) plural(list.length, 'song')]),
       onTap: onTap,
-      onPlay: list == null || list.isEmpty ? null : () => ref.read(playerProvider.notifier).playTracks(list),
+      onPlay: list == null || list.isEmpty
+          ? null
+          : () => ref.read(playerProvider.notifier).playTracks(list, from: PlayContext.liked),
     );
   }
 }
@@ -844,13 +859,15 @@ class _LikedCard extends ConsumerWidget {
     final overrides = ref.watch(likeOverridesProvider);
     final n = liked == null ? null : visibleLiked(liked, overrides).length;
     return MediaCard(
-      artwork: LayoutBuilder(builder: (context, box) => GradientArt(size: box.maxWidth, icon: Icons.favorite_rounded, radius: Radii.artCard)),
+      artwork: LayoutBuilder(
+        builder: (context, box) => GradientArt(size: box.maxWidth, icon: Icons.favorite_rounded, radius: Radii.artCard),
+      ),
       title: 'Liked Songs',
       subtitle: n == null ? 'Playlist' : plural(n, 'song'),
       onTap: onTap,
       onPlay: liked == null || liked.isEmpty
           ? null
-          : () => ref.read(playerProvider.notifier).playTracks(visibleLiked(liked, overrides)),
+          : () => ref.read(playerProvider.notifier).playTracks(visibleLiked(liked, overrides), from: PlayContext.liked),
     );
   }
 }
