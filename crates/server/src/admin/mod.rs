@@ -168,23 +168,26 @@ pub(crate) struct NavItem {
     pub href: &'static str,
     pub label: &'static str,
     pub on: bool,
+    /// Heading of the nav group this item starts, if it is the first of one.
+    pub group: Option<&'static str>,
 }
 
-const NAV: &[(&str, &str, &str)] = &[
-    ("/admin", "Dashboard", "dashboard"),
-    ("/admin/library", "Library", "library"),
-    ("/admin/upload", "Upload", "upload"),
-    ("/admin/files", "Files", "files"),
-    ("/admin/scan", "Scan", "scan"),
-    ("/admin/users", "Users", "users"),
-    ("/admin/stats", "Stats", "stats"),
-    ("/admin/playlists", "Playlists", "playlists"),
-    ("/admin/shares", "Share links", "shares"),
-    ("/admin/transcodes", "Transcodes", "transcodes"),
-    ("/admin/settings", "Settings", "settings"),
-    ("/admin/groups", "Group sessions", "groups"),
-    ("/admin/analysis", "Analysis", "analysis"),
-    ("/admin/logs", "Logs", "logs"),
+/// (href, label, active key, group). Items of a group are listed together.
+const NAV: &[(&str, &str, &str, &str)] = &[
+    ("/admin", "Dashboard", "dashboard", ""),
+    ("/admin/library", "Library", "library", "Library"),
+    ("/admin/upload", "Upload", "upload", "Library"),
+    ("/admin/files", "Files", "files", "Library"),
+    ("/admin/scan", "Scan", "scan", "Library"),
+    ("/admin/analysis", "Analysis", "analysis", "Library"),
+    ("/admin/users", "Users", "users", "Listeners"),
+    ("/admin/stats", "Stats", "stats", "Listeners"),
+    ("/admin/playlists", "Playlists", "playlists", "Listeners"),
+    ("/admin/shares", "Share links", "shares", "Listeners"),
+    ("/admin/groups", "Group sessions", "groups", "Listeners"),
+    ("/admin/transcodes", "Transcodes", "transcodes", "System"),
+    ("/admin/settings", "Settings", "settings", "System"),
+    ("/admin/logs", "Logs", "logs", "System"),
 ];
 
 impl Ctx {
@@ -213,12 +216,29 @@ impl Ctx {
             .find(|n| n.2 == self.active)
             .map_or("Mesic", |n| n.1)
     }
+    /// Nav group of the active section ("" for the dashboard), for the top bar breadcrumb.
+    pub fn group(&self) -> &'static str {
+        NAV.iter().find(|n| n.2 == self.active).map_or("", |n| n.3)
+    }
+    /// First letter of the user name, for the avatar.
+    pub fn initial(&self) -> String {
+        self.user
+            .chars()
+            .next()
+            .map_or_else(|| "?".into(), |c| c.to_uppercase().collect())
+    }
     pub fn nav(&self) -> Vec<NavItem> {
+        let mut prev = "";
         NAV.iter()
-            .map(|(href, label, key)| NavItem {
-                href,
-                label,
-                on: *key == self.active,
+            .map(|(href, label, key, group)| {
+                let first = *group != prev;
+                prev = group;
+                NavItem {
+                    href,
+                    label,
+                    on: *key == self.active,
+                    group: (first && !group.is_empty()).then_some(*group),
+                }
             })
             .collect()
     }

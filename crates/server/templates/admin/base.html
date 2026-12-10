@@ -2,10 +2,13 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="htmx-config" content='{"includeIndicatorStyles":false,"allowEval":false,"allowScriptTags":false}'>
-<meta name="theme-color" content="#d42a6c">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#faf9fb" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0f0d10" media="(prefers-color-scheme: dark)">
 <title>{% block title %}{% endblock %} · Mesic admin</title>
+<script src="/admin/assets/theme.js"></script>
 <link rel="preload" href="/admin/assets/fonts/figtree-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/admin/assets/admin.css">
 <script src="/admin/assets/htmx-2.0.4.min.js" defer></script>
@@ -14,31 +17,61 @@
 </head>
 <body class="app enter">
 <a class="skip" href="#main">Skip to content</a>
+<div class="loadbar" id="loadbar" aria-hidden="true"></div>
 <div class="shell">
-<aside class="side" aria-label="Sections">
-  <a class="brand" href="/admin" aria-label="Mesic admin, dashboard">
-    <svg class="mark" viewBox="0 0 64 64" aria-hidden="true"><rect class="b0" width="64" height="64" rx="16"/><rect class="b1" x="15" y="22" width="8" height="24" rx="4"/><rect class="b2" x="28" y="12" width="8" height="40" rx="4"/><rect class="b3" x="41" y="25" width="8" height="15" rx="4"/></svg>
-    <span class="word">Mesic</span><span class="tag">admin</span>
-  </a>
-  <nav class="nav">
-  {% for n in c.nav() %}<a href="{{ n.href }}"{% if n.on %} class="on" aria-current="page"{% endif %}>{{ n.label }}</a>
+<aside class="side" id="sidebar" aria-label="Sections">
+  <div class="side-top">
+    <a class="brand" href="/admin" aria-label="Mesic admin, dashboard">
+      <svg class="mark" viewBox="0 0 64 64" aria-hidden="true"><rect class="b0" width="64" height="64" rx="16"/><rect class="b1" x="15" y="22" width="8" height="24" rx="4"/><rect class="b2" x="28" y="12" width="8" height="40" rx="4"/><rect class="b3" x="41" y="25" width="8" height="15" rx="4"/></svg>
+      <span class="word">Mesic</span><span class="tag">admin</span>
+    </a>
+    <button class="btn ghost icon side-close" type="button" data-drawer-close aria-label="Close navigation"><span class="i i-x" aria-hidden="true"></span></button>
+  </div>
+  <button class="side-search" type="button" data-palette-open aria-label="Jump to a section" title="Jump to (Ctrl K)"><span class="i i-search" aria-hidden="true"></span><span class="lbl">Jump to…</span><kbd class="kbd">Ctrl K</kbd></button>
+  <nav class="nav" aria-label="Admin sections">
+  {% for n in c.nav() %}{% if let Some(g) = n.group %}<div class="nav-group">{{ g }}</div>{% endif %}<a href="{{ n.href }}" title="{{ n.label }}"{% if n.on %} class="on" aria-current="page"{% endif %}><span class="lbl">{{ n.label }}</span></a>
   {% endfor %}
   </nav>
   <div class="me">
+    <span class="avatar" aria-hidden="true">{{ c.initial() }}</span>
     <span class="who">Signed in as <b>{{ c.user }}</b></span>
-    <form method="post" action="/admin/logout"><button class="sm ghost" type="submit">Log out</button></form>
+    <form method="post" action="/admin/logout"><button class="btn ghost icon sm" type="submit" aria-label="Log out" title="Log out"><span class="i i-logout" aria-hidden="true"></span></button></form>
   </div>
 </aside>
-<main class="main" id="main">
-  <header class="page-head">
-    <p class="eyebrow">Mesic admin <span aria-hidden="true">/</span> {{ c.title() }}</p>
-    <span class="chip" title="Last library scan"><span class="chip-dot" aria-hidden="true"></span>Last scan: {{ c.last_scan }}</span>
+<div class="scrim" data-drawer-close hidden></div>
+<div class="frame">
+  <header class="topbar">
+    <button class="btn ghost icon" type="button" data-sidebar-toggle aria-controls="sidebar" aria-expanded="true" aria-label="Toggle navigation" title="Toggle navigation"><span class="i i-sidebar only-wide" aria-hidden="true"></span><span class="i i-menu only-narrow" aria-hidden="true"></span></button>
+    <a class="topbar-mark only-narrow" href="/admin" aria-label="Dashboard"><svg class="mark" viewBox="0 0 64 64" aria-hidden="true"><rect class="b0" width="64" height="64" rx="16"/><rect class="b1" x="15" y="22" width="8" height="24" rx="4"/><rect class="b2" x="28" y="12" width="8" height="40" rx="4"/><rect class="b3" x="41" y="25" width="8" height="15" rx="4"/></svg></a>
+    <nav class="topbar-crumbs" aria-label="Breadcrumb">
+      <ol class="breadcrumbs">
+        <li class="only-wide"><a href="/admin">Admin</a></li>
+        {% if !c.group().is_empty() && c.group() != c.title() %}<li class="only-wide"><span>{{ c.group() }}</span></li>{% endif %}
+        <li><span aria-current="page">{{ c.title() }}</span></li>
+      </ol>
+    </nav>
+    <div class="topbar-actions">
+      <a class="chip only-wide" href="/admin/scan" title="Last library scan"><span class="chip-dot" aria-hidden="true"></span>Last scan: {{ c.last_scan }}</a>
+      <button class="btn ghost icon" type="button" data-palette-open aria-label="Jump to a section" title="Jump to (Ctrl K)"><span class="i i-search" aria-hidden="true"></span></button>
+      <div class="menu">
+        <button class="btn ghost icon theme-btn" type="button" data-menu-button aria-haspopup="menu" aria-expanded="false" aria-controls="theme-menu" aria-label="Colour theme" title="Colour theme"><span class="i i-monitor t-system" aria-hidden="true"></span><span class="i i-sun t-light" aria-hidden="true"></span><span class="i i-moon t-dark" aria-hidden="true"></span></button>
+        <div class="menu-list" id="theme-menu" role="menu" aria-label="Colour theme" hidden>
+          <button class="menu-item" type="button" role="menuitemradio" aria-checked="false" data-theme-set="system"><span class="i i-monitor" aria-hidden="true"></span>System</button>
+          <button class="menu-item" type="button" role="menuitemradio" aria-checked="false" data-theme-set="light"><span class="i i-sun" aria-hidden="true"></span>Light</button>
+          <button class="menu-item" type="button" role="menuitemradio" aria-checked="false" data-theme-set="dark"><span class="i i-moon" aria-hidden="true"></span>Dark</button>
+        </div>
+      </div>
+      <form class="only-wide" method="post" action="/admin/scan"><button class="btn sm primary" type="submit"><span class="i i-scan" aria-hidden="true"></span>Scan library</button></form>
+    </div>
   </header>
-  <div class="content">
-{% if let Some(m) = c.msg %}<div class="flash{% if c.err %} err{% endif %}" role="status"><span class="flash-icon" aria-hidden="true"></span><span>{{ m }}</span></div>{% endif %}
+  <main class="main" id="main" tabindex="-1">
+    <div class="content">
+{% if let Some(m) = c.msg %}<div class="flash{% if c.err %} err{% else %} ok{% endif %}" role="{% if c.err %}alert{% else %}status{% endif %}"><span class="flash-icon" aria-hidden="true"></span><span class="flash-text">{{ m }}</span><button class="flash-close" type="button" data-dismiss aria-label="Dismiss"><span class="i i-x" aria-hidden="true"></span></button></div>{% endif %}
 {% block content %}{% endblock %}
-  </div>
-</main>
+    </div>
+  </main>
 </div>
+</div>
+<div class="toasts" id="toasts" aria-live="polite"></div>
 </body>
 </html>
