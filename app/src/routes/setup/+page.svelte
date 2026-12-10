@@ -4,8 +4,7 @@
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { api } from '$lib/api';
-	import { downloads } from '$lib/downloads.svelte';
-	import { isMobile, isTauri } from '$lib/platform';
+	import { isMobile } from '$lib/platform';
 	import { persistSettings, settings } from '$lib/settings.svelte';
 	import { privacy, setPrivacy } from '$lib/social';
 	import { toastError } from '$lib/toast.svelte';
@@ -23,7 +22,7 @@
 	});
 	let stepAt = 0;
 	const guard = (e: MouseEvent) => stepGuard(stepAt, e);
-	const offset = isTauri ? 3 : 1; // welcome, server, sign in came first in the app
+	const offset = 1; // sign in came first
 	const total = offset + 2;
 
 	let step = $state<'setup' | 'done'>('setup');
@@ -35,7 +34,6 @@
 	});
 
 	const tiers = (['low', 'normal', 'high', 'original'] as const).map((v) => ({ v, label: v }));
-	const dl = $derived(isTauri && isMobile ? downloads.status?.settings : undefined);
 
 	async function toggleShare(on: boolean) {
 		share = on;
@@ -90,12 +88,6 @@
 					<p class="mb-2 text-sm font-bold">Streaming quality on mobile data</p>
 					<Segmented name="mobileTier" label="Streaming quality on mobile data" options={tiers} value={settings.mobileTier} onchange={(v) => ((settings.mobileTier = v), persistSettings())} />
 				</div>
-				{#if dl}
-					<label class="flex items-center justify-between gap-4 rounded-2xl bg-frost px-4 py-3">
-						<span><span class="block font-bold">Download on Wi-Fi only</span><span class="block text-sm text-muted">Saves your mobile data</span></span>
-						<input type="checkbox" role="switch" class="switch" checked={dl.wifi_only} onchange={(e) => downloads.setSettings({ wifi_only: e.currentTarget.checked })} />
-					</label>
-				{/if}
 				<label class="flex items-center justify-between gap-4 rounded-2xl bg-frost px-4 py-3">
 					<span><span class="block font-bold">Share what I'm playing with friends</span><span class="block text-sm text-muted">People on this server who share too see it in Friends</span></span>
 					<input type="checkbox" role="switch" class="switch" checked={!!share} disabled={share === null} onchange={(e) => toggleShare(e.currentTarget.checked)} />
@@ -111,7 +103,7 @@
 		<form onsubmit={start} class="flex flex-1 flex-col">
 			<div class="grid h-20 w-20 place-items-center rounded-full bg-gradient-to-br from-hot to-primary text-white shadow-pink-lg"><Icon name="check" size={44} /></div>
 			<h1 class="h-display mt-6 text-5xl">You're all set{name ? `, ${name}` : ''}!</h1>
-			<p class="mt-3 text-lg text-muted">Your library is ready. Like songs to build your mixes, and start a group session to listen with friends.</p>
+			<p class="mt-3 text-lg text-muted">Your library is ready. Like songs to build your mixes.</p>
 			{#if !isMobile}
 				<div class="mt-6 rounded-2xl bg-frost p-4">
 					<p class="mb-2 flex items-center gap-2 text-sm font-bold"><Icon name="keyboard" size={18} class="text-pink-text" />Keyboard shortcuts</p>

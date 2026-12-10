@@ -41,9 +41,6 @@ export const scrobbleStatus = () => restOr<ScrobbleStatus | null>(null, 'GET', '
 /** A token sets it, '' removes it. */
 export const setListenBrainz = (token: string) => rest<ScrobbleStatus>('PUT', 'me/scrobble', { listenbrainz_token: token });
 export const unlinkLastfm = () => rest<ScrobbleStatus>('PUT', 'me/scrobble', { lastfm_session_key: '' });
-/** Last.fm sends the browser back to `cb` with ?token=, which the app passes to `lastfmCallback`. */
-export const lastfmAuthUrl = (cb: string) => rest<{ url: string }>('GET', `me/lastfm/auth-url${qs({ cb })}`).then((r) => r.url);
-export const lastfmCallback = (token: string) => rest<{ name: string }>('GET', `me/lastfm/callback${qs({ token })}`);
 
 export const collaborators = (playlist: Id) => restOr<User[]>([], 'GET', `playlists/${playlist}/collaborators`);
 export const addCollaborator = (playlist: Id, username: string) => rest<void>('POST', `playlists/${playlist}/collaborators`, { username });

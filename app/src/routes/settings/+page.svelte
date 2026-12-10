@@ -6,35 +6,27 @@
 	import { page } from '$app/state';
 	import { api } from '$lib/api';
 	import { persistSettings } from '$lib/settings.svelte';
-	import { downloads } from '$lib/downloads.svelte';
 	import { hostOf } from '$lib/serverurl';
-	import { isTauri } from '$lib/platform';
 	import { ui } from '$lib/ui.svelte';
 	import type { Session } from '$lib/types';
 	import Icon from '$lib/components/Icon.svelte';
 	import PlaybackSettings from '$lib/components/settings/PlaybackSettings.svelte';
 	import StreamingSettings from '$lib/components/settings/StreamingSettings.svelte';
-	import GroupPlaySettings from '$lib/components/settings/GroupPlaySettings.svelte';
 	import PrivacySettings from '$lib/components/settings/PrivacySettings.svelte';
 	import ScrobbleSettings from '$lib/components/settings/ScrobbleSettings.svelte';
 	import AboutSettings from '$lib/components/settings/AboutSettings.svelte';
 
-	type Cat = 'playback' | 'streaming' | 'group' | 'friends' | 'scrobbling' | 'about';
-	const hasDownloads = $derived(!!downloads.status?.settings);
-	const cats = $derived(
-		[
-			{ id: 'playback', label: 'Playback', icon: 'tune', text: 'Volume, crossfade, equalizer, sleep timer', group: 'Listening' },
-			{ id: 'streaming', label: hasDownloads ? 'Streaming & downloads' : 'Streaming', icon: 'download', text: hasDownloads ? 'Quality, offline downloads, storage' : 'Quality on Wi-Fi and mobile data', group: 'Listening' },
-			...(isTauri ? [{ id: 'group', label: 'Group play', icon: 'group', text: 'Sync latency and calibration', group: 'Together' }] : []),
-			{ id: 'friends', label: 'Friends & privacy', icon: 'friends', text: "Share what you play, autoplay, history", group: 'Together' },
-			{ id: 'scrobbling', label: 'Scrobbling', icon: 'radio', text: 'ListenBrainz and Last.fm', group: 'Together' },
-			{ id: 'about', label: 'About & account', icon: 'info', text: 'Version, updates, log out', group: 'Mesic' }
-		] as { id: Cat; label: string; icon: 'tune' | 'download' | 'group' | 'friends' | 'radio' | 'info'; text: string; group: string }[]
-	);
-	const groups = $derived([...new Set(cats.map((c) => c.group))]);
+	type Cat = 'playback' | 'streaming' | 'friends' | 'scrobbling' | 'about';
+	const cats: { id: Cat; label: string; icon: 'tune' | 'download' | 'friends' | 'radio' | 'info'; text: string; group: string }[] = [
+		{ id: 'playback', label: 'Playback', icon: 'tune', text: 'Volume, sleep timer', group: 'Listening' },
+		{ id: 'streaming', label: 'Streaming', icon: 'download', text: 'Quality on Wi-Fi and mobile data', group: 'Listening' },
+		{ id: 'friends', label: 'Friends & privacy', icon: 'friends', text: 'Share what you play, autoplay, history', group: 'Together' },
+		{ id: 'scrobbling', label: 'Scrobbling', icon: 'radio', text: 'ListenBrainz and Last.fm', group: 'Together' },
+		{ id: 'about', label: 'About & account', icon: 'info', text: 'Web player, log out', group: 'Mesic' }
+	];
+	const groups = [...new Set(cats.map((c) => c.group))];
 
 	const asked = $derived.by(() => {
-		if (page.url.searchParams.has('lastfm_token')) return 'scrobbling';
 		const s = page.url.searchParams.get('s') || page.url.hash.slice(1);
 		return cats.some((c) => c.id === s) ? (s as Cat) : null;
 	});
@@ -76,7 +68,6 @@
 {#snippet panel(c: Cat)}
 	{#if c === 'playback'}<PlaybackSettings />
 	{:else if c === 'streaming'}<StreamingSettings />
-	{:else if c === 'group'}<GroupPlaySettings />
 	{:else if c === 'friends'}<PrivacySettings />
 	{:else if c === 'scrobbling'}<ScrobbleSettings />
 	{:else}<AboutSettings />{/if}

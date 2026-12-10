@@ -1,8 +1,0 @@
-{
-  "$schema": "../gen/schemas/desktop-schema.json",
-  "identifier": "desktop-updater",
-  "description": "In-app updates (desktop only)",
-  "windows": ["main"],
-  "platforms": ["linux", "macOS", "windows"],
-  "permissions": ["updater:default", "process:allow-restart"]
-}

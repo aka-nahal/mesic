@@ -57,7 +57,7 @@
     <section id="overview">
       <p class="eyebrow eyebrow-pink">/ Docs /</p>
       <h1>Run your own Mesic</h1>
-      <p class="doc-lead">Self-hosted music streaming, written in Rust. One small server binary scans your library, streams it, and serves an admin panel and a browser web player. One Tauri app runs on Windows, macOS, Linux, Android and iOS. Existing Subsonic apps (Symfonium, Feishin, Tempo) work too.</p>
+      <p class="doc-lead">Self-hosted music streaming, written in Rust. One small server binary scans your library, streams it, and serves an admin panel and a browser web player. A Flutter app runs on Android, Linux, Windows and macOS. Existing Subsonic apps (Symfonium, Feishin, Tempo) work too.</p>
       <ul class="doc-facts" role="list">
         <li><b>Small</b> About 17 MB of RAM at idle and a ~72 MB Docker image (audio-only ffmpeg built in).</li>
         <li><b>Fast streaming</b> Tracks are pre-encoded to AAC <code>.m4a</code> (faststart), so pressing play only reads a file.</li>
@@ -123,9 +123,14 @@ ADMIN_USER=admin ADMIN_PASSWORD=change-me docker compose up -d</code></pre>
       <h3>App</h3>
       <ul class="doc-list" role="list">
         <li>Login to any server URL; browse, search, queue (reorder, shuffle, repeat), Now Playing with synced lyrics and cover-tinted background.</li>
-        <li>Desktop playback in Rust (symphonia + rodio) with media keys / MPRIS; mobile playback via native ExoPlayer / AVPlayer with lock-screen controls.</li>
+        <li>Playback via just_audio (ExoPlayer on Android, libmpv on Linux and Windows, AVPlayer on macOS) with media keys, MPRIS, Windows media controls and Android lock-screen controls.</li>
         <li>Encrypted offline downloads (AES-256-GCM, key in the OS keychain), served to the player by a local decrypting server; downloads lock if the device doesn’t check in for 30 days or is revoked.</li>
-        <li>Quality per network, sleep timer, resume where you left off.</li>
+        <li>Quality per network, sleep timer, resume where you left off, listen together with a tap-to-calibrate latency offset.</li>
+      </ul>
+      <h3>Web player</h3>
+      <ul class="doc-list" role="list">
+        <li>Open the server’s address in a browser and sign in: home, search, library, albums, playlists, queue, synced lyrics, history, Wrapped, friends and settings, with lock-screen and media-key controls.</li>
+        <li>Downloads, Connect and group sessions are in the app only.</li>
       </ul>
     </section>
 
@@ -160,7 +165,7 @@ ADMIN_USER=admin ADMIN_PASSWORD=change-me docker compose up -d</code></pre>
       <h3>Server</h3>
       <p>Once a day the server asks GitHub for the latest release (turn it off under Settings, <b>Updates</b>). A newer release shows a banner on the admin dashboard. Run the image <code>ghcr.io/aka-nahal/mesic:stable</code> and add your Coolify deploy webhook URL and API token under Admin → Settings → Integrations: <b>Update now</b> then waits until the release image is on GHCR and has Coolify redeploy it. <b>Update automatically</b> does this once per release. Without a webhook, redeploy in Coolify or run <code>docker compose pull &amp;&amp; docker compose up -d</code>. Details: <a href="https://github.com/aka-nahal/mesic/blob/main/deploy/README.md#updates" rel="noopener">deploy guide, Updates</a>.</p>
       <h3>App</h3>
-      <p>The desktop app checks for a signed update at launch (at most once a day; toggle and <b>Check for updates</b> in Settings), then downloads, installs and restarts. Android shows a link to the new APK on the release page. iOS has no in-app updates.</p>
+      <p>The app checks GitHub for a new release at launch and once a day (toggle and <b>Check for updates</b> in Settings). Android downloads the signed APK and hands it to the system installer; desktop opens the right download in the browser. The web player is part of the server, so it updates with it.</p>
     </section>
 
     <section id="backups">
@@ -177,15 +182,18 @@ cargo clippy --workspace --all-targets -- -D warnings
 bash scripts/gen-test-library.sh /tmp/lib 120   # tagged test files in 5 formats
 python3 scripts/subsonic-smoke.py --url http://127.0.0.1:8080 --user admin --password secret  # pip install py-opensonic
 
-cd app &amp;&amp; npm ci &amp;&amp; npm run check &amp;&amp; npm test &amp;&amp; npm run build
-npx tauri dev                                   # desktop app</code></pre>
-      <p>Building the app for Android/iOS runs in CI (<code>.github/workflows/app.yml</code>, start it manually for a debug APK).</p>
+cd app &amp;&amp; npm ci &amp;&amp; npm run check &amp;&amp; npm test &amp;&amp; npm run build   # web player
+
+cd client &amp;&amp; flutter pub get
+flutter analyze &amp;&amp; flutter test
+flutter run -d linux                            # or windows, macos, an Android device</code></pre>
+      <p>The app needs Flutter 3.50.2. Release builds for every platform run in CI (<code>.github/workflows/app.yml</code>).</p>
     </section>
 
     <section id="releasing">
       <h2>Releasing</h2>
-      <p>Bump the version in <code>Cargo.toml</code> (workspace), <code>app/src-tauri/tauri.conf.json</code> and <code>app/package.json</code>, then <code>git tag vX.Y.Z &amp;&amp; git push --tags</code>. CI publishes the image (<code>X.Y.Z</code>, <code>stable</code>) and the “Mesic vX.Y.Z” release with signed desktop bundles, <code>latest.json</code> and <code>mesic-android.apk</code>.</p>
-      <p>Repository secrets: <code>TAURI_SIGNING_PRIVATE_KEY</code>, <code>TAURI_SIGNING_PRIVATE_KEY_PASSWORD</code> (also needed for local <code>npx tauri build</code>), and <code>ANDROID_KEYSTORE</code>, <code>ANDROID_KEYSTORE_PASSWORD</code>, <code>ANDROID_KEY_ALIAS</code>, <code>ANDROID_KEY_PASSWORD</code>. Android only installs an update signed with the same keystore. Back up the updater key and the keystore: losing the updater key strands installed desktop apps on their current version.</p>
+      <p>Bump the version in <code>Cargo.toml</code> (workspace), <code>client/pubspec.yaml</code> and <code>app/package.json</code>, then <code>git tag vX.Y.Z &amp;&amp; git push --tags</code>. CI publishes the image (<code>X.Y.Z</code>, <code>stable</code>) and the “Mesic vX.Y.Z” release with <code>mesic-android.apk</code>, <code>mesic-android.aab</code>, <code>mesic-linux-x64.tar.gz</code>, <code>mesic-linux-amd64.deb</code>, <code>mesic-windows-x64.zip</code> and <code>mesic-macos.dmg</code>. The release stays a draft until all six are attached.</p>
+      <p>Repository secrets: <code>ANDROID_KEYSTORE</code> (base64), <code>ANDROID_KEYSTORE_PASSWORD</code>, <code>ANDROID_KEY_ALIAS</code>, <code>ANDROID_KEY_PASSWORD</code>. Android only installs an update signed with the same keystore: back it up. The Windows and macOS builds are not code-signed.</p>
     </section>
   </main>
 </div>

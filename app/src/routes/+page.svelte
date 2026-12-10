@@ -4,7 +4,6 @@
 	import Tiles from '$lib/components/Tiles.svelte';
 	import FriendActivity from '$lib/components/FriendActivity.svelte';
 	import type { Item } from '$lib/types';
-	import { isTauri } from '$lib/platform';
 
 	// "Made for you" comes from /mixes unless the home feed already has a mix section.
 	const feed = Promise.all([api.home(), madeForYou().catch(() => [])]).then(([sections, mixes]) => {
@@ -18,7 +17,6 @@
 
 <div class="mt-6 mb-5 flex flex-wrap items-end justify-between gap-3">
 	<h1 class="h-display text-4xl lg:text-5xl">Home</h1>
-	{#if isTauri}<a href="/group" class="rounded-full bg-mist px-3 py-1 text-sm font-semibold text-pink-text transition-colors hover:bg-tint">Join a session</a>{/if}
 </div>
 {#await feed}
 	<p class="text-muted">Loading…</p>

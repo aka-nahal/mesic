@@ -2,11 +2,9 @@
 	// Narrow screens: a floating card above the tab bar. Tap opens the player sheet, a drag up
 	// pulls the sheet along (released past the threshold it opens), a swipe left/right skips.
 	import { playback } from '$lib/playback.svelte';
-	import { connect } from '$lib/connect.svelte';
 	import { openSheet, ui } from '$lib/ui.svelte';
 	import Cover from './Cover.svelte';
 	import Icon from './Icon.svelte';
-	import { isTauri } from '$lib/platform';
 	const t = $derived(playback.current);
 
 	let g: { x: number; y: number; t: number } | null = null;
@@ -80,15 +78,11 @@
 						<span class="block truncate text-xs text-muted">{t.artist}</span>
 					</span>
 				</button>
-				{#if isTauri}<button onclick={() => (ui.devicePicker = true)} aria-label="Devices" class="rounded-full p-2 transition-colors hover:bg-mist {connect.isRemote ? 'text-primary' : 'text-muted'}"><Icon name="devices" size={20} /></button>{/if}
-				<button onclick={() => playback.toggle()} aria-label={playback.isPlaying ? 'Pause' : 'Play'} class="grid h-10 w-10 place-items-center rounded-full bg-primary text-white shadow-pink transition-colors hover:bg-sea"><Icon name={playback.isPlaying ? 'pause' : 'play'} /></button>
+				<button onclick={() => playback.toggle()} aria-label={playback.playing ? 'Pause' : 'Play'} class="grid h-10 w-10 place-items-center rounded-full bg-primary text-white shadow-pink transition-colors hover:bg-sea"><Icon name={playback.playing ? 'pause' : 'play'} /></button>
 				<button onclick={() => playback.next()} aria-label="Next track" class="rounded-full p-2 transition-colors hover:bg-mist"><Icon name="next" /></button>
 			</div>
-			{#if playback.remote}
-				<a href={playback.remote.label.startsWith('Group') ? '/group' : '/now'} onclick={(e) => { if (!playback.remote?.label.startsWith('Group')) { e.preventDefault(); openSheet(); } }} class="block bg-mist px-4 py-1 text-xs font-semibold text-pink-text">{playback.remote.label}</a>
-			{/if}
 			<div class="absolute inset-x-5 top-0 h-[3px] overflow-hidden rounded-full bg-tint" aria-hidden="true">
-				<div class="h-full rounded-full bg-primary" style="width: {t.duration_ms ? Math.min(100, (playback.pos / t.duration_ms) * 100) : 0}%"></div>
+				<div class="h-full rounded-full bg-primary" style="width: {t.duration_ms ? Math.min(100, (playback.positionMs / t.duration_ms) * 100) : 0}%"></div>
 			</div>
 		</div>
 	</div>

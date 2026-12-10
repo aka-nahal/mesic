@@ -6,7 +6,7 @@ export type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 
 const CODES: Record<number, string> = { 401: 'unauthorized', 403: 'forbidden', 404: 'not_found', 429: 'rate_limited' };
 
-/** The server's `{ "error": ... }` answer as an ApiError (same shape as the app's Rust side). */
+/** The server's `{ "error": ... }` answer as an ApiError. */
 export async function errorFrom(res: Response): Promise<ApiError> {
 	const text = await res.text().catch(() => '');
 	let message = '';

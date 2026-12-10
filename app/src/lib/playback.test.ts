@@ -19,22 +19,16 @@ const engine = {
 	seek: vi.fn(async () => {}),
 	setRate: vi.fn(async () => {}),
 	setVolume: vi.fn(async () => {}),
-	setCrossfade: vi.fn(async () => {}),
-	setEq: vi.fn(async () => {}),
 	position: vi.fn(async () => 0),
-	capabilities: () => ({ eq: false, crossfade: false, gapless: false, rate: true, preciseSchedule: false }),
 	onEnded: (cb: () => void) => void (ended = cb),
 	onTimeUpdate: (cb: (ms: number) => void) => void (time = cb),
 	onError: () => {},
-	scheduleStart: () => {},
-	// Browser engine extras (Media Session, interruptions).
+	// Media Session actions and interruptions.
 	onMediaKey: (cb: (k: unknown) => void) => void (mediaKey = cb),
 	onPausedExternally: (cb: () => void) => void (pausedExternally = cb)
 };
 const urlGate = new Map<number, Promise<void>>();
 const api = {
-	platform: async () => 'linux',
-	dlLocalUrl: vi.fn(async (_id: number): Promise<string | null> => null),
 	streamUrl: vi.fn(async (id: number) => {
 		await urlGate.get(id);
 		return { url: `net:${id}`, expires_at: 9e12 };
@@ -42,10 +36,8 @@ const api = {
 	reportPlay: vi.fn(async (_r: unknown) => {})
 };
 
-vi.mock('@tauri-apps/api/event', () => ({ listen: async () => () => {} }));
 vi.mock('./api', () => ({ api }));
-vi.mock('./player', async (orig) => ({ ...(await orig<typeof import('./player')>()), createPlayer: async () => engine }));
-vi.mock('./downloads.svelte', () => ({ downloads: { isDone: () => false, lockMessage: null, offline: false } }));
+vi.mock('./player', async (orig) => ({ ...(await orig<typeof import('./player')>()), createPlayer: () => engine }));
 vi.mock('./discovery', () => ({ autoplayAfter: async () => [] }));
 
 const { playback } = await import('./playback.svelte');
@@ -62,7 +54,6 @@ const listen = (s: number) => {
 
 beforeAll(() => playback.init());
 beforeEach(async () => {
-	playback.remote = null;
 	playback.setSleep(null);
 	settings.autoplay = false;
 	await playback.playTracks([t(99)]); // settle on something known, then forget the calls
@@ -109,16 +100,14 @@ describe('overlapping loads', () => {
 		await playback.playTracks([t(1), t(2), t(3)]);
 		calls.length = 0;
 		let releaseB = () => {};
-		urlGate.set(2, new Promise((r) => (releaseB = r))); // B: slow network stream URL
-		api.dlLocalUrl.mockImplementation(async (id: number) => (id === 3 ? 'local:3' : null)); // C: downloaded
+		urlGate.set(2, new Promise((r) => (releaseB = r))); // B: slow stream URL request, C: fast
 		playback.next();
 		playback.next();
 		await flush();
 		releaseB();
 		await flush();
-		expect(calls).toEqual(['load local:3', 'play']);
+		expect(calls).toEqual(['load net:3', 'play']);
 		expect(playback.current?.id).toBe(3);
-		api.dlLocalUrl.mockImplementation(async () => null);
 	});
 
 	it('passes increasing tokens so the engine can drop a stale open', async () => {
@@ -178,33 +167,6 @@ describe('end of the queue', () => {
 });
 
 describe('sleep timer', () => {
-	const remote = (sleep?: () => void) => ({
-		track: t(5), playing: true, positionMs: 0, label: 'Group session X',
-		toggle: vi.fn(), next: vi.fn(), prev: vi.fn(), seek: vi.fn(), playTracks: vi.fn(), sleep
-	});
-
-	it('in a group session it silences this device only, never the shared session', () => {
-		vi.useFakeTimers();
-		const r = remote(vi.fn());
-		playback.remote = r;
-		playback.setSleep(15);
-		vi.advanceTimersByTime(15 * 60_000);
-		vi.useRealTimers();
-		expect(r.sleep).toHaveBeenCalledTimes(1);
-		expect(r.toggle).not.toHaveBeenCalled();
-	});
-
-	it('while another Connect device plays it does nothing (and is offered as unavailable)', () => {
-		vi.useFakeTimers();
-		const r = remote();
-		playback.remote = r;
-		expect(playback.sleepAvailable).toBe(false);
-		playback.setSleep(15);
-		vi.advanceTimersByTime(15 * 60_000);
-		vi.useRealTimers();
-		expect(r.toggle).not.toHaveBeenCalled();
-	});
-
 	it('pauses local playback', async () => {
 		await playback.playTracks([t(1)]);
 		calls.length = 0;

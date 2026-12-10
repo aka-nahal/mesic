@@ -3,11 +3,8 @@
 	import { fmtTime } from '$lib/api';
 	import { mix } from '$lib/discovery';
 	import { playback } from '$lib/playback.svelte';
-	import { ui } from '$lib/ui.svelte';
 	import Mosaic from '$lib/components/Mosaic.svelte';
 	import TrackList from '$lib/components/TrackList.svelte';
-	import DownloadButton from '$lib/components/DownloadButton.svelte';
-	import { isTauri } from '$lib/platform';
 
 	const id = $derived(page.params.id ?? '');
 </script>
@@ -26,10 +23,6 @@
 				<div class="flex flex-wrap justify-center gap-2 md:justify-start">
 					<button onclick={() => playback.playTracks(m.tracks)} class="rounded-full bg-primary px-7 py-2.5 font-bold shadow-pink text-white transition-colors hover:bg-sea">Play</button>
 					<button onclick={() => playback.playTracks(m.tracks, 0, true)} class="rounded-full bg-mist px-7 py-2.5 font-bold text-pink-text transition-colors hover:bg-tint">Shuffle</button>
-					{#if isTauri}
-						<button onclick={() => (ui.startGroup = { trackIds: m.tracks.map((t) => t.id), title: m.title })} class="rounded-full bg-mist px-4 py-2 font-semibold text-pink-text transition-colors hover:bg-tint">Group session</button>
-						<DownloadButton tracks={m.tracks} />
-					{/if}
 				</div>
 			</div>
 		</div>

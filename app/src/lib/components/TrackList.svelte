@@ -1,15 +1,12 @@
 <script lang="ts">
 	import { api, fmtTime } from '$lib/api';
 	import { playback } from '$lib/playback.svelte';
-	import { downloads } from '$lib/downloads.svelte';
 	import type { Playlist, Track } from '$lib/types';
 	import { radio } from '$lib/discovery';
 	import { share } from '$lib/social';
-	import { ui } from '$lib/ui.svelte';
 	import { toast } from '$lib/toast.svelte';
 	import Icon from './Icon.svelte';
 	import Cover from './Cover.svelte';
-	import { isTauri } from '$lib/platform';
 
 	let { tracks, onremove, recommended }: { tracks: Track[]; onremove?: (position: number) => void; recommended?: boolean[] } = $props();
 
@@ -43,7 +40,7 @@
 					<Cover id={t.cover_id} size={96} class="h-12 w-12 shadow-pink" />
 					{#if cur}
 						<span class="absolute inset-0 flex items-end justify-center gap-[3px] rounded-xl bg-primary/80 pb-3" aria-hidden="true">
-							{#each [0, 1, 2] as b (b)}<span class="eq w-[3px] rounded-full bg-white {playback.isPlaying ? '' : 'paused'}" style="animation-delay: {b * -0.35}s"></span>{/each}
+							{#each [0, 1, 2] as b (b)}<span class="eq w-[3px] rounded-full bg-white {playback.playing ? '' : 'paused'}" style="animation-delay: {b * -0.35}s"></span>{/each}
 						</span>
 					{/if}
 				</span>
@@ -51,7 +48,6 @@
 					<span class="block truncate font-semibold {cur ? 'text-pink-text' : ''}">{t.title}</span>
 					<span class="flex items-center gap-1 truncate text-xs text-muted">
 						{#if recommended?.[i]}<span class="rounded-full bg-tint px-1.5 text-[10px] font-bold text-sea uppercase" title="Recommended by smart shuffle">Rec</span>{/if}
-						{#if downloads.isDone(t.id)}<span class="text-pink-text" title="Downloaded"><Icon name="download" size={12} /><span class="sr-only">Downloaded</span></span>{/if}
 						{t.artist} · {fmtTime(t.duration_ms)}
 					</span>
 				</span>
@@ -76,15 +72,7 @@
 							<button class="block w-full rounded-xl px-3 py-2 text-left hover:bg-mist hover:text-sea" onclick={() => { playback.enqueue([t]); close(); }}>Add to queue</button>
 							<button class="block w-full rounded-xl px-3 py-2 text-left hover:bg-mist hover:text-sea" onclick={async () => (lists = await api.playlists())}>Add to playlist…</button>
 							<button class="block w-full rounded-xl px-3 py-2 text-left hover:bg-mist hover:text-sea" onclick={() => { void startRadio(t); close(); }}>Start radio</button>
-							{#if isTauri}<button class="block w-full rounded-xl px-3 py-2 text-left hover:bg-mist hover:text-sea" onclick={() => { ui.startGroup = { trackIds: [t.id], title: t.title }; close(); }}>Start group session</button>{/if}
 							<button class="block w-full rounded-xl px-3 py-2 text-left hover:bg-mist hover:text-sea" onclick={() => { void share('track', t.id); close(); }}>Share</button>
-							{#if !isTauri}
-								<!-- Downloads need the app. -->
-							{:else if downloads.byId.has(t.id)}
-								<button class="block w-full rounded-xl px-3 py-2 text-left hover:bg-mist hover:text-sea" onclick={() => { downloads.remove([t.id]); close(); }}>Remove download</button>
-							{:else}
-								<button class="block w-full rounded-xl px-3 py-2 text-left hover:bg-mist hover:text-sea" onclick={() => { downloads.add([t]); close(); }}>Download</button>
-							{/if}
 							<a class="block rounded-xl px-3 py-2 hover:bg-mist hover:text-sea" href="/album/{t.album_id}">Go to album</a>
 							{#if onremove}
 								<button class="block w-full rounded-xl px-3 py-2 text-left hover:bg-mist hover:text-sea" onclick={() => { onremove(i); close(); }}>Remove from playlist</button>

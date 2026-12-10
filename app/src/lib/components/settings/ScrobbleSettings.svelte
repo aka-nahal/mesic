@@ -1,12 +1,8 @@
 <script lang="ts">
-	// Settings → Scrobbling: ListenBrainz token, Last.fm link (and its mesic://lastfm callback).
-	import { page } from '$app/state';
-	import { replaceState } from '$app/navigation';
-	import { openUrl } from '@tauri-apps/plugin-opener';
-	import { lastfmAuthUrl, lastfmCallback, scrobbleStatus, setListenBrainz, unlinkLastfm } from '$lib/social';
+	// Settings → Scrobbling: ListenBrainz token; Last.fm status (linking it needs the Mesic app).
+	import { scrobbleStatus, setListenBrainz, unlinkLastfm } from '$lib/social';
 	import { toast, toastError } from '$lib/toast.svelte';
 	import type { ScrobbleStatus } from '$lib/types';
-	import { isTauri } from '$lib/platform';
 	import Section from './Section.svelte';
 
 	let status = $state<ScrobbleStatus | null>(null);
@@ -20,18 +16,6 @@
 			.catch(() => {})
 			.finally(() => (loaded = true));
 	});
-	// Back from Last.fm: mesic://lastfm?token=... was routed here as ?lastfm_token=.
-	$effect(() => {
-		const token = page.url.searchParams.get('lastfm_token');
-		if (!token) return;
-		replaceState('/settings?s=scrobbling', {});
-		lastfmCallback(token)
-			.then((r) => {
-				toast(`Last.fm linked as ${r.name}`);
-				return scrobbleStatus().then((s) => (status = s));
-			})
-			.catch(toastError);
-	});
 
 	async function saveLb(e: SubmitEvent) {
 		e.preventDefault();
@@ -44,13 +28,6 @@
 			toastError(err);
 		} finally {
 			busy = false;
-		}
-	}
-	async function connectLastfm() {
-		try {
-			await openUrl(await lastfmAuthUrl('mesic://lastfm'));
-		} catch (e) {
-			toastError(e);
 		}
 	}
 	async function disconnectLastfm() {
@@ -76,12 +53,10 @@
 		<div class="flex flex-wrap items-center justify-between gap-3 px-5 py-4">
 			<div>
 				<span class="flex items-center gap-2 font-bold">Last.fm <span class={badge(status.lastfm)}>{status.lastfm ? 'Linked' : status.lastfm_available ? 'Not linked' : 'Not available on this server'}</span></span>
-				{#if !status.lastfm && status.lastfm_available && !isTauri}<span class="block text-sm text-muted">Connect Last.fm from the Mesic app.</span>{/if}
+				{#if !status.lastfm && status.lastfm_available}<span class="block text-sm text-muted">Connect Last.fm from the Mesic app.</span>{/if}
 			</div>
 			{#if status.lastfm}
 				<button onclick={disconnectLastfm} class="pill pill-ghost px-4 py-2 text-sm">Disconnect</button>
-			{:else if status.lastfm_available && isTauri}
-				<button onclick={connectLastfm} class="pill pill-ghost px-4 py-2 text-sm">Connect</button>
 			{/if}
 		</div>
 		{#if status.pending}<p class="px-5 py-3 text-xs text-muted">{status.pending} scrobbles waiting to be sent</p>{/if}

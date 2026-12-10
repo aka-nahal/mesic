@@ -32,7 +32,7 @@ jobs:
       - run: cargo test --workspace --locked
 
   app:
-    name: App frontend
+    name: Web player (check, build, test)
     runs-on: ubuntu-latest
     defaults:
       run:

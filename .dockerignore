@@ -1,5 +1,5 @@
 # Only Cargo.toml, Cargo.lock and crates/ (plus .sqlx if present) are needed, plus the web
-# player sources (app/, built in the image) and the app icons the server embeds.
+# player sources (app/, built in the image; the server also embeds app/static/icons).
 .git
 .github
 target
@@ -12,9 +12,7 @@ app/*
 !app/tsconfig.json
 !app/vite.config.ts
 !app/src
-!app/src-tauri
-app/src-tauri/*
-!app/src-tauri/icons
+!app/static
 docs
 scripts
 deploy

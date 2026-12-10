@@ -1,19 +1,15 @@
-// App-wide sheets opened from anywhere (track/album/playlist menus) and the player sheet.
+// App-wide UI state: the player sheet and the layout width.
 import { pushState } from '$app/navigation';
 import { page } from '$app/state';
-import type { GroupMode, Id } from './types';
 
 export type SheetTab = 'art' | 'lyrics' | 'queue';
 
 export const ui = $state({
-	/** "Start group session" sheet with the tracks to start with. */
-	startGroup: null as null | { trackIds: Id[]; title: string; mode?: GroupMode },
-	devicePicker: false,
 	/** What the player sheet shows in its stage (narrow) or side panel (wide, never 'art'). */
 	sheetTab: 'art' as SheetTab,
 	/** Pixels the mini player has been dragged up while opening the sheet; null when not dragging. */
 	sheetPeek: null as number | null,
-	/** Wide layout (1024px and up, 900px in the desktop app): sidebar, bottom player bar, two-column sheet. */
+	/** Wide layout (1024px and up): sidebar, bottom player bar, two-column sheet. */
 	wide: false
 });
 

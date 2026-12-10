@@ -1,6 +1,6 @@
-// When to hand the next track to the engine for gapless playback / crossfade.
+// When to hand the next track to the engine (it warms the stream so the switch starts fast).
 
-/** Lead time before the end of the current track (plus the crossfade length). */
+/** Lead time before the end of the current track. */
 export const PRELOAD_LEAD_MS = 20_000;
 
 export interface PreloadInput {
@@ -10,7 +10,6 @@ export interface PreloadInput {
 	positionMs: number;
 	/** Track that plays after the current one (repeat-one: the same track), if any. */
 	next?: { id: string | number };
-	crossfadeS: number;
 	/** Sleep timer set to "end of track": nothing should follow. */
 	stopAfterTrack: boolean;
 }
@@ -19,5 +18,5 @@ export interface PreloadInput {
 export function preloadKey(p: PreloadInput): string {
 	if (!p.next || p.stopAfterTrack || p.index < 0) return '';
 	const left = p.durationMs - p.positionMs;
-	return left < PRELOAD_LEAD_MS + p.crossfadeS * 1000 ? `${p.index}:${p.next.id}` : '';
+	return left < PRELOAD_LEAD_MS ? `${p.index}:${p.next.id}` : '';
 }

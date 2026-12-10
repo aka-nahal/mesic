@@ -1,15 +1,12 @@
 <script lang="ts">
 	// Friends: what other people on this server who share their listening play now and played
 	// recently. There is no follow list: sharing is the opt-in, both ways.
-	import { goto } from '$app/navigation';
 	import { api } from '$lib/api';
 	import { friendActivity, privacy, setPrivacy } from '$lib/social';
 	import { sharingOff, timeAgo, tintFor } from '$lib/friends';
 	import { pollVisible } from '$lib/poll';
 	import { playback } from '$lib/playback.svelte';
-	import { group } from '$lib/group.svelte';
 	import { hostOf } from '$lib/serverurl';
-	import { isTauri } from '$lib/platform';
 	import { toastError } from '$lib/toast.svelte';
 	import { ui } from '$lib/ui.svelte';
 	import type { FriendActivity, Session } from '$lib/types';
@@ -53,12 +50,6 @@
 	const now = $derived((items ?? []).filter((f) => f.playing_now));
 	const recent = $derived((items ?? []).filter((f) => !f.playing_now));
 	const host = $derived(session ? hostOf(session.server) : 'this server');
-
-	function listenTogether() {
-		if (group.active) return void goto('/group');
-		const ids = [...new Set((items ?? []).map((f) => f.track.id))].slice(0, 50);
-		ui.startGroup = { trackIds: ids, title: ids.length ? "what your friends are playing" : 'an empty queue (add songs once it starts)', mode: 'listen_together' };
-	}
 </script>
 
 <svelte:head><title>Friends · Mesic</title></svelte:head>
@@ -78,7 +69,7 @@
 	{#if ui.wide}
 		<div class="rounded-card bg-mist p-5 text-sm text-muted">
 			<p class="mb-1 font-bold text-ink">How friends work</p>
-			Everyone on this server who turns on sharing sees each other here. Tap a song to play it yourself{isTauri ? ', or start a group session to listen at the same time' : ''}.
+			Everyone on this server who turns on sharing sees each other here. Tap a song to play it yourself.
 		</div>
 	{/if}
 </aside>
@@ -89,9 +80,6 @@
 		<h1 class="h-display text-4xl lg:text-5xl">Friends</h1>
 		<p class="mt-2 text-muted">People on {host} who share what they play.</p>
 	</div>
-	{#if isTauri && session}
-		<button onclick={listenTogether} class="pill pill-primary px-5 py-2.5 shadow-pink"><Icon name="group" size={20} />{group.active ? 'Open group session' : 'Listen together'}</button>
-	{/if}
 </div>
 
 <div class="grid gap-6 {ui.wide ? 'grid-cols-[minmax(0,1fr)_20rem]' : ''}">

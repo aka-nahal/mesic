@@ -16,15 +16,8 @@ export function toast(text: string, kind: Toast['kind'] = 'info', ms = 3500) {
 
 /** Friendlier text for server error codes (the server's own message otherwise). */
 const CODES: Record<string, string> = {
-	session_full: 'Session is full',
-	session_locked: 'The host locked this session',
 	rate_limited: 'Slow down a little',
-	guest_join_disabled: 'Guest join is turned off on this server',
-	banned: 'You were removed from this session',
-	not_found: 'Not found',
-	device_not_found: 'That device is offline',
-	queue_limit: '',
-	queue_full: 'The queue is full'
+	not_found: 'Not found'
 };
 
 export function errorText(e: unknown): string {

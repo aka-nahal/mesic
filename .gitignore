@@ -2,8 +2,6 @@
 /app/node_modules
 /app/build
 .svelte-kit/
-/app/src-tauri/target
-/app/src-tauri/gen
 *.db
 *.db-*
 /data

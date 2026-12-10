@@ -23,9 +23,9 @@ Self-hosted music streaming system, written in Rust where it counts:
 - Additions: analysis job page (progress, pause/resume, workers), recommendation settings (autoplay default, radio mix weights), lyrics settings, per-user stats, share link management, active group sessions (end button; guest join on/off, max members, max length), per-user device list + revoke, disable downloads per user.
 
 ## Client app
-- Tauri 2 + SvelteKit static (or SolidJS), TypeScript, Tailwind. Rust in src-tauri: API client, offline cache, DB.
-- Playback: mobile `tauri-plugin-native-audio` (ExoPlayer/MediaSession, AVPlayer/NowPlaying; iOS UIBackgroundModes audio; Android foreground-service media permissions). Desktop rodio + symphonia in Rust, media keys/MPRIS via souvlaki. One `Player` interface in the frontend.
-- Mobile plugin is young: spike first; fallback is a small custom Kotlin/Swift plugin.
+- Flutter (`client/`): Riverpod, go_router, dio; tokens in the platform keychain (flutter_secure_storage), offline downloads in local SQLite (sqflite).
+- Playback: just_audio (ExoPlayer on Android, AVPlayer on macOS, libmpv via media_kit on Linux and Windows) behind one engine interface; audio_service for MediaSession, MPRIS and Windows media controls.
+- Browser web player (`app/`, SvelteKit static, TypeScript, Tailwind), embedded in the server and served at `/`: browse, search, queue, lyrics, history, Wrapped, friends, settings. Downloads, Connect and group play are app-only.
 - Features: login to server URL, browse artists/albums/songs/playlists, search, queue (reorder, shuffle, repeat), gapless, favorites, offline downloads (encrypted), resume position, sleep timer, quality picker (Wi-Fi / mobile / downloads), dark full-screen UI.
 
 ## Spotify-like features (own library only)
@@ -64,13 +64,13 @@ Self-hosted music streaming system, written in Rust where it counts:
 
 ## Downloads (encrypted, in-app only)
 - Download compressed tier, store AES-256-GCM in 64 KB chunks (own nonce each), random names, `.mcache`, private app folder; metadata in local SQLite.
-- Per-device download key issued at login, stored in OS keychain (keyring / stronghold).
+- Per-device download key issued at login, stored in the OS keychain.
 - Playback via tiny local HTTP server in app (127.0.0.1, random port, per-session token) decrypting with Range support.
 - Check-in at least every 30 days (admin setting) or downloads lock; revoked user/device → locked at next check-in.
 - Download song/album/playlist; auto-download Liked; Wi-Fi only default; storage limit (remove oldest); resume (Range); queue with progress. Offline queue/likes/history sync later.
 
 ## Repo layout
-crates/server, crates/core, crates/api-client, app/ (Tauri 2), deploy/Dockerfile + docker-compose.yml, .github/workflows.
+crates/server, crates/core, client/ (Flutter app), app/ (web player), deploy/Dockerfile + docker-compose.yml, landing/, .github/workflows.
 
 ## Deployment
 - Dockerfile build pack (not Nixpacks). Multi-stage, cargo-chef; release lto thin, codegen-units 1, strip, opt 3; runtime distroless cc-debian12 (or bookworm-slim) + static ffmpeg. Non-root. HEALTHCHECK `/health`.

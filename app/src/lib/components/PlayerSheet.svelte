@@ -14,10 +14,8 @@
 	import Icon from './Icon.svelte';
 	import Stars from './Stars.svelte';
 	import WaveSeek from './WaveSeek.svelte';
-	import { group, REACTIONS } from '$lib/group.svelte';
 	import { share } from '$lib/social';
 	import { closeSheet, ui, type SheetTab } from '$lib/ui.svelte';
-	import { isTauri } from '$lib/platform';
 	import { confirmState } from '$lib/confirm.svelte';
 
 	const open = $derived(!!page.state.sheet);
@@ -66,7 +64,7 @@
 	});
 	const lyrics = $derived(lyr && lyr.id === t?.id ? lyr.data : null);
 	let lyricsEl = $state<HTMLElement>();
-	const active = $derived(lyrics?.synced ? lineAt(lyrics.lines, playback.pos) : -1);
+	const active = $derived(lyrics?.synced ? lineAt(lyrics.lines, playback.positionMs) : -1);
 	const reduced = typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 	let userScrolled = 0;
 	const markScroll = () => (userScrolled = Date.now());
@@ -101,7 +99,6 @@
 			.map((it, i) => ({ it, i }))
 			.slice(playback.q.index + 1, playback.q.index + 101)
 	);
-	const groupQueue = $derived(group.st?.queue ?? []);
 
 	// ---------- open / close, focus ----------
 	let sheetEl = $state<HTMLElement>();
@@ -145,7 +142,7 @@
 	}
 
 	function onkeydown(e: KeyboardEvent) {
-		if (e.key === 'Escape' && open && !ui.devicePicker && !ui.startGroup && !confirmState.open) {
+		if (e.key === 'Escape' && open && !confirmState.open) {
 			e.preventDefault();
 			close();
 		}
@@ -242,12 +239,8 @@
 			<div class="mx-auto mt-2 h-1.5 w-10 rounded-full bg-ink/15" aria-hidden="true"></div>
 			<div class="flex items-center justify-between gap-2 py-2">
 				<button bind:this={closeBtn} onclick={close} aria-label="Close now playing" class="grid h-11 w-11 place-items-center rounded-full bg-white/60 transition-colors hover:bg-white"><Icon name="down" size={28} /></button>
-				{#if playback.remote}
-					<a href={group.active ? '/group' : '/now'} onclick={(e) => !group.active && e.preventDefault()} class="min-w-0 truncate rounded-full bg-white/70 px-3 py-1 text-xs font-bold tracking-[0.14em] text-pink-text uppercase">{playback.remote.label}</a>
-				{:else}
-					<span class="text-xs font-bold tracking-[0.16em] text-ink uppercase">Now playing</span>
-				{/if}
-				<a href={group.active ? '/group' : '/queue'} aria-label="Open queue" class="grid h-11 w-11 place-items-center rounded-full bg-white/60 transition-colors hover:bg-white"><Icon name="queue" /></a>
+				<span class="text-xs font-bold tracking-[0.16em] text-ink uppercase">Now playing</span>
+				<a href="/queue" aria-label="Open queue" class="grid h-11 w-11 place-items-center rounded-full bg-white/60 transition-colors hover:bg-white"><Icon name="queue" /></a>
 			</div>
 		</div>
 
@@ -316,9 +309,6 @@
 		<div class="relative aspect-square max-h-full w-full max-w-md touch-pan-y {ui.wide ? 'max-w-lg' : ''}" role="presentation" onpointerdown={(e) => (dragX = e.clientX)} onpointerup={swipeEnd}>
 			<div class="glow pointer-events-none absolute inset-[8%] rounded-[48px] opacity-70 blur-3xl transition-[background-color] duration-700" style="background-color: {glow}" aria-hidden="true"></div>
 			<Cover id={t.cover_id} size={600} class="relative h-full w-full rounded-[28px] shadow-pink-lg" />
-			{#each group.floating as f (f.id)}
-				<span class="float pointer-events-none absolute bottom-4 text-4xl" style="left: {f.x}%" aria-hidden="true">{f.emoji}</span>
-			{/each}
 		</div>
 	{/if}
 {/snippet}
@@ -338,41 +328,23 @@
 {/snippet}
 
 {#snippet upNext()}
-	{#if group.active}
-		<ol class="space-y-1">
-			{#each groupQueue as q (q.item_id)}
-				{@const gt = group.trackOf(q)}
-				<li class="flex items-center gap-3 rounded-2xl p-1.5">
-					<Cover id={gt.cover_id} size={96} class="h-11 w-11 shrink-0" />
-					<div class="min-w-0 flex-1">
-						<div class="truncate font-semibold">{gt.title}</div>
-						<div class="truncate text-xs text-muted">{gt.artist}{gt.artist ? ' · ' : ''}added by {q.added_by_name}</div>
-					</div>
-				</li>
-			{:else}
-				<li class="py-6 text-center text-sm text-muted">The group queue is empty.</li>
-			{/each}
-		</ol>
-		<a href="/group" class="mt-3 inline-flex rounded-full bg-mist px-4 py-2 text-sm font-semibold text-pink-text transition-colors hover:bg-tint">Open queue</a>
-	{:else}
-		<ol class="space-y-1">
-			{#each upcoming as { it, i } (it.key)}
-				<li class="group flex items-center gap-1 rounded-2xl p-1.5 transition-colors hover:bg-white/80">
-					<button class="flex min-w-0 flex-1 items-center gap-3 rounded-xl text-left" onclick={() => playback.jump(i)} aria-label="Play {it.track.title}">
-						<Cover id={it.track.cover_id} size={96} class="h-11 w-11 shrink-0 shadow-pink" />
-						<span class="min-w-0 flex-1">
-							<span class="block truncate font-semibold">{it.track.title}</span>
-							<span class="block truncate text-xs text-muted">{it.track.artist}</span>
-						</span>
-					</button>
-					<button onclick={() => playback.remove(i)} aria-label="Remove {it.track.title} from queue" class="rounded-full p-2 text-muted transition-colors hover:bg-tint hover:text-sea"><Icon name="close" size={18} /></button>
-				</li>
-			{:else}
-				<li class="py-6 text-center text-sm text-muted">Nothing up next.</li>
-			{/each}
-		</ol>
-		<a href="/queue" class="mt-3 inline-flex rounded-full bg-mist px-4 py-2 text-sm font-semibold text-pink-text transition-colors hover:bg-tint">Open queue</a>
-	{/if}
+	<ol class="space-y-1">
+		{#each upcoming as { it, i } (it.key)}
+			<li class="group flex items-center gap-1 rounded-2xl p-1.5 transition-colors hover:bg-white/80">
+				<button class="flex min-w-0 flex-1 items-center gap-3 rounded-xl text-left" onclick={() => playback.jump(i)} aria-label="Play {it.track.title}">
+					<Cover id={it.track.cover_id} size={96} class="h-11 w-11 shrink-0 shadow-pink" />
+					<span class="min-w-0 flex-1">
+						<span class="block truncate font-semibold">{it.track.title}</span>
+						<span class="block truncate text-xs text-muted">{it.track.artist}</span>
+					</span>
+				</button>
+				<button onclick={() => playback.remove(i)} aria-label="Remove {it.track.title} from queue" class="rounded-full p-2 text-muted transition-colors hover:bg-tint hover:text-sea"><Icon name="close" size={18} /></button>
+			</li>
+		{:else}
+			<li class="py-6 text-center text-sm text-muted">Nothing up next.</li>
+		{/each}
+	</ol>
+	<a href="/queue" class="mt-3 inline-flex rounded-full bg-mist px-4 py-2 text-sm font-semibold text-pink-text transition-colors hover:bg-tint">Open queue</a>
 {/snippet}
 
 {#snippet controls()}
@@ -383,30 +355,24 @@
 					<div class="truncate text-2xl font-black tracking-[-0.03em] lg:text-3xl">{t.title}</div>
 					<a href="/artist/{t.artist_id}" class="block truncate font-semibold text-pink-text hover:text-sea">{t.artist}</a>
 				</div>
-				{#if !group.guest && t.id && t.title !== 'Loading…'}<Stars trackId={t.id} />{/if}
+				{#if t.id && t.title !== 'Loading…'}<Stars trackId={t.id} />{/if}
 				<button onclick={toggleLyrics} aria-label="Lyrics" aria-pressed={lyricsShown} disabled={!lyrics} class="rounded-full p-2 transition-colors disabled:opacity-30 {lyricsShown ? 'bg-primary text-white' : 'text-ink hover:bg-white/70'}"><Icon name="lyrics" /></button>
 			</div>
 
-			<WaveSeek seed={t.id} pos={playback.pos} duration={t.duration_ms} onseek={(ms) => playback.seek(ms)} class="mt-4" />
+			<WaveSeek seed={t.id} pos={playback.positionMs} duration={t.duration_ms} onseek={(ms) => playback.seek(ms)} class="mt-4" />
 			{#if playback.error}<p class="mt-1 text-sm font-semibold text-bad" role="alert">{playback.error}</p>{/if}
 
 			<div class="mt-3 flex items-center justify-between">
 				<button onclick={() => playback.toggleShuffle()} aria-label="Shuffle" aria-pressed={playback.shuffle} class="rounded-full p-2.5 transition-colors {playback.shuffle ? 'bg-tint text-sea' : 'text-muted hover:bg-white/70'}"><Icon name="shuffle" /></button>
 				<button onclick={() => playback.prev()} aria-label="Previous track" class="rounded-full p-2 transition-colors hover:bg-white/70"><Icon name="prev" size={36} /></button>
-				<button onclick={() => playback.toggle()} aria-label={playback.isPlaying ? 'Pause' : 'Play'} class="play rounded-full bg-primary p-5 text-white shadow-pink-lg transition-[background-color,transform] hover:bg-sea active:scale-95"><Icon name={playback.isPlaying ? 'pause' : 'play'} size={36} /></button>
+				<button onclick={() => playback.toggle()} aria-label={playback.playing ? 'Pause' : 'Play'} class="play rounded-full bg-primary p-5 text-white shadow-pink-lg transition-[background-color,transform] hover:bg-sea active:scale-95"><Icon name={playback.playing ? 'pause' : 'play'} size={36} /></button>
 				<button onclick={() => playback.next()} aria-label="Next track" class="rounded-full p-2 transition-colors hover:bg-white/70"><Icon name="next" size={36} /></button>
 				<button onclick={() => playback.cycleRepeat()} aria-label="Repeat: {playback.q.repeat}" class="relative rounded-full p-2.5 transition-colors {playback.q.repeat === 'off' ? 'text-muted hover:bg-white/70' : 'bg-tint text-sea'}">
 					<Icon name="repeat" />{#if playback.q.repeat === 'one'}<span class="absolute top-0.5 right-0.5 grid h-4 w-4 place-items-center rounded-full bg-primary text-[10px] font-bold text-white">1</span>{/if}
 				</button>
 			</div>
-			<div class="mt-3 flex items-center justify-between">
-				{#if isTauri}<button onclick={() => (ui.devicePicker = true)} aria-label="Devices" class="flex items-center gap-1 rounded-full p-2 text-sm transition-colors hover:bg-white/70 {playback.remote && !group.active ? 'text-primary' : 'text-muted'}"><Icon name="devices" size={20} /></button>{:else}<span></span>{/if}
-				{#if group.active}
-					<div class="flex rounded-full bg-white/60 px-1" role="group" aria-label="Reactions">
-						{#each REACTIONS as e (e)}<button onclick={() => group.act({ type: 'group_react', emoji: e })} class="rounded-full p-1.5 text-xl transition-transform hover:scale-110" aria-label="React {e}">{e}</button>{/each}
-					</div>
-				{/if}
-				{#if !group.guest}<button onclick={() => share('track', t.id)} aria-label="Share {t.title}" class="rounded-full p-2 text-muted transition-colors hover:bg-white/70 hover:text-sea"><Icon name="share" size={20} /></button>{/if}
+			<div class="mt-3 flex items-center justify-end">
+				<button onclick={() => share('track', t.id)} aria-label="Share {t.title}" class="rounded-full p-2 text-muted transition-colors hover:bg-white/70 hover:text-sea"><Icon name="share" size={20} /></button>
 			</div>
 		</div>
 	{/if}
@@ -429,19 +395,11 @@
 	.sheet.dragging {
 		transition: none;
 	}
-	.float {
-		animation: float-up 2.6s ease-out forwards;
-	}
-	@keyframes float-up {
-		from { transform: translateY(0) scale(0.8); opacity: 1; }
-		to { transform: translateY(-220px) scale(1.5); opacity: 0; }
-	}
 	@media (prefers-reduced-motion: reduce) {
 		.sheet,
 		.sheet.shown {
 			transition: visibility 0s;
 		}
-		.float { animation: none; opacity: 0.8; }
 		.glow { transition: none; }
 	}
 </style>

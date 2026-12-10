@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Mesic · Self-hosted music streaming</title>
-<meta name="description" content="Mesic is a small, fast, self-hosted music server written in Rust, with one app for Windows, macOS, Linux, Android and iOS.">
+<meta name="description" content="Mesic is a small, fast, self-hosted music server written in Rust, with an app for Windows, macOS, Linux and Android and a web player in your browser.">
 <meta name="theme-color" content="#d42a6c">
 <meta property="og:title" content="Mesic · Self-hosted music streaming">
 <meta property="og:description" content="Your music, your server. One small Rust binary streams your library to every device.">
@@ -311,7 +311,7 @@
   <div class="apps-in">
     <div class="sec-head">
       <h2 class="h-display rv" id="apps-title">One app, every screen.</h2>
-      <p class="sec-sub sec-sub-narrow">Mesic’s own app runs on desktop and phone, and the admin panel runs in any browser.</p>
+      <p class="sec-sub sec-sub-narrow">Mesic’s own app runs on desktop and phone, and the web player and admin panel run in any browser.</p>
     </div>
     <figure class="apps-fig rv-fade"><img src="/img/apps.webp" width="1152" height="864" alt="A girl in headphones typing on a laptop" loading="lazy"></figure>
     <div class="panel rv-fade">
@@ -324,12 +324,12 @@
       <div class="panel-stage">
         <div class="panel-card is-on" id="pt-desktop" role="tabpanel" aria-labelledby="pt-desktop-t">
           <h3>Windows, macOS and Linux, one app.</h3>
-          <p>Playback runs in Rust with media keys and MPRIS. The app checks for a signed update at launch and installs it.</p>
+          <p>Playback with media keys, MPRIS and Windows media controls. The app checks for new releases and opens the right download.</p>
           <a class="panel-go" href="https://github.com/aka-nahal/mesic/releases/latest" rel="noopener">Download for desktop</a>
         </div>
         <div class="panel-card" id="pt-phone" role="tabpanel" aria-labelledby="pt-phone-t" hidden>
-          <h3>Android now, iOS from source.</h3>
-          <p>Native ExoPlayer and AVPlayer playback with lock-screen controls, quality per network, and a sleep timer.</p>
+          <h3>Android, with a web player for the rest.</h3>
+          <p>Native ExoPlayer playback with lock-screen controls, quality per network, and a sleep timer. Any other phone can use the web player.</p>
           <a class="panel-go" href="https://github.com/aka-nahal/mesic/releases/latest" rel="noopener">Get the Android APK</a>
         </div>
         <div class="panel-card" id="pt-admin" role="tabpanel" aria-labelledby="pt-admin-t" hidden>
@@ -430,15 +430,14 @@
         </div>
         <div class="glass">
           <div class="glass-pane is-on" id="pp-apps" role="tabpanel" aria-labelledby="pp-apps-t">
-            <p class="glass-head">Apps in the latest release <span>signed</span></p>
+            <p class="glass-head">Apps in the latest release <span>free</span></p>
             <ul class="dl">
-              <li class="is-hi"><p><b>Windows</b> .msi installer</p><i style="--w:100%"></i><a href="https://github.com/aka-nahal/mesic/releases/latest" rel="noopener">Download</a></li>
+              <li class="is-hi"><p><b>Windows</b> .zip</p><i style="--w:100%"></i><a href="https://github.com/aka-nahal/mesic/releases/latest" rel="noopener">Download</a></li>
               <li><p><b>macOS</b> .dmg</p><i style="--w:100%"></i><a href="https://github.com/aka-nahal/mesic/releases/latest" rel="noopener">Download</a></li>
-              <li><p><b>Linux</b> AppImage · .deb</p><i style="--w:100%"></i><a href="https://github.com/aka-nahal/mesic/releases/latest" rel="noopener">Download</a></li>
+              <li><p><b>Linux</b> .tar.gz · .deb</p><i style="--w:100%"></i><a href="https://github.com/aka-nahal/mesic/releases/latest" rel="noopener">Download</a></li>
               <li><p><b>Android</b> mesic-android.apk</p><i style="--w:100%"></i><a href="https://github.com/aka-nahal/mesic/releases/latest" rel="noopener">Download</a></li>
-              <li><p><b>iOS</b> build from source</p><i style="--w:34%"></i><a href="https://github.com/aka-nahal/mesic" rel="noopener">Source</a></li>
             </ul>
-            <p class="glass-foot">Desktop builds update themselves. Android links to each new APK on the release page. iOS has no in-app updates yet.</p>
+            <p class="glass-foot">The app checks for new releases: Android installs the new APK, desktop opens its download. On iPhone, use the web player.</p>
           </div>
           <div class="glass-pane" id="pp-server" role="tabpanel" aria-labelledby="pp-server-t" hidden>
             <p class="glass-head">Ways to run the server <span>Docker</span></p>
@@ -461,7 +460,7 @@
 <section class="faq" id="faq" aria-labelledby="faq-title">
   <h2 class="h-display rv" id="faq-title">FAQ</h2>
   <div class="faq-panel">
-    <details class="qa"><summary><span>What is Mesic?</span><i aria-hidden="true"></i></summary><div class="qa-a"><p>A self-hosted music server written in Rust. One small binary scans your library, streams it and serves an admin panel. One app runs on Windows, macOS, Linux, Android and iOS.</p></div></details>
+    <details class="qa"><summary><span>What is Mesic?</span><i aria-hidden="true"></i></summary><div class="qa-a"><p>A self-hosted music server written in Rust. One small binary scans your library, streams it and serves an admin panel and a web player. The app runs on Windows, macOS, Linux and Android.</p></div></details>
     <details class="qa"><summary><span>What do I need to run the server?</span><i aria-hidden="true"></i></summary><div class="qa-a"><p>Docker on any small Linux box, NAS or VPS. The image is about 72 MB and uses around 17 MB of RAM at idle. You can also build it from source with Rust and ffmpeg on your PATH.</p></div></details>
     <details class="qa"><summary><span>Can I keep using my Subsonic app?</span><i aria-hidden="true"></i></summary><div class="qa-a"><p>Yes. Point Symfonium, Feishin or Tempo at your server. Apps that use token login need a Subsonic app password, which you can set from the admin panel’s users page.</p></div></details>
     <details class="qa"><summary><span>Which audio formats does it read?</span><i aria-hidden="true"></i></summary><div class="qa-a"><p>MP3, FLAC, M4A/AAC, Ogg, Opus and WAV. Everything streams as AAC at 96, 160 or 256 kbps, or as the original file if you turn that tier on.</p></div></details>
@@ -471,7 +470,7 @@
     <details class="qa"><summary><span>Can my whole family share one server?</span><i aria-hidden="true"></i></summary><div class="qa-a"><p>Yes. Everyone gets their own account, likes, playlists and Wrapped, with admin and user roles. Logins are rate-limited and passwords are hashed with argon2.</p></div></details>
     <details class="qa"><summary><span>How do updates work?</span><i aria-hidden="true"></i></summary><div class="qa-a"><p>The server checks GitHub once a day and shows a banner when a release is out. With a Coolify webhook, Update now redeploys for you. Otherwise run docker compose pull and up again.</p></div></details>
     <details class="qa"><summary><span>How do I back up my library data?</span><i aria-hidden="true"></i></summary><div class="qa-a"><p>Run the backup command in the container. It writes a safe SQLite snapshot to /data/backups, and you can schedule it as a Coolify task.</p></div></details>
-    <details class="qa"><summary><span>Is there an iOS app?</span><i aria-hidden="true"></i></summary><div class="qa-a"><p>The app builds for iOS, but there is no App Store release, so you build it from source. The mobile apps are unit-tested and have not been run on real phones yet.</p></div></details>
+    <details class="qa"><summary><span>Is there an iOS app?</span><i aria-hidden="true"></i></summary><div class="qa-a"><p>Not yet. The app runs on Android, Windows, macOS and Linux. On an iPhone, open your server in Safari to use the web player, or use an OpenSubsonic app.</p></div></details>
     <details class="qa"><summary><span>Is it really free?</span><i aria-hidden="true"></i></summary><div class="qa-a"><p>Yes. Mesic is open source under the MIT license. There is no account, no subscription and no tracking.</p></div></details>
   </div>
 </section>

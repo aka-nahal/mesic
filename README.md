@@ -166,10 +166,9 @@ Restore steps: [`deploy/README.md`](deploy/README.md#restore).
 | Part | Path | Stack |
 |---|---|---|
 | Server | `crates/server` | Axum, Tokio, SQLite (sqlx, WAL), lofty, symphonia, ebur128 |
-| Shared types | `crates/core` | serde types shared by server and app (incl. WebSocket messages) |
-| API client | `crates/api-client` | typed reqwest client used by the app |
+| Shared types | `crates/core` | the API contract as serde types (incl. WebSocket messages) and the group-sync math |
 | App | `client/` | Flutter, Riverpod, go_router, just_audio |
-| Web player | `app/` | SvelteKit (static), TypeScript, Tailwind (the Tauri shell in `app/src-tauri` is retired) |
+| Web player | `app/` | SvelteKit (static), TypeScript, Tailwind; embedded in the server and served at `/` |
 | Deploy | `deploy/` | Dockerfile, docker-compose, Coolify notes |
 | Website | `landing/` | static landing page and docs, served by a Cloudflare Worker |
 | CI | `.github/workflows` | tests, clippy, GHCR image, app builds |

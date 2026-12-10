@@ -1,6 +1,6 @@
-// Plain-language text for errors shown during onboarding (sign in, server address, guest join).
-// The app's Rust side rejects with strings like "server returned 401: …", "network: …" or
-// "invalid server url: …", or with `{ status, code, message }`; the web player throws ApiError.
+// Plain-language text for errors shown on the sign-in screen. Calls throw ApiError
+// (`{ status, code, message }`); plain strings such as "server returned 401: …" or
+// "network: …" are understood too.
 
 export interface FriendlyError {
 	/** Short sentence for the user. */
@@ -23,14 +23,6 @@ function parts(e: unknown): Parts {
 /** HTTP status inside a message such as "server returned 401: {…}". */
 const statusIn = (m: string) => Number(m.match(/\breturned (\d{3})\b/i)?.[1] ?? m.match(/^HTTP (\d{3})\b/)?.[1] ?? 0) || null;
 
-/** Group session refusals that already read well. */
-const GROUP: Record<string, string> = {
-	session_full: 'That session is full',
-	session_locked: 'The host locked this session',
-	guest_join_disabled: "This server doesn't allow guests",
-	banned: 'You were removed from this session'
-};
-
 export const MESSAGES = {
 	auth: 'Wrong username or password',
 	network: "Can't reach that server. Check the address and that it's running.",
@@ -39,12 +31,11 @@ export const MESSAGES = {
 	generic: 'Something went wrong. Try again.'
 } as const;
 
-export function friendlyError(e: unknown, opts: { notFound?: string } = {}): FriendlyError {
+export function friendlyError(e: unknown): FriendlyError {
 	const p = parts(e);
 	const status = p.status ?? statusIn(p.message);
 	const m = p.message;
 	const code = p.code.toLowerCase();
-	if (GROUP[code]) return { title: GROUP[code], details: null };
 	if (status === 401 || code === 'unauthorized' || /\bunauthori[sz]ed\b|wrong username or password|invalid credentials/i.test(m))
 		return { title: MESSAGES.auth, details: null };
 	if (status === 429 || code === 'rate_limited' || /too many (requests|attempts|tries)|rate.?limit/i.test(m)) return { title: MESSAGES.rate, details: null };
@@ -55,6 +46,5 @@ export function friendlyError(e: unknown, opts: { notFound?: string } = {}): Fri
 		(status === null && /^network\b|error sending request|connection (refused|reset|closed)|dns|timed? ?out|unreachable|failed to fetch|networkerror|load failed|can't reach/i.test(m))
 	)
 		return { title: MESSAGES.network, details: m || null };
-	if (status === 404 && opts.notFound) return { title: opts.notFound, details: null };
 	return { title: MESSAGES.generic, details: m || null };
 }

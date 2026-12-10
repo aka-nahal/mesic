@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-vi.mock('./platform', () => ({ isTauri: true }));
-vi.mock('@tauri-apps/api/core', () => ({ invoke: async () => ({ autoplay_default: false }) }));
+vi.mock('./web/http', () => ({ webCall: async () => ({ autoplay_default: false }), webBytes: async () => new ArrayBuffer(0) }));
 const { applyServerDefaults, loadServerDefaults, settings } = await import('./settings.svelte');
 
 describe('autoplay default from the server', () => {

@@ -5,12 +5,11 @@
 //   still allowed.
 // - Stream URLs are signed and short-lived: when a stream request fails (expired or refused
 //   signature) the engine asks for a fresh URL and resumes at the same position, once per load.
-// - No EQ, crossfade or gapless; preload only warms the next stream (the server builds a
-//   missing transcode on the first request).
-import { nextLoadToken, scheduleAt, type MediaKey, type Player, type PlayerCaps, type TrackMeta } from './types';
+// - Preload only warms the next stream (the server builds a missing transcode on the first
+//   request).
+import { nextLoadToken, type MediaKey, type Player, type TrackMeta } from './types';
 import type { Id, Tier } from '../types';
 
-const caps: PlayerCaps = { eq: false, crossfade: false, gapless: false, rate: true, preciseSchedule: false };
 const PREFETCH_BYTES = 256 * 1024;
 const SEEK_STEP_S = 10;
 
@@ -219,10 +218,7 @@ export function webPlayer(d: WebPlayerDeps): Player {
 		async setVolume(v) {
 			a.volume = Math.min(1, Math.max(0, v));
 		},
-		setCrossfade: async () => {},
-		setEq: async () => {},
 		position: async () => a.currentTime * 1000,
-		capabilities: () => caps,
 		onEnded: (cb) => void (ended = cb),
 		onTimeUpdate: (cb) => void (time = cb),
 		onError: (cb) => void (error = cb),
@@ -244,8 +240,7 @@ export function webPlayer(d: WebPlayerDeps): Player {
 			set('seekto', (e) => e.seekTime !== undefined && cb({ key: 'seek', ms: e.seekTime * 1000 }));
 			set('seekbackward', (e) => cb({ key: 'seek', ms: Math.max(0, a.currentTime - (e.seekOffset ?? SEEK_STEP_S)) * 1000 }));
 			set('seekforward', (e) => cb({ key: 'seek', ms: (a.currentTime + (e.seekOffset ?? SEEK_STEP_S)) * 1000 }));
-		},
-		scheduleStart: (at) => scheduleAt(at, () => void p.play())
+		}
 	};
 	return p;
 }

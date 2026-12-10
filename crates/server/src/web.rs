@@ -26,8 +26,8 @@ struct App;
 
 /// First path segments that are pages of the player (served `index.html`).
 const PLAYER_ROUTES: &[&str] = &[
-    "", "login", "search", "library", "settings", "now", "queue", "album", "artist", "playlist",
-    "mix", "history", "wrapped",
+    "", "login", "setup", "search", "library", "settings", "now", "queue", "album", "artist",
+    "playlist", "mix", "history", "wrapped", "friends",
 ];
 
 pub fn router() -> Router<AppState> {
@@ -71,9 +71,10 @@ pub(crate) async fn web_logout(
 
 // ---------- manifest and icons ----------
 
-const ICON_512: &[u8] = include_bytes!("../../../app/src-tauri/icons/icon.png");
-const ICON_256: &[u8] = include_bytes!("../../../app/src-tauri/icons/128x128@2x.png");
-const ICON_180: &[u8] = include_bytes!("../../../app/src-tauri/icons/ios/AppIcon-60x60@3x.png");
+// Embedded on their own (not only in the built app) so they work before `npm run build` too.
+const ICON_512: &[u8] = include_bytes!("../../../app/static/icons/icon-512.png");
+const ICON_256: &[u8] = include_bytes!("../../../app/static/icons/icon-256.png");
+const ICON_180: &[u8] = include_bytes!("../../../app/static/icons/apple-touch-icon.png");
 
 const MANIFEST: &str = r##"{"name":"Mesic","short_name":"Mesic","start_url":"/","scope":"/","display":"standalone","background_color":"#0a0a0a","theme_color":"#0a0a0a","icons":[{"src":"/icons/icon-256.png","sizes":"256x256","type":"image/png"},{"src":"/icons/icon-512.png","sizes":"512x512","type":"image/png"}]}"##;
 
@@ -215,7 +216,7 @@ fn content_type(path: &str) -> &'static str {
     }
 }
 
-/// Tags added to the app's `<head>` in the browser only (the Tauri app has no manifest).
+/// Tags added to the app's `<head>`: manifest, icons and home-screen web app settings.
 const HEAD_EXTRA: &str = r#"<link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" type="image/png" href="/icons/icon-256.png">
 <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">

@@ -1,5 +1,4 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ApiError } from '../apierror';
 import { webApi, webCoverUrl } from './api';
 
 const fetchMock = vi.fn();
@@ -41,14 +40,10 @@ describe('webApi', () => {
 		expect(JSON.parse(fetchMock.mock.calls[2][1].body)).toEqual({ track_ids: [7, 8], position: null });
 	});
 
-	it('returns absolute stream URLs and no downloads', async () => {
+	it('returns absolute stream URLs and plain cover URLs', async () => {
 		fetchMock.mockResolvedValueOnce(reply(200, { url: '/api/v1/stream/7?tier=high&exp=1&sig=ab', expires_at: 1 }));
 		expect((await webApi.streamUrl(7, 'high')).url).toBe('https://music.example.com/api/v1/stream/7?tier=high&exp=1&sig=ab');
 		expect(fetchMock.mock.calls[0][0]).toBe('/api/v1/tracks/7/stream-url?tier=high');
-		expect(await webApi.dlLocalUrl(7)).toBeNull();
-		expect(await webApi.dlList()).toEqual([]);
-		await expect(webApi.dlAdd([])).rejects.toBeInstanceOf(ApiError);
-		expect(await webApi.platform()).toBe('web');
 		expect(webCoverUrl('ab/c', 300)).toBe('/api/v1/covers/ab%2Fc?size=300');
 	});
 });

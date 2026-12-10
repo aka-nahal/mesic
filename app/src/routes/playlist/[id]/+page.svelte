@@ -7,12 +7,9 @@
 	import { forgetImage } from '$lib/rest';
 	import { load, save } from '$lib/store';
 	import { toast, toastError } from '$lib/toast.svelte';
-	import { ui } from '$lib/ui.svelte';
 	import type { Playlist, ShuffleItem, Track } from '$lib/types';
-	import { isTauri } from '$lib/platform';
 	import PlaylistCover from '$lib/components/PlaylistCover.svelte';
 	import TrackList from '$lib/components/TrackList.svelte';
-	import DownloadButton from '$lib/components/DownloadButton.svelte';
 	import Icon from '$lib/components/Icon.svelte';
 	import Collaborators from '$lib/components/Collaborators.svelte';
 	import SmartRulesEditor from '$lib/components/SmartRulesEditor.svelte';
@@ -91,13 +88,11 @@
 				<div class="flex flex-wrap justify-center gap-2 md:justify-start">
 					<button onclick={() => playback.playTracks(list)} class="rounded-full bg-primary px-7 py-2.5 font-bold shadow-pink text-white transition-colors hover:bg-sea">Play</button>
 					<button onclick={() => playShuffle(tracks)} class="rounded-full bg-mist px-7 py-2.5 font-bold text-pink-text transition-colors hover:bg-tint">Shuffle</button>
-					{#if isTauri}<DownloadButton {tracks} />{/if}
 				</div>
 				<div class="flex flex-wrap justify-center gap-2 md:justify-start text-sm">
 					<button onclick={() => setSmart(!smartOn)} aria-pressed={smartOn} class="flex items-center gap-1 rounded-full px-3 py-1.5 font-semibold transition-colors {smartOn ? 'bg-tint text-sea ring-2 ring-primary' : 'bg-mist text-pink-text hover:bg-tint'}">
 						<Icon name="shuffle" size={16} />Smart shuffle
 					</button>
-					{#if isTauri}<button onclick={() => (ui.startGroup = { trackIds: list.map((t) => t.id), title: playlist.name })} class="flex items-center gap-1 rounded-full bg-mist px-3 py-1.5 font-semibold text-pink-text transition-colors hover:bg-tint"><Icon name="group" size={16} />Group session</button>{/if}
 					<button onclick={() => share('playlist', playlist.id)} class="flex items-center gap-1 rounded-full bg-mist px-3 py-1.5 font-semibold text-pink-text transition-colors hover:bg-tint"><Icon name="share" size={16} />Share</button>
 					{#if owner && smart}<button onclick={() => (panel = panel === 'rules' ? 'none' : 'rules')} aria-expanded={panel === 'rules'} class="rounded-full bg-mist px-3 py-1.5 font-semibold text-pink-text transition-colors hover:bg-tint">Edit rules</button>{/if}
 					{#if owner && !smart}<button onclick={() => (panel = panel === 'people' ? 'none' : 'people')} aria-expanded={panel === 'people'} class="rounded-full bg-mist px-3 py-1.5 font-semibold text-pink-text transition-colors hover:bg-tint">Collaborators</button>{/if}
