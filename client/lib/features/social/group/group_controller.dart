@@ -552,8 +552,8 @@ class GroupController extends Notifier<GroupSession> {
     final st = state.st;
     if (st == null || !state.active) return;
     final p = _player;
-    _startTimer?.cancel();
     if (!state.audible) {
+      _startTimer?.cancel();
       if (_loadedItem != null) {
         _loadedItem = null;
         _anchor = '';
@@ -563,6 +563,7 @@ class GroupController extends Notifier<GroupSession> {
     }
     final np = st.nowPlaying;
     if (np == null) {
+      _startTimer?.cancel();
       _loadedItem = null;
       _anchor = '';
       await p.pause();
@@ -571,8 +572,11 @@ class GroupController extends Notifier<GroupSession> {
     final playing = st.state == PlayState.playing;
     // Re-anchoring (position moved to "now") keeps position − time constant: not a change.
     final key = '${np.itemId}|${st.state.name}|${playing ? st.positionMs - st.serverTimeMs : st.positionMs}';
+    // Same timeline (a repeated state, or group_scheduled followed by the state): keep any
+    // pending scheduled start; cancelling it here left this device silent.
     if (key == _anchor) return;
     _anchor = key;
+    _startTimer?.cancel();
     final code = state.code!;
     final track =
         state.tracks[np.trackId] ??

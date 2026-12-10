@@ -100,7 +100,11 @@ class TrackLookup {
           return t;
         })
         .catchError((Object _) => null)
-        .whenComplete(() => _pending.remove(id));
+        // A block body: `=> _pending.remove(id)` would return this very future, and whenComplete
+        // waits for a returned future, so the lookup would never finish.
+        .whenComplete(() {
+          _pending.remove(id);
+        });
   }
 
   /// Many tracks, six requests at a time, in order (missing ones dropped).

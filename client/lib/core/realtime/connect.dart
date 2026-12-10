@@ -116,13 +116,21 @@ class ConnectController extends Notifier<ConnectState> {
     _lastKey = _key(player.state);
     subs.add(player.states.listen(_onLocalState));
     subs.add(player.positions.listen(_onLocalPosition));
+    final remotes = ref.read(playbackRemoteProvider.notifier);
     ref.onDispose(() {
       for (final s in subs) {
         unawaited(s.cancel());
       }
       _helloTimer?.cancel();
       _throttle?.cancel();
-      ref.read(playbackRemoteProvider.notifier).clear(_remote);
+      // Providers can't be touched while disposing: hand the player back right after.
+      scheduleMicrotask(() {
+        try {
+          remotes.clear(_remote);
+        } on Object {
+          // The whole container went away.
+        }
+      });
     });
     unawaited(
       ref
