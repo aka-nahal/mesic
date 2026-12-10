@@ -236,9 +236,14 @@ async fn logout(
     Ok(StatusCode::NO_CONTENT)
 }
 
-#[utoipa::path(get, path = "/api/v1/me", tag = "auth", responses((status = 200, body = User)))]
-async fn me(u: AuthUser) -> Json<User> {
-    Json(u.user())
+/// The signed-in user, plus `allow_original` so clients can offer the Original tier without
+/// probing for a 403.
+#[utoipa::path(get, path = "/api/v1/me", tag = "auth", responses((status = 200, body = Me)))]
+async fn me(State(st): State<AppState>, u: AuthUser) -> Json<Me> {
+    Json(Me {
+        user: u.user(),
+        allow_original: setting_bool(&st.db, "allow_original", false).await,
+    })
 }
 
 #[utoipa::path(post, path = "/api/v1/devices/checkin", tag = "auth", responses((status = 200, body = DeviceCheckin)))]
@@ -1008,7 +1013,10 @@ async fn stream_url(
     if tier == Tier::Original && !setting_bool(&st.db, "allow_original", false).await {
         return Err(AppError::Forbidden);
     }
-    Ok(Json(crate::stream::signed_url(&st, id, tier)))
+    let url = crate::stream::signed_url_with_info(&st, id, tier)
+        .await?
+        .ok_or(AppError::NotFound)?;
+    Ok(Json(url))
 }
 
 #[utoipa::path(get, path = "/api/v1/tracks/{id}/lyrics", tag = "media", params(("id" = i64, Path)), responses((status = 200, body = Lyrics), (status = 404)))]

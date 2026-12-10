@@ -60,7 +60,76 @@ pub fn signed_url(state: &AppState, id: Id, tier: Tier) -> StreamUrl {
             tier.as_str()
         ),
         expires_at: exp,
+        tier: Some(tier),
+        ..Default::default()
     }
+}
+
+/// Codec name for a source file's extension (as stored in `tracks.format`). `.m4a`/`.mp4`
+/// hold either AAC or ALAC; above 500 kbps it can only be ALAC.
+pub fn source_codec(format: &str, bitrate_kbps: Option<u32>) -> String {
+    let f = format.trim().to_ascii_lowercase();
+    match f.as_str() {
+        "flac" => "FLAC",
+        "mp3" => "MP3",
+        "m4a" | "mp4" | "m4b" if bitrate_kbps.is_some_and(|b| b > 500) => "ALAC",
+        "m4a" | "mp4" | "m4b" | "aac" => "AAC",
+        "alac" => "ALAC",
+        "ogg" | "oga" => "Vorbis",
+        "opus" => "Opus",
+        "wav" | "wave" => "WAV",
+        "aif" | "aiff" | "aifc" => "AIFF",
+        "ape" => "APE",
+        "wv" => "WavPack",
+        "wma" => "WMA",
+        "dsf" | "dff" => "DSD",
+        "" => "Original",
+        other => return other.to_ascii_uppercase(),
+    }
+    .to_string()
+}
+
+/// Whether a source codec is lossless.
+pub fn is_lossless(codec: &str) -> bool {
+    matches!(
+        codec,
+        "FLAC" | "ALAC" | "WAV" | "AIFF" | "APE" | "WavPack" | "DSD"
+    )
+}
+
+/// [`signed_url`] plus what it serves: codec, bitrate and sample rate (from the scanned
+/// source for `original`; the encoder settings for transcoded tiers). 404 for unknown tracks.
+pub async fn signed_url_with_info(
+    state: &AppState,
+    id: Id,
+    tier: Tier,
+) -> Result<Option<StreamUrl>, sqlx::Error> {
+    let row: Option<(Option<String>, Option<i64>, Option<i64>)> =
+        sqlx::query_as("SELECT format, bitrate, sample_rate FROM tracks WHERE id = ?")
+            .bind(id)
+            .fetch_optional(&state.db)
+            .await?;
+    let Some((format, bitrate, rate)) = row else {
+        return Ok(None);
+    };
+    let mut s = signed_url(state, id, tier);
+    let positive = |v: Option<i64>| v.filter(|v| *v > 0).and_then(|v| u32::try_from(v).ok());
+    match tier.kbps() {
+        Some(kbps) => {
+            s.codec = Some("AAC".into());
+            s.bitrate_kbps = Some(kbps);
+            s.sample_rate = Some(crate::transcode::output_sample_rate(rate));
+        }
+        None => {
+            let kbps = positive(bitrate);
+            let codec = source_codec(format.as_deref().unwrap_or(""), kbps);
+            s.lossless = is_lossless(&codec);
+            s.codec = Some(codec);
+            s.bitrate_kbps = kbps;
+            s.sample_rate = positive(rate);
+        }
+    }
+    Ok(Some(s))
 }
 
 pub fn router() -> Router<AppState> {
@@ -413,5 +482,32 @@ mod tests {
             "tampered"
         );
         assert!(!verify(k, 5, Tier::Normal, 1000, "zz", 900));
+    }
+
+    #[test]
+    fn source_codecs() {
+        assert_eq!(source_codec("flac", Some(900)), "FLAC");
+        assert_eq!(source_codec("FLAC", None), "FLAC");
+        assert_eq!(source_codec("mp3", Some(320)), "MP3");
+        assert_eq!(source_codec("m4a", Some(256)), "AAC");
+        assert_eq!(source_codec("m4a", Some(1100)), "ALAC");
+        assert_eq!(source_codec("m4a", None), "AAC");
+        assert_eq!(source_codec("ogg", None), "Vorbis");
+        assert_eq!(source_codec("wv", None), "WavPack");
+        assert_eq!(source_codec("", None), "Original");
+        assert_eq!(source_codec("xyz", None), "XYZ");
+        assert!(is_lossless("FLAC") && is_lossless("ALAC") && is_lossless("WAV"));
+        assert!(!is_lossless("MP3") && !is_lossless("AAC") && !is_lossless("Original"));
+    }
+
+    #[test]
+    fn transcode_sample_rates() {
+        use crate::transcode::output_sample_rate;
+        assert_eq!(output_sample_rate(Some(44100)), 44100);
+        assert_eq!(output_sample_rate(Some(96000)), 48000);
+        assert_eq!(output_sample_rate(Some(48000)), 48000);
+        assert_eq!(output_sample_rate(Some(88200)), 44100);
+        assert_eq!(output_sample_rate(None), 44100);
+        assert_eq!(output_sample_rate(Some(0)), 44100);
     }
 }

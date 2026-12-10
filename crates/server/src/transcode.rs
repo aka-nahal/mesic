@@ -217,6 +217,16 @@ pub(crate) struct Job {
     pub enc: Vec<String>,
 }
 
+/// Sample rate of transcoded tiers for a source at `source_rate`: 48 kHz for the 8 kHz family
+/// (48, 96, 192 kHz, ...), else 44.1 kHz.
+pub fn output_sample_rate(source_rate: Option<i64>) -> u32 {
+    if source_rate.is_some_and(|r| r > 0 && r % 8000 == 0) {
+        48000
+    } else {
+        44100
+    }
+}
+
 /// Looks up the source of `track_id` and prepares the paths and encoder options for `tier`.
 pub(crate) async fn job(state: &AppState, track_id: Id, tier: Tier) -> AppResult<Job> {
     let kbps = tier
@@ -231,11 +241,7 @@ pub(crate) async fn job(state: &AppState, track_id: Id, tier: Tier) -> AppResult
     let out = tier_path(state, track_id, tier);
     tokio::fs::create_dir_all(out.parent().unwrap()).await?;
     let tmp = out.with_extension(format!("m4a.tmp-{}", crate::auth::random_token(6)));
-    let ar = if sr.is_some_and(|r| r > 0 && r % 8000 == 0) {
-        "48000"
-    } else {
-        "44100"
-    };
+    let ar = output_sample_rate(sr).to_string();
     let enc = [
         "-vn",
         "-map",
@@ -247,7 +253,7 @@ pub(crate) async fn job(state: &AppState, track_id: Id, tier: Tier) -> AppResult
         "-b:a",
         &format!("{kbps}k"),
         "-ar",
-        ar,
+        ar.as_str(),
     ]
     .map(String::from)
     .to_vec();

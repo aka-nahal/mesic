@@ -825,3 +825,97 @@ async fn scanner_keeps_tracks_and_ids_safely() {
     fake.extend(std::iter::repeat_n(0x42u8, 2000));
     assert!(crate::scanner::save_cover(&st.config.covers_dir(), &fake).is_err());
 }
+
+/// `me` says whether originals may be streamed, and stream URLs describe what they serve
+/// (codec, bitrate, sample rate) for every tier, so clients don't have to probe for a 403.
+#[tokio::test(flavor = "multi_thread")]
+async fn me_and_stream_url_describe_quality() {
+    let (_d, st) = setup().await;
+    crate::auth::create_user(&st, "bob", "secret2", Role::User)
+        .await
+        .unwrap();
+    let tok = login(&st, "bob", "secret2").await.1.unwrap().access_token;
+    for q in [
+        "INSERT INTO artists(id, name, created_at) VALUES (1, 'A', 0)",
+        "INSERT INTO albums(id, artist_id, title, added_at) VALUES (1, 1, 'B', 0)",
+        "INSERT INTO tracks(id, path, mtime, size, title, artist_id, album_id, sample_rate, bitrate, format, added_at, updated_at) \
+         VALUES (1, '/m/a.flac', 0, 0, 'T', 1, 1, 96000, 2116, 'flac', 0, 0)",
+        "INSERT INTO tracks(id, path, mtime, size, title, artist_id, album_id, added_at, updated_at) \
+         VALUES (2, '/m/b', 0, 0, 'U', 1, 1, 0, 0)",
+    ] {
+        sqlx::query(q).execute(&st.db).await.unwrap();
+    }
+    let me = |st: AppState, tok: String| async move {
+        let (s, _, b) = call(&st, get("/api/v1/me", Some(&tok))).await;
+        assert_eq!(s, StatusCode::OK);
+        serde_json::from_slice::<mesic_core::Me>(&b).unwrap()
+    };
+    let m = me(st.clone(), tok.clone()).await;
+    assert_eq!(m.user.username, "bob");
+    assert!(!m.allow_original);
+    // Old clients reading `User` still work (flattened).
+    let (_, _, b) = call(&st, get("/api/v1/me", Some(&tok))).await;
+    let u: mesic_core::User = serde_json::from_slice(&b).unwrap();
+    assert_eq!(u.username, "bob");
+
+    let url = |st: AppState, tok: String, id: i64, tier: &'static str| async move {
+        let (s, _, b) = call(
+            &st,
+            get(
+                &format!("/api/v1/tracks/{id}/stream-url?tier={tier}"),
+                Some(&tok),
+            ),
+        )
+        .await;
+        (s, serde_json::from_slice::<mesic_core::StreamUrl>(&b).ok())
+    };
+    for (tier, kbps) in [("low", 96), ("normal", 160), ("high", 256)] {
+        let (s, u) = url(st.clone(), tok.clone(), 1, tier).await;
+        assert_eq!(s, StatusCode::OK);
+        let u = u.unwrap();
+        assert_eq!(u.tier.map(Tier::as_str), Some(tier));
+        assert_eq!(u.codec.as_deref(), Some("AAC"));
+        assert_eq!(u.bitrate_kbps, Some(kbps));
+        assert_eq!(u.sample_rate, Some(48000), "96 kHz source → 48 kHz AAC");
+        assert!(!u.lossless);
+    }
+    let (_, u) = url(st.clone(), tok.clone(), 2, "high").await;
+    assert_eq!(
+        u.unwrap().sample_rate,
+        Some(44100),
+        "unknown rate → 44.1 kHz"
+    );
+    assert_eq!(
+        url(st.clone(), tok.clone(), 1, "original").await.0,
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        url(st.clone(), tok.clone(), 99, "high").await.0,
+        StatusCode::NOT_FOUND
+    );
+
+    crate::db::set_setting(&st.db, "allow_original", "true")
+        .await
+        .unwrap();
+    assert!(me(st.clone(), tok.clone()).await.allow_original);
+    let (s, u) = url(st.clone(), tok.clone(), 1, "original").await;
+    assert_eq!(s, StatusCode::OK);
+    let u = u.unwrap();
+    assert_eq!(u.tier, Some(Tier::Original));
+    assert_eq!(u.codec.as_deref(), Some("FLAC"));
+    assert_eq!(u.bitrate_kbps, Some(2116));
+    assert_eq!(u.sample_rate, Some(96000));
+    assert!(u.lossless);
+    let (_, u) = url(st.clone(), tok.clone(), 2, "original").await;
+    let u = u.unwrap();
+    assert_eq!(u.codec.as_deref(), Some("Original"));
+    assert_eq!(
+        (u.bitrate_kbps, u.sample_rate, u.lossless),
+        (None, None, false)
+    );
+
+    // Older payloads without the new fields still parse.
+    let old: mesic_core::StreamUrl =
+        serde_json::from_str(r#"{"url":"/x","expires_at":5}"#).unwrap();
+    assert_eq!((old.codec, old.tier, old.lossless), (None, None, false));
+}

@@ -130,11 +130,40 @@ impl Tier {
 }
 
 /// `GET /api/v1/tracks/{id}/stream-url?tier=` → short-lived signed URL.
+///
+/// The optional fields describe what the URL serves; older servers leave them out.
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 pub struct StreamUrl {
     pub url: String,
     pub expires_at: i64,
+    /// The tier the URL serves.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tier: Option<Tier>,
+    /// Codec of the served audio: "AAC" for transcoded tiers, the source codec ("FLAC",
+    /// "MP3", "ALAC", ...) for `original`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub codec: Option<String>,
+    /// Bitrate in kbps (nominal for transcodes, the source's average for originals).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bitrate_kbps: Option<u32>,
+    /// Sample rate in Hz, when known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sample_rate: Option<u32>,
+    /// True when the audio is lossless (only possible for `original`).
+    #[serde(default)]
+    pub lossless: bool,
+}
+
+/// `GET /api/v1/me`: the signed-in user plus what this server lets them do.
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Me {
+    #[serde(flatten)]
+    pub user: User,
+    /// Whether `tier=original` streams are allowed (admin setting). Absent on older servers.
+    #[serde(default)]
+    pub allow_original: bool,
 }
 
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]

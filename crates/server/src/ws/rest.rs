@@ -456,5 +456,8 @@ async fn session_stream_url(
     if tier == Tier::Original && !setting_bool(&st.db, "allow_original", false).await {
         return Err(GroupError::forbidden("Original quality is disabled"));
     }
-    Ok(Json(crate::stream::signed_url(&st, track_id, tier)))
+    let url = crate::stream::signed_url_with_info(&st, track_id, tier)
+        .await?
+        .ok_or_else(GroupError::not_found)?;
+    Ok(Json(url))
 }
