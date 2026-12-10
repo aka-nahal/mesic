@@ -4,7 +4,7 @@ use crate::auth;
 use crate::state::AppState;
 use askama::Template;
 use axum::extract::{Path, Query, State};
-use axum::http::StatusCode;
+use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::Form;
 use mesic_core::{Id, Role};
@@ -121,6 +121,26 @@ pub(crate) struct SearchQ {
     q: String,
 }
 
+/// After a refused "New user": the typed username, role and the field at fault, so the dialog
+/// reopens with the error (the password is never sent back).
+#[derive(Deserialize, Default)]
+pub(crate) struct NewUserQ {
+    new: Option<String>,
+    #[serde(default)]
+    role: String,
+    #[serde(default)]
+    field: String,
+}
+
+/// The "New user" dialog, reopened after an error.
+pub(crate) struct NewUserErr {
+    pub msg: String,
+    pub username: String,
+    pub admin: bool,
+    /// "username" or "password": the input marked invalid.
+    pub field: String,
+}
+
 pub(crate) struct UserRow {
     pub id: Id,
     pub username: String,
@@ -167,6 +187,7 @@ struct UsersPage {
     devices: i64,
     subsonic: usize,
     q: String,
+    new_err: Option<NewUserErr>,
 }
 
 pub(crate) async fn list(
@@ -174,6 +195,7 @@ pub(crate) async fn list(
     a: Admin,
     Query(f): Query<FlashQ>,
     Query(s): Query<SearchQ>,
+    Query(n): Query<NewUserQ>,
 ) -> PageResult {
     let rows: Vec<UserTuple> = sqlx::query_as(
         "SELECT u.id, u.username, u.role, u.downloads_enabled, u.disabled, \
@@ -230,8 +252,23 @@ pub(crate) async fn list(
             },
         )
         .collect();
+    // A refused create shows its error inside the reopened dialog instead of the page flash.
+    let (msg, err) = f.verify(&st);
+    let (c, new_err) = match (msg, n.new) {
+        (Some(m), Some(username)) if err => (
+            Ctx::with_msg(&st, &a, "users", None, false),
+            Some(NewUserErr {
+                msg: m,
+                username,
+                admin: n.role == "admin",
+                field: n.field,
+            }),
+        ),
+        (msg, _) => (Ctx::with_msg(&st, &a, "users", msg, err), None),
+    };
     Ok(render(&UsersPage {
-        c: Ctx::new(&st, &a, "users", &f),
+        c,
+        new_err,
         admins: users.iter().filter(|u| u.admin).count(),
         recent: users.iter().filter(|u| u.recent).count(),
         suspended: users.iter().filter(|u| u.disabled).count(),
@@ -283,22 +320,42 @@ pub(crate) async fn create(
     } else {
         Role::User
     };
-    match auth::create_user(&st, &f.username, &f.password, role).await {
-        Ok(_) => {
-            tracing::info!("user '{}' created by {}", f.username.trim(), a.0.username);
-            flash(
-                &st,
-                "/admin/users",
-                &format!("Created user {}.", f.username.trim()),
-            )
+    let name = f.username.trim();
+    // Same rules as auth::create_user, checked here to say which one failed.
+    let (msg, field) = if name.is_empty() {
+        ("Enter a username.".to_string(), "username")
+    } else if name.len() > 64 {
+        (
+            "The username is too long (64 characters at most).".to_string(),
+            "username",
+        )
+    } else if f.password.len() < 4 {
+        (
+            "The password is too short: use at least 4 characters.".to_string(),
+            "password",
+        )
+    } else {
+        match auth::create_user(&st, name, &f.password, role).await {
+            Ok(_) => {
+                tracing::info!("user '{name}' created by {}", a.0.username);
+                return flash(&st, "/admin/users", &format!("Created user {name}."));
+            }
+            Err(crate::error::AppError::BadRequest(m)) if m == "username taken" => (
+                format!("The username {name} is already taken. Choose another one."),
+                "username",
+            ),
+            Err(crate::error::AppError::BadRequest(m)) => {
+                (format!("Could not create the user: {m}."), "username")
+            }
+            Err(e) => return super::fail(format!("{e:?}")),
         }
-        Err(crate::error::AppError::BadRequest(m)) => flash(
-            &st,
-            "/admin/users",
-            &format!("!Could not create user: {m} (password needs 4+ characters)."),
-        ),
-        Err(e) => super::fail(format!("{e:?}")),
-    }
+    };
+    let back = format!(
+        "/admin/users?new={}&role={}&field={field}",
+        super::enc(name),
+        if role == Role::Admin { "admin" } else { "user" }
+    );
+    flash(&st, &back, &format!("!{msg}"))
 }
 
 pub(crate) async fn username(st: &AppState, id: Id) -> Result<String, Response> {
@@ -693,6 +750,7 @@ struct UserPage {
 pub(crate) async fn detail(
     State(st): State<AppState>,
     a: Admin,
+    headers: HeaderMap,
     Path(id): Path<Id>,
     Query(f): Query<FlashQ>,
     Query(t): Query<TabQ>,
@@ -702,7 +760,39 @@ pub(crate) async fn detail(
         "access" => "access",
         _ => "overview",
     };
-    detail_page(&st, &a, id, Ctx::new(&st, &a, "users", &f), None, tab).await
+    let fresh = take_secret(&headers, id);
+    let tab = if fresh.is_some() { "access" } else { tab };
+    detail_page(&st, &a, id, Ctx::new(&st, &a, "users", &f), fresh, tab).await
+}
+
+/// Freshly generated Subsonic app passwords waiting to be shown once, keyed by the admin
+/// session (token hash) and the user: (password, when). Server-side only, so the secret never
+/// lands in a URL, and taken on the first page load after the redirect, so reloading neither
+/// shows it again nor generates a new one.
+static SECRETS: std::sync::Mutex<Vec<(String, Id, String, std::time::Instant)>> =
+    std::sync::Mutex::new(Vec::new());
+/// How long a generated password waits for the redirected page load.
+const SECRET_TTL: std::time::Duration = std::time::Duration::from_secs(120);
+
+fn secret_key(headers: &HeaderMap) -> Option<String> {
+    auth::session_token(headers).map(|t| auth::sha256_hex(&t))
+}
+
+pub(crate) fn stash_secret(headers: &HeaderMap, id: Id, pw: String) {
+    let Some(key) = secret_key(headers) else {
+        return;
+    };
+    let mut v = SECRETS.lock().unwrap_or_else(|e| e.into_inner());
+    v.retain(|e| e.3.elapsed() < SECRET_TTL && !(e.0 == key && e.1 == id));
+    v.push((key, id, pw, std::time::Instant::now()));
+}
+
+pub(crate) fn take_secret(headers: &HeaderMap, id: Id) -> Option<String> {
+    let key = secret_key(headers)?;
+    let mut v = SECRETS.lock().unwrap_or_else(|e| e.into_inner());
+    v.retain(|e| e.3.elapsed() < SECRET_TTL);
+    let i = v.iter().position(|e| e.0 == key && e.1 == id)?;
+    Some(v.swap_remove(i).2)
 }
 
 /// User page; `new_subsonic` is a freshly generated app password, shown once (never in a URL).
@@ -860,15 +950,16 @@ pub(crate) struct SubsonicForm {
 pub(crate) async fn subsonic(
     State(st): State<AppState>,
     a: Admin,
+    headers: HeaderMap,
     Path(id): Path<Id>,
     Form(f): Form<SubsonicForm>,
 ) -> PageResult {
     let name = username(&st, id).await?;
     let (pw, msg) = subsonic_apply(&st, &a.0.username, id, &name, &f.action, &f.password).await?;
-    if pw.is_some() {
-        // Render directly so the password is shown once and never lands in a URL or history.
-        let c = Ctx::with_msg(&st, &a, "users", Some(msg.into()), false);
-        return detail_page(&st, &a, id, c, pw, "access").await;
+    if let Some(pw) = pw {
+        // Shown once by the page the redirect lands on (never in a URL); a reload of that page
+        // neither shows it again nor generates another one.
+        stash_secret(&headers, id, pw);
     }
     Ok(flash(&st, &format!("/admin/users/{id}?tab=access"), msg))
 }

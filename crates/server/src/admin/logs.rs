@@ -16,6 +16,11 @@ pub struct LogLine {
     pub message: String,
 }
 
+/// Target for events that carry a secret (the generated first-start admin password): they go to
+/// the console only and are masked in the ring buffer, so the logs page and download never show
+/// them.
+pub const CONSOLE_ONLY: &str = "mesic_server::console";
+
 static BUFFER: Mutex<VecDeque<LogLine>> = Mutex::new(VecDeque::new());
 
 /// Layer that copies every event into the ring buffer. Install it in `main` next to the fmt layer.
@@ -47,13 +52,19 @@ impl Visit for Msg {
 
 impl<S: Subscriber> Layer<S> for RingLayer {
     fn on_event(&self, event: &Event<'_>, _ctx: Context<'_, S>) {
-        let mut m = Msg::default();
-        event.record(&mut m);
+        let target = event.metadata().target();
+        let message = if target == CONSOLE_ONLY {
+            "(contains a secret: shown in the server console output only)".to_string()
+        } else {
+            let mut m = Msg::default();
+            event.record(&mut m);
+            m.0.chars().take(2000).collect()
+        };
         push(LogLine {
             at: crate::db::now(),
             level: *event.metadata().level(),
-            target: event.metadata().target().to_string(),
-            message: m.0.chars().take(2000).collect(),
+            target: target.to_string(),
+            message,
         });
     }
 }

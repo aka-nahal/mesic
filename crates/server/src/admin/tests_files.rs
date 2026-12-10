@@ -22,9 +22,24 @@ fn form(pairs: &[(&str, &str)]) -> String {
     s.finish()
 }
 
+/// Runs a file action: (status, body), where a redirect's body is its decoded Location.
 async fn op(st: &AppState, cookie: &str, pairs: &[(&str, &str)]) -> (StatusCode, String) {
-    let (s, _, body) = call(st, post_form("/admin/files", Some(cookie), &form(pairs))).await;
-    (s, body)
+    let (s, h, body) = call(st, post_form("/admin/files", Some(cookie), &form(pairs))).await;
+    match h.get(header::LOCATION) {
+        Some(l) => (
+            s,
+            form_urlencoded::parse(l.as_bytes())
+                .map(|(k, v)| format!("{k}={v}"))
+                .collect::<Vec<_>>()
+                .join("&"),
+        ),
+        None => (s, body),
+    }
+}
+
+/// A refused action: back to the folder with an error flash.
+fn refused(r: &(StatusCode, String)) -> bool {
+    r.0 == StatusCode::SEE_OTHER && r.1.contains("msg=!")
 }
 
 async fn tracks(st: &AppState) -> Vec<(Id, String)> {
@@ -148,11 +163,8 @@ async fn path_confinement() {
         ],
     ];
     for c in &cases {
-        let (status, _) = op(&st, &admin, c).await;
-        assert!(
-            status == StatusCode::BAD_REQUEST || status == StatusCode::NOT_FOUND,
-            "{c:?}: {status}"
-        );
+        let r = op(&st, &admin, c).await;
+        assert!(refused(&r), "{c:?}: {r:?}");
     }
     let (status, _, _) = call(&st, get("/admin/files?root=uploads&path=out", Some(&admin))).await;
     assert_eq!(
@@ -278,9 +290,9 @@ async fn file_ops_keep_library_consistent() {
         ],
     )
     .await;
-    assert_eq!(s4, StatusCode::CONFLICT, "{body}");
+    assert!(refused(&(s4, body.clone())), "{body}");
     assert!(body.contains("already exists"));
-    let (s4b, _) = op(
+    let r4b = op(
         &st,
         &admin,
         &[
@@ -292,7 +304,7 @@ async fn file_ops_keep_library_consistent() {
         ],
     )
     .await;
-    assert_eq!(s4b, StatusCode::CONFLICT);
+    assert!(refused(&r4b), "{r4b:?}");
     assert_eq!(std::fs::read(up.join("Art/renamed.wav")).unwrap(), before);
     settle(&st).await;
     let id1 = tracks(&st)
@@ -401,7 +413,25 @@ async fn file_ops_keep_library_consistent() {
     ];
     assert_eq!(op(&st, &admin, &mk).await.0, StatusCode::SEE_OTHER);
     assert!(up.join("New Folder").is_dir());
-    assert_eq!(op(&st, &admin, &mk).await.0, StatusCode::CONFLICT);
+    let again = op(&st, &admin, &mk).await;
+    assert!(
+        refused(&again) && again.1.contains("already exists"),
+        "{again:?}"
+    );
+    // A refused action in a subfolder goes back to that folder, not to the root.
+    let sub = [
+        ("root", "uploads"),
+        ("path", "New Folder"),
+        ("op", "mkdir"),
+        ("name", "a/b"),
+    ];
+    let r = op(&st, &admin, &sub).await;
+    assert!(
+        refused(&r)
+            && r.1
+                .starts_with("/admin/files?root=uploads&path=New Folder&msg=!"),
+        "{r:?}"
+    );
     let _ = id1;
 }
 

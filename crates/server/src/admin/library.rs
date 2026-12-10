@@ -251,6 +251,12 @@ impl Pager {
     }
 }
 
+/// `page` (0-based) clamped to the last page that has rows, so an out-of-range page number
+/// shows the last page instead of an empty table.
+fn last_page(page: i64, per: i64, total: i64) -> i64 {
+    page.min(((total + per - 1) / per - 1).max(0))
+}
+
 pub(crate) struct LibStats {
     pub artists: i64,
     pub albums: i64,
@@ -468,39 +474,66 @@ pub(crate) async fn index(
     let mut tracks = Vec::new();
     let mut pager = Pager::default();
     if !term.is_empty() {
-        artists = artist_rows(
-            sqlx::query_as(&format!(
-                "{ARTIST_ROW_SQL} WHERE instr(lower(ar.name), ?) > 0 ORDER BY ar.name LIMIT 50"
-            ))
-            .bind(&term)
-            .fetch_all(db)
-            .await
-            .or_fail()?,
+        // SQLite's lower() only folds ASCII; the trigram full-text index folds Unicode case
+        // (É/é, Ö/ö, ...), so terms of 3+ characters also match through it.
+        let fts = |cols: &str| {
+            (term.chars().count() >= 3)
+                .then(|| format!("{{{cols}}} : \"{}\"", term.replace('"', "\"\"")))
+        };
+        let (fts_artist, fts_album, fts_track) =
+            (fts("artist"), fts("album"), fts("title artist album"));
+        let or_fts = |on: &Option<String>, sql: &str| {
+            if on.is_some() {
+                format!(" OR {sql}")
+            } else {
+                String::new()
+            }
+        };
+        let sql = format!(
+            "{ARTIST_ROW_SQL} WHERE instr(lower(ar.name), ?1) > 0{} ORDER BY ar.name LIMIT 50",
+            or_fts(
+                &fts_artist,
+                "ar.id IN (SELECT t.artist_id FROM tracks_fts f JOIN tracks t ON t.id = f.rowid \
+                 WHERE tracks_fts MATCH ?2)"
+            )
         );
-        albums = album_rows(
-            sqlx::query_as(&format!(
-                "{ALBUM_ROW_SQL} WHERE instr(lower(al.title), ?) > 0 ORDER BY al.title LIMIT 50"
-            ))
-            .bind(&term)
-            .fetch_all(db)
-            .await
-            .or_fail()?,
+        let mut qa = sqlx::query_as(&sql).bind(&term);
+        if let Some(f) = &fts_artist {
+            qa = qa.bind(f);
+        }
+        artists = artist_rows(qa.fetch_all(db).await.or_fail()?);
+        let sql = format!(
+            "{ALBUM_ROW_SQL} WHERE instr(lower(al.title), ?1) > 0{} ORDER BY al.title LIMIT 50",
+            or_fts(
+                &fts_album,
+                "al.id IN (SELECT t.album_id FROM tracks_fts f JOIN tracks t ON t.id = f.rowid \
+                 WHERE tracks_fts MATCH ?2)"
+            )
         );
-        tracks = track_rows(
-            &st,
-            sqlx::query_as(&format!(
-                "{TRACK_ROW_SQL} WHERE instr(lower(t.title), ?1) > 0 OR instr(lower(ar.name), ?1) > 0 \
-                 OR instr(lower(al.title), ?1) > 0 ORDER BY ar.name, al.title, t.disc_no, t.track_no, t.title LIMIT 200"
-            ))
-            .bind(&term)
-            .fetch_all(db)
-            .await
-            .or_fail()?,
+        let mut qb = sqlx::query_as(&sql).bind(&term);
+        if let Some(f) = &fts_album {
+            qb = qb.bind(f);
+        }
+        albums = album_rows(qb.fetch_all(db).await.or_fail()?);
+        let sql = format!(
+            "{TRACK_ROW_SQL} WHERE instr(lower(t.title), ?1) > 0 OR instr(lower(ar.name), ?1) > 0 \
+             OR instr(lower(al.title), ?1) > 0{} ORDER BY ar.name, al.title, t.disc_no, t.track_no, t.title LIMIT 200",
+            or_fts(
+                &fts_track,
+                "t.id IN (SELECT rowid FROM tracks_fts WHERE tracks_fts MATCH ?2)"
+            )
         );
+        let mut qt = sqlx::query_as(&sql).bind(&term);
+        if let Some(f) = &fts_track {
+            qt = qt.bind(f);
+        }
+        tracks = track_rows(&st, qt.fetch_all(db).await.or_fail()?);
     } else {
         match view {
             "missing" => {
                 let (_, _, cond) = MISSING_KINDS[missing.unwrap_or(0)];
+                let total = miss_counts[missing.unwrap_or(0)];
+                let page = last_page(page, PAGE, total);
                 let rows: Vec<TrackTuple> = sqlx::query_as(&format!(
                     "{TRACK_ROW_SQL} WHERE {cond} ORDER BY ar.name, al.title, t.disc_no, t.track_no, t.title LIMIT ? OFFSET ?"
                 ))
@@ -511,10 +544,10 @@ pub(crate) async fn index(
                 .or_fail()?;
                 tracks = track_rows(&st, rows);
                 fill_missing(&st, &mut tracks).await.or_fail()?;
-                let total = miss_counts[missing.unwrap_or(0)];
                 pager = Pager::new(page, PAGE, total, |p| state.href(p));
             }
             "albums" => {
+                let page = last_page(page, ALBUM_PAGE, n_albums);
                 albums = album_rows(
                     sqlx::query_as(&format!(
                         "{ALBUM_ROW_SQL} ORDER BY {} LIMIT ? OFFSET ?",
@@ -534,6 +567,18 @@ pub(crate) async fn index(
                 } else {
                     "lower(COALESCE(t.format, '')) = ?1"
                 };
+                let total: i64 = if state.format.is_empty() {
+                    n_tracks
+                } else {
+                    sqlx::query_scalar(
+                        "SELECT COUNT(*) FROM tracks WHERE lower(COALESCE(format, '')) = ?",
+                    )
+                    .bind(&state.format)
+                    .fetch_one(db)
+                    .await
+                    .or_fail()?
+                };
+                let page = last_page(page, PAGE, total);
                 tracks = track_rows(
                     &st,
                     sqlx::query_as(&format!(
@@ -547,20 +592,10 @@ pub(crate) async fn index(
                     .await
                     .or_fail()?,
                 );
-                let total: i64 = if state.format.is_empty() {
-                    n_tracks
-                } else {
-                    sqlx::query_scalar(
-                        "SELECT COUNT(*) FROM tracks WHERE lower(COALESCE(format, '')) = ?",
-                    )
-                    .bind(&state.format)
-                    .fetch_one(db)
-                    .await
-                    .or_fail()?
-                };
                 pager = Pager::new(page, PAGE, total, |p| state.href(p));
             }
             _ => {
+                let page = last_page(page, PAGE, n_artists);
                 artists = artist_rows(
                     sqlx::query_as(&format!(
                         "{ARTIST_ROW_SQL} ORDER BY {} LIMIT ? OFFSET ?",

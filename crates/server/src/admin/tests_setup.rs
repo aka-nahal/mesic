@@ -364,12 +364,16 @@ async fn library_and_apps_steps() {
     let (_, _, body) = call(&st, get("/admin/setup?step=3", Some(&admin))).await;
     assert!(body.contains("value=\"http://mesic.test\""));
     assert!(body.contains("https://github.com/aka-nahal/mesic/releases/latest"));
-    // App password: generated, shown once, stored.
-    let (s, _, body) = call(
+    // App password: generated, shown once (after a redirect, never in the URL), stored.
+    let (s, h, _) = call(
         &st,
         post_form("/admin/setup/app-password", Some(&admin), ""),
     )
     .await;
+    assert!(s.is_redirection());
+    let loc = h[header::LOCATION].to_str().unwrap().to_string();
+    assert!(loc.starts_with("/admin/setup?step=3&msg="), "{loc}");
+    let (s, _, body) = call(&st, get(&loc, Some(&admin))).await;
     assert_eq!(s, StatusCode::OK);
     assert!(body.contains("it is not shown again"), "{body}");
     assert!(body.contains("Step 3 of 4"));

@@ -168,3 +168,66 @@ async fn log_viewer_filters_and_download() {
     let (s, _, _) = call(&st, get("/admin/logs/download", Some(&bob))).await;
     assert_eq!(s, StatusCode::FORBIDDEN);
 }
+
+/// The generated first-start password is printed to the console but never reaches the in-memory
+/// log ring, so neither the logs page nor the download can show it.
+#[tokio::test(flavor = "current_thread")]
+async fn generated_admin_password_stays_out_of_the_log_viewer() {
+    use std::sync::{Arc, Mutex};
+    use tracing_subscriber::prelude::*;
+    #[derive(Clone)]
+    struct Buf(Arc<Mutex<Vec<u8>>>);
+    impl std::io::Write for Buf {
+        fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
+            self.0.lock().unwrap().extend_from_slice(b);
+            Ok(b.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    let (_d, st) = super::tests::fresh().await;
+    assert!(st.config.admin_password.is_none());
+    let console = Buf(Arc::new(Mutex::new(Vec::new())));
+    let w = console.clone();
+    let sub = tracing_subscriber::registry()
+        .with(
+            tracing_subscriber::fmt::layer()
+                .with_ansi(false)
+                .with_writer(move || w.clone()),
+        )
+        .with(super::log_layer());
+    {
+        let _g = tracing::subscriber::set_default(sub);
+        crate::auth::bootstrap_admin(&st).await.unwrap();
+    }
+    let out = String::from_utf8(console.0.lock().unwrap().clone()).unwrap();
+    let pw = out
+        .split("with password: ")
+        .nth(1)
+        .and_then(|r| r.split_whitespace().next())
+        .expect("password printed on the console")
+        .to_string();
+    assert!(pw.len() >= 12, "{out}");
+    let ring = super::logs::recent(None);
+    assert!(ring.iter().all(|l| !l.message.contains(&pw)));
+    assert!(ring.iter().any(
+        |l| l.target == super::logs::CONSOLE_ONLY && l.message.contains("console output only")
+    ));
+    let id: mesic_core::Id = sqlx::query_scalar("SELECT id FROM users WHERE role = 'admin'")
+        .fetch_one(&st.db)
+        .await
+        .unwrap();
+    let admin = super::tests::session(&st, id).await;
+    crate::db::set_setting(&st.db, "onboarding_done", "true")
+        .await
+        .unwrap();
+    let (s, _, text) = call(&st, get("/admin/logs/download", Some(&admin))).await;
+    assert_eq!(s, StatusCode::OK);
+    assert!(
+        !text.contains(&pw) && text.contains("console output only"),
+        "{text}"
+    );
+    let (_, _, page) = call(&st, get("/admin/logs?q=password", Some(&admin))).await;
+    assert!(!page.contains(&pw));
+}

@@ -350,6 +350,52 @@ async fn user_management_guards() {
     )
     .await;
     assert!(s.is_redirection());
+    // A refused create says why and reopens the dialog with the username (never the password).
+    for (form, why, field) in [
+        (
+            "username=carol&password=pw9876&role=admin",
+            "already taken",
+            "username",
+        ),
+        (
+            "username=dave&password=pw1&role=user",
+            "too short",
+            "password",
+        ),
+        (
+            "username=%20&password=pw9876&role=user",
+            "Enter a username",
+            "username",
+        ),
+    ] {
+        let (s, h, _) = call(&st, post_form("/admin/users", Some(&admin), form)).await;
+        assert!(s.is_redirection(), "{form}");
+        let loc = h[header::LOCATION].to_str().unwrap().to_string();
+        assert!(!loc.contains("pw9876") && !loc.contains("pw1&"), "{loc}");
+        let (_, _, page) = call(&st, get(&loc, Some(&admin))).await;
+        assert!(
+            page.contains(why) && !page.contains("needs 4+"),
+            "{form}: {page}"
+        );
+        assert!(page.contains("data-open-on-load"), "{form}");
+        assert!(!page.contains("pw9876"));
+        let invalid = format!("name=\"{field}\" ");
+        let at = page.find(&invalid).expect("field");
+        let tag_end = at + page[at..].find('>').unwrap();
+        assert!(
+            page[at..tag_end].contains("aria-invalid=\"true\""),
+            "{form}"
+        );
+    }
+    let (_, _, page) = call(
+        &st,
+        get(
+            "/admin/users?new=carol&role=admin&field=username&msg=%21forged&sig=00",
+            Some(&admin),
+        ),
+    )
+    .await;
+    assert!(!page.contains("forged") && !page.contains("data-open-on-load"));
     call(
         &st,
         post_form(
@@ -379,9 +425,17 @@ async fn user_management_guards() {
     .await
     .unwrap();
     assert!(!dl && revoked);
-    // Subsonic app password: generated one is shown once in the response, not in a URL.
+    // Subsonic app password: generated one is shown once on the page the POST redirects to,
+    // never in a URL; reloading that page neither shows it again nor generates a new one.
     let sub = format!("/admin/users/{bob_id}/subsonic");
-    let (s, h, body) = call(&st, post_form(&sub, Some(&admin), "action=generate")).await;
+    let (s, h, _) = call(&st, post_form(&sub, Some(&admin), "action=generate")).await;
+    assert!(s.is_redirection());
+    let loc = h[header::LOCATION].to_str().unwrap().to_string();
+    assert!(
+        loc.starts_with(&format!("/admin/users/{bob_id}?tab=access&msg=")),
+        "{loc}"
+    );
+    let (s, h, body) = call(&st, get(&loc, Some(&admin))).await;
     assert_eq!(s, StatusCode::OK);
     assert_eq!(h[header::CACHE_CONTROL], "no-store");
     let stored = |st: AppState| async move {
@@ -394,8 +448,15 @@ async fn user_management_guards() {
     };
     let plain = stored(st.clone()).await.unwrap();
     assert!(body.contains(&plain) && body.contains("not shown again"));
-    let (_, _, again) = call(&st, get(&format!("/admin/users/{bob_id}"), Some(&admin))).await;
-    assert!(!again.contains(&plain));
+    assert!(!loc.contains(&plain));
+    let (_, _, again) = call(&st, get(&loc, Some(&admin))).await;
+    assert!(!again.contains(&plain) && !again.contains("not shown again"));
+    assert_eq!(stored(st.clone()).await.as_deref(), Some(plain.as_str()));
+    // Another admin session never sees a secret generated in this one.
+    call(&st, post_form(&sub, Some(&admin), "action=generate")).await;
+    let other = session(&st, 1).await;
+    let (_, _, theirs) = call(&st, get(&loc, Some(&other))).await;
+    assert!(!theirs.contains("not shown again"));
     let (s, h, _) = call(
         &st,
         post_form(&sub, Some(&admin), "action=set&password=short"),
@@ -1025,4 +1086,52 @@ async fn analysis_retry_failed_button() {
         .await
         .unwrap();
     assert_eq!(left, 0);
+}
+
+/// Library search is case-insensitive for non-ASCII letters too (SQLite's lower() is ASCII-only),
+/// and an out-of-range page shows the last page instead of an empty table.
+#[tokio::test(flavor = "multi_thread")]
+async fn library_search_folds_unicode_case_and_pages_clamp() {
+    let (_d, st) = setup().await;
+    let (admin, _, _) = users(&st).await;
+    sqlx::query("INSERT INTO artists(id, name, created_at) VALUES (7, 'ÉMILE ÖSTRÖM', 0)")
+        .execute(&st.db)
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO albums(id, artist_id, title, added_at) VALUES (7, 7, 'Ça Ira Été', 0)",
+    )
+    .execute(&st.db)
+    .await
+    .unwrap();
+    sqlx::query("INSERT INTO tracks(id, path, mtime, size, title, artist_id, album_id, duration_ms, added_at, updated_at) \
+                 VALUES (70, '/m/70.mp3', 0, 0, 'Über Straße', 7, 7, 1000, 0, 0)")
+        .execute(&st.db)
+        .await
+        .unwrap();
+    for (q, want) in [
+        ("émile", "ÉMILE ÖSTRÖM"),
+        ("öström", "ÉMILE ÖSTRÖM"),
+        ("ça ira", "Ça Ira Été"),
+        ("ÇA IRA ÉTÉ", "Ça Ira Été"),
+        ("über", "Über Straße"),
+    ] {
+        let (_, _, page) = call(
+            &st,
+            get(&format!("/admin/library?q={}", super::enc(q)), Some(&admin)),
+        )
+        .await;
+        assert!(
+            page.contains(want) && !page.contains("No results"),
+            "{q}: {page}"
+        );
+    }
+    // ASCII and short terms still work through lower().
+    let (_, _, page) = call(&st, get("/admin/library?q=ra", Some(&admin))).await;
+    assert!(page.contains("Über Straße"));
+    let (_, _, page) = call(&st, get("/admin/library?view=tracks&page=5", Some(&admin))).await;
+    assert!(
+        page.contains("Über Straße") && page.contains("1–1 of 1"),
+        "{page}"
+    );
 }

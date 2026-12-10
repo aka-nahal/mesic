@@ -159,7 +159,11 @@ pub async fn bootstrap_admin(state: &AppState) -> anyhow::Result<()> {
         Some(p) => (p.clone(), false),
         None => {
             let p = random_token(12);
-            tracing::warn!("no ADMIN_PASSWORD set; created admin '{user}' with password: {p}");
+            // Console only: kept out of the admin log viewer and its download.
+            tracing::warn!(
+                target: crate::admin::logs::CONSOLE_ONLY,
+                "no ADMIN_PASSWORD set; created admin '{user}' with password: {p}"
+            );
             (p, true)
         }
     };

@@ -1071,8 +1071,16 @@ pub(crate) async fn action(
         }
         Err(e) => {
             tracing::warn!("files: {} refused: {}", f.get("op"), e.msg());
-            let p = if split_rel(path).is_ok() { path } else { "" };
-            error_page(&st, &a, root, p, e).await
+            // Back to the same folder (or the root when that folder is gone or invalid) with
+            // the error as a flash, so the address bar keeps the current root and path.
+            let p = {
+                let (c, r) = (st.config.clone(), path.to_string());
+                match blocking(move || resolve_dir(&c, root, &r)).await {
+                    Ok(_) => path,
+                    Err(_) => "",
+                }
+            };
+            super::flash(&st, &files_href(root, p), &format!("!{}", e.msg()))
         }
     }
 }

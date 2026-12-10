@@ -271,6 +271,57 @@
     confirmDialog(e.detail.question, confirmOpts(elt, elt)).then(function (ok) { if (ok) e.detail.issueRequest(true); });
   });
 
+  // ---------- modal dialogs: keep Tab inside the open dialog, give focus back on close ----------
+  // Native modal dialogs make the page inert, but Tab can still leave to the browser UI / <body>.
+  function topModal() {
+    var open = Array.prototype.filter.call(doc.querySelectorAll("dialog[open]"), function (d) {
+      try { return d.matches(":modal"); } catch (err) { return true; }
+    });
+    return open[open.length - 1] || null;
+  }
+  function tabbables(box) {
+    var sel = 'a[href], button:not([disabled]), input:not([disabled]):not([type=hidden]), select:not([disabled]), textarea:not([disabled]), summary, [tabindex]:not([tabindex="-1"])';
+    return Array.prototype.filter.call(box.querySelectorAll(sel), function (n) {
+      if (n.tabIndex < 0 || n.closest("[hidden], [inert]") || !n.getClientRects().length) return false;
+      // Radio groups are one Tab stop: the checked radio (or the first one when none is).
+      if (n.type === "radio" && n.name) {
+        var group = box.querySelectorAll('input[type=radio][name="' + n.name + '"]');
+        var checked = Array.prototype.filter.call(group, function (r) { return r.checked; })[0];
+        return n === (checked || group[0]);
+      }
+      return true;
+    });
+  }
+  doc.addEventListener("keydown", function (e) {
+    if (e.key !== "Tab" || e.defaultPrevented) return;
+    var d = topModal();
+    if (!d) return;
+    var list = tabbables(d), a = doc.activeElement;
+    if (!list.length) { e.preventDefault(); return; }
+    var first = list[0], last = list[list.length - 1];
+    if (!d.contains(a)) { e.preventDefault(); (e.shiftKey ? last : first).focus(); }
+    else if (e.shiftKey && a === first) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && a === last) { e.preventDefault(); first.focus(); }
+  });
+  // Remember what had focus outside any dialog; restore it when the last dialog closes.
+  var focusBeforeModal = null;
+  doc.addEventListener("focusin", function (e) {
+    if (!(e.target.closest && e.target.closest("dialog"))) focusBeforeModal = e.target;
+  });
+  doc.addEventListener("mousedown", function (e) {
+    if (!topModal() && !(e.target.closest && e.target.closest("a[href], button, input, select, textarea, summary, label, [tabindex]"))) focusBeforeModal = null;
+  });
+  doc.addEventListener("close", function (e) {
+    if (!(e.target instanceof Element) || e.target.tagName !== "DIALOG") return;
+    setTimeout(function () {
+      if (topModal()) return;
+      var a = doc.activeElement;
+      var lost = !a || a === doc.body || a === root || (a.closest && a.closest("dialog:not([open])"));
+      var back = focusBeforeModal;
+      if (lost && back && back.isConnected && back.focus && !back.closest("[hidden], [inert]")) back.focus();
+    }, 0);
+  }, true);
+
   // ---------- loading feedback: top bar + busy buttons ----------
   var bar = null, pending = 0, barTimer;
   function barEl() { return bar || (bar = doc.getElementById("loadbar")); }
@@ -565,11 +616,35 @@
       m.setAttribute("aria-valuenow", v); m.setAttribute("aria-valuemin", 0); m.setAttribute("aria-valuemax", 100);
     }, scope);
   }
+  // Sideways-scrolling strips (tabs, settings sections, segmented controls) fade at an edge
+  // that has more to scroll, so a cut-off last tab reads as "scroll for more".
+  var STRIPS = ".tabs, .set-nav, .segmented";
+  function edgeCue(n) {
+    var max = n.scrollWidth - n.clientWidth;
+    n.classList.toggle("cue-l", max > 2 && n.scrollLeft > 2);
+    n.classList.toggle("cue-r", max > 2 && n.scrollLeft < max - 2);
+  }
+  function strips(scope) {
+    var list = [];
+    if (scope.matches && scope.matches(STRIPS)) list.push(scope);
+    each(STRIPS, function (n) { list.push(n); }, scope);
+    list.forEach(function (n) {
+      if (!n._cue) { n._cue = true; n.addEventListener("scroll", function () { edgeCue(n); }, { passive: true }); }
+      edgeCue(n);
+    });
+  }
+  var cueTimer;
+  window.addEventListener("resize", function () {
+    clearTimeout(cueTimer);
+    cueTimer = setTimeout(function () { each(STRIPS, edgeCue); }, 100);
+  });
+  window.addEventListener("load", function () { each(STRIPS, edgeCue); }); // after web fonts / images
   function enhance(scope) {
     if (!scope || !scope.querySelectorAll) return;
     labelTables(scope);
     meters(scope);
     scanToasts(scope);
+    strips(scope);
   }
 
   // ---------- uploader ----------
@@ -594,17 +669,24 @@
     drop.addEventListener("keydown", function (e) {
       if (e.key === "Enter" || e.key === " ") { e.preventDefault(); input.click(); }
     });
-    ["dragenter", "dragover"].forEach(function (ev) {
-      drop.addEventListener(ev, function (e) { e.preventDefault(); drop.classList.add("over"); });
+    // dragenter/dragleave also fire when the pointer moves over the zone's children: count them
+    // so the highlight stays on until the pointer really leaves the zone.
+    var depth = 0;
+    drop.addEventListener("dragenter", function (e) { e.preventDefault(); depth++; drop.classList.add("over"); });
+    drop.addEventListener("dragover", function (e) { e.preventDefault(); drop.classList.add("over"); });
+    drop.addEventListener("dragleave", function (e) {
+      e.preventDefault();
+      depth = Math.max(0, depth - 1);
+      if (!depth) drop.classList.remove("over");
     });
-    ["dragleave", "drop"].forEach(function (ev) {
-      drop.addEventListener(ev, function (e) { e.preventDefault(); drop.classList.remove("over"); });
-    });
+    drop.addEventListener("drop", function (e) { e.preventDefault(); depth = 0; drop.classList.remove("over"); });
     drop.addEventListener("drop", function (e) { add(e.dataTransfer.files); });
     input.addEventListener("change", function () { add(input.files); input.value = ""; });
 
     function add(files) {
       if (expired) return;
+      // A new batch after the previous one finished: count it on its own.
+      if (!active && !queue.length) { ok = 0; failed = 0; }
       for (var i = 0; i < files.length; i++) {
         var f = files[i];
         var row = el("div", "up");
@@ -648,6 +730,8 @@
           a.href = "/admin/library";
           summary.appendChild(a);
           toast(ok + (ok === 1 ? " file" : " files") + " uploaded." + (failed ? " " + failed + " failed." : ""), failed ? "warn" : "ok");
+        } else if (!expired) {
+          toast(failed === 1 ? "The file could not be uploaded. See the list for the reason." : "None of the " + failed + " files could be uploaded. See the list for the reasons.", "err");
         }
       }
     }
@@ -1158,7 +1242,23 @@
     if (elt && elt.id === "groups-live" && doc.querySelector("dialog[open], #groups-live [data-menu-button][aria-expanded=true]")) e.preventDefault();
   });
 
+  // <dialog data-open-on-load> (e.g. "New user" after a refused create) opens with the page;
+  // focus goes to the field marked invalid.
+  function openOnLoad(d) {
+    d.removeAttribute("data-open-on-load");
+    if (!d.showModal || d.open) return;
+    d.showModal();
+    // A reload should show the plain page, not reopen the dialog with the old error.
+    if (window.URLSearchParams && history.replaceState) {
+      var u = new URL(location.href);
+      ["new", "role", "field", "msg", "sig"].forEach(function (k) { u.searchParams.delete(k); });
+      history.replaceState(null, "", u.pathname + u.search + u.hash);
+    }
+    var f = d.querySelector('[aria-invalid="true"]') || d.querySelector("input:not([type=hidden]):not([type=radio]), select, textarea");
+    if (f) { f.focus(); if (f.select) f.select(); }
+  }
   function enhance(scope) {
+    each("dialog[data-open-on-load]", openOnLoad, scope);
     each("table[data-sortable]", initSort, scope);
     each("[data-tabs]", initTabs, scope);
     each("[data-abs-url]", function (n) {
@@ -1319,6 +1419,7 @@
       if (p) panels[p.getAttribute("data-tab-panel")] = true;
     });
     form._dirty = dirty;
+    form._dirtyTabs = Object.keys(panels);
     var bar = form.querySelector("[data-save-bar]");
     if (bar) {
       bar.classList.toggle("dirty", dirty);
@@ -1344,7 +1445,33 @@
         refresh(f);
       }, 0);
     });
-    root.addEventListener("submit", function () { submitting = true; });
+    // The two settings forms post separately: saving one would drop unsaved edits in the other,
+    // so ask first (the other tab's changes stay on screen when the user cancels).
+    root.addEventListener("submit", function (e) {
+      var form = e.target;
+      if (!form.hasAttribute("data-settings-form")) { submitting = true; return; }
+      var others = all("[data-settings-form]", root).filter(function (f) { return f !== form && f._dirty; });
+      if (!others.length || form._mesicLoseOk) { form._mesicLoseOk = false; submitting = true; return; }
+      e.preventDefault();
+      var sub = e.submitter || null;
+      var names = [];
+      others.forEach(function (f) {
+        (f._dirtyTabs || []).forEach(function (k) {
+          var a = root.querySelector('.set-nav a[data-tab="' + k + '"] .set-nav-label');
+          names.push(a ? a.textContent.trim() : k);
+        });
+      });
+      var where = names.length ? names.join(", ") : "another tab";
+      var ask = window.Mesic && window.Mesic.confirm
+        ? window.Mesic.confirm("You also changed settings on " + where + ". Those changes are saved separately and will be lost if you save this form now.",
+            { title: "Unsaved changes on " + where, ok: "Save and discard them", danger: true })
+        : Promise.resolve(window.confirm("Unsaved changes on " + where + " will be lost. Save anyway?"));
+      ask.then(function (ok) {
+        if (!ok) return;
+        form._mesicLoseOk = true;
+        if (form.requestSubmit) form.requestSubmit(sub && sub.form === form ? sub : undefined); else form.submit();
+      });
+    });
     window.addEventListener("beforeunload", function (e) {
       if (submitting) return;
       if (all("[data-settings-form]", root).some(function (f) { return f._dirty; })) { e.preventDefault(); e.returnValue = ""; }

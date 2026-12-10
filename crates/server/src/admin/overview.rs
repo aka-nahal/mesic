@@ -6,6 +6,7 @@ use crate::state::AppState;
 use crate::{recommend, scanner, transcode, update, ws};
 use askama::Template;
 use axum::extract::{Query, State};
+use axum::http::HeaderMap;
 use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
 use mesic_core::{Id, ScanStatus};
@@ -599,24 +600,74 @@ fn live_fragments(st: &AppState) -> [(&'static str, String); 3] {
     ]
 }
 
+/// How often an open event stream re-checks the admin session (sooner after a revocation).
+const SSE_AUTH_RECHECK: Duration = Duration::from_secs(5);
+
+/// Whether the admin session with this token hash is still valid (not signed out, not expired,
+/// account not suspended and still an admin).
+async fn admin_session_valid(st: &AppState, token_hash: &str) -> bool {
+    sqlx::query_scalar::<_, i64>(
+        "SELECT 1 FROM sessions s JOIN users u ON u.id = s.user_id \
+         WHERE s.token_hash = ? AND s.kind = 'admin' AND s.expires_at > ? AND u.disabled = 0 \
+         AND u.role = 'admin'",
+    )
+    .bind(token_hash)
+    .bind(now())
+    .fetch_optional(&st.db)
+    .await
+    .ok()
+    .flatten()
+    .is_some()
+}
+
+/// State of one event stream: last fragment sent per region, and the session re-check.
+struct SseState {
+    st: AppState,
+    last: [Option<String>; 3],
+    token_hash: String,
+    epoch: u64,
+    checked: std::time::Instant,
+}
+
 /// Server-sent events: each live fragment (`status` = scan progress, `pulse` = dashboard live
 /// numbers, `analysis` = analysis progress), re-sent whenever it changes (checked every 500 ms).
-pub(crate) async fn scan_events(State(st): State<AppState>, _a: Admin) -> Response {
-    let stream = futures_util::stream::unfold(
-        (st, [None, None, None]),
-        |(st, mut last): (AppState, [Option<String>; 3])| async move {
-            loop {
-                for (i, (name, html)) in live_fragments(&st).into_iter().enumerate() {
-                    if last[i].as_deref() != Some(html.as_str()) {
-                        let ev = Event::default().event(name).data(html.clone());
-                        last[i] = Some(html);
-                        return Some((Ok::<_, Infallible>(ev), (st, last)));
-                    }
+/// The admin session is re-checked while the stream is open (every few seconds, and at once
+/// after a sign-out / suspension); the stream ends when it is no longer valid.
+pub(crate) async fn scan_events(
+    State(st): State<AppState>,
+    _a: Admin,
+    headers: HeaderMap,
+) -> Response {
+    let token_hash = crate::auth::session_token(&headers)
+        .map(|t| crate::auth::sha256_hex(&t))
+        .unwrap_or_default();
+    let init = SseState {
+        epoch: st.auth_epoch.load(Ordering::Relaxed),
+        st,
+        last: [None, None, None],
+        token_hash,
+        checked: std::time::Instant::now(),
+    };
+    let stream = futures_util::stream::unfold(init, |mut s: SseState| async move {
+        loop {
+            let epoch = s.st.auth_epoch.load(Ordering::Relaxed);
+            if epoch != s.epoch || s.checked.elapsed() >= SSE_AUTH_RECHECK {
+                if !admin_session_valid(&s.st, &s.token_hash).await {
+                    return None;
                 }
-                tokio::time::sleep(Duration::from_millis(500)).await;
+                s.epoch = epoch;
+                s.checked = std::time::Instant::now();
             }
-        },
-    );
+            for (i, (name, html)) in live_fragments(&s.st).into_iter().enumerate() {
+                if s.last[i].as_deref() != Some(html.as_str()) {
+                    let ev = Event::default().event(name).data(html.clone());
+                    s.last[i] = Some(html);
+                    return Some((Ok::<_, Infallible>(ev), s));
+                }
+            }
+            tokio::time::sleep(Duration::from_millis(500)).await;
+        }
+    });
     Sse::new(stream)
         .keep_alive(KeepAlive::default())
         .into_response()
@@ -1304,7 +1355,7 @@ mod tests {
         assert!(c.summary.contains("15 plays in total, most on b (10)"));
     }
 
-    use crate::admin::tests::{add_track, call, get, setup, users};
+    use crate::admin::tests::{add_track, call, get, post_form, session, setup, users};
     use axum::http::{header, StatusCode};
 
     async fn play(st: &AppState, user: Id, track: Id, at: i64, skipped: bool) {
@@ -1433,6 +1484,56 @@ mod tests {
                 .unwrap()
                 .unwrap();
             seen.push_str(&String::from_utf8_lossy(&chunk));
+        }
+    }
+
+    /// The live event stream ends once its admin session is revoked (suspend, sign out
+    /// everywhere), instead of streaming on until the browser tab closes.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn scan_events_end_when_the_session_is_revoked() {
+        use futures_util::StreamExt;
+        let (_d, st) = setup().await;
+        let (root, _, _) = users(&st).await;
+        for revoke in ["status", "signout"] {
+            let id = crate::auth::create_user(
+                &st,
+                &format!("ops-{revoke}"),
+                "secret3",
+                mesic_core::Role::Admin,
+            )
+            .await
+            .unwrap();
+            let cookie = session(&st, id).await;
+            let mut r = get("/admin/scan/events", Some(&cookie));
+            r.headers_mut()
+                .insert(header::ACCEPT, "text/event-stream".parse().unwrap());
+            let res = tower::ServiceExt::oneshot(crate::app(st.clone()), r)
+                .await
+                .unwrap();
+            assert_eq!(res.status(), StatusCode::OK);
+            let mut stream = res.into_body().into_data_stream();
+            // The first fragments arrive while the session is valid.
+            let first = tokio::time::timeout(Duration::from_secs(5), stream.next())
+                .await
+                .expect("event in time");
+            assert!(first.is_some());
+            let (s, _, _) = call(
+                &st,
+                post_form(
+                    &format!("/admin/users/{id}/{revoke}"),
+                    Some(&root),
+                    "enabled=0",
+                ),
+            )
+            .await;
+            assert!(s.is_redirection(), "{revoke}: {s}");
+            let ended = tokio::time::timeout(Duration::from_secs(5), async {
+                while let Some(chunk) = stream.next().await {
+                    chunk.unwrap();
+                }
+            })
+            .await;
+            assert!(ended.is_ok(), "{revoke}: the stream is still open");
         }
     }
 

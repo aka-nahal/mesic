@@ -84,20 +84,21 @@
   <p class="empty-text">Try another name or show all accounts.</p>
 </div>
 
-<dialog class="modal ppl-dialog" id="new-user" aria-labelledby="nu-title">
+<dialog class="modal ppl-dialog" id="new-user" aria-labelledby="nu-title"{% if new_err.is_some() %} data-open-on-load{% endif %}>
   <form method="post" action="/admin/users" autocomplete="off">
     <div class="modal-head"><h2 class="modal-title" id="nu-title">New user</h2><button class="btn ghost icon sm" type="button" data-close-dialog aria-label="Close"><span class="i i-x" aria-hidden="true"></span></button></div>
     <div class="ppl-dialog-body">
       <p class="muted small mt-0">They sign in with these details in the Mesic apps and the web player. You can add a Subsonic app password afterwards.</p>
+      {% if let Some(e) = new_err %}<div class="callout bad small" role="alert" id="nu-err"><span class="callout-icon" aria-hidden="true"></span><div><p>{{ e.msg }}</p></div></div>{% endif %}
       <div class="field">
         <label for="nu">Username</label>
-        <input id="nu" type="text" name="username" required maxlength="64" autocomplete="off" spellcheck="false" autocapitalize="none" aria-describedby="nu-hint">
+        <input id="nu" type="text" name="username" required maxlength="64" autocomplete="off" spellcheck="false" autocapitalize="none"{% if let Some(e) = new_err %} value="{{ e.username }}"{% if e.field == "username" %} aria-describedby="nu-err nu-hint" aria-invalid="true"{% else %} aria-describedby="nu-hint"{% endif %}{% else %} aria-describedby="nu-hint"{% endif %}>
         <p class="field-hint" id="nu-hint">Up to 64 characters; not case sensitive.</p>
       </div>
       <div class="field">
         <div class="label-row"><label for="np">Password</label><button class="btn link xsmall" type="button" data-gen-password="np">Generate one</button></div>
         <div class="input-group">
-          <input id="np" type="password" name="password" required minlength="4" autocomplete="new-password" aria-describedby="np-hint">
+          <input id="np" type="password" name="password" required minlength="4" autocomplete="new-password"{% if let Some(e) = new_err %}{% if e.field == "password" %} aria-describedby="nu-err np-hint" aria-invalid="true"{% else %} aria-describedby="np-hint"{% endif %}{% else %} aria-describedby="np-hint"{% endif %}>
           <button class="btn icon" type="button" data-toggle-password="np" aria-pressed="false" aria-label="Show password"><span class="i i-eye" aria-hidden="true"></span></button>
           <button class="btn icon" type="button" data-copy="np" aria-label="Copy password"><span class="i i-copy" aria-hidden="true"></span></button>
         </div>
@@ -106,8 +107,8 @@
       <fieldset class="mb-0">
         <legend class="small">Role</legend>
         <div class="ppl-roles">
-          <label class="ppl-role"><input type="radio" name="role" value="user" checked><span><b>Listener</b><span>Plays music, makes playlists and shares.</span></span></label>
-          <label class="ppl-role"><input type="radio" name="role" value="admin"><span><b>Admin</b><span>Also manages this panel, users and the library.</span></span></label>
+          <label class="ppl-role"><input type="radio" name="role" value="user"{% if let Some(e) = new_err %}{% if !e.admin %} checked{% endif %}{% else %} checked{% endif %}><span><b>Listener</b><span>Plays music, makes playlists and shares.</span></span></label>
+          <label class="ppl-role"><input type="radio" name="role" value="admin"{% if let Some(e) = new_err %}{% if e.admin %} checked{% endif %}{% endif %}><span><b>Admin</b><span>Also manages this panel, users and the library.</span></span></label>
         </div>
       </fieldset>
     </div>

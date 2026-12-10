@@ -300,7 +300,12 @@ pub(crate) async fn wizard(
     Query(f): Query<FlashQ>,
 ) -> PageResult {
     let step = q.step.and_then(|s| s.parse().ok()).unwrap_or(1);
-    page(&st, &a, &headers, step, f.verify(&st), None).await
+    let fresh = if step == 3 {
+        super::users::take_secret(&headers, a.0.id)
+    } else {
+        None
+    };
+    page(&st, &a, &headers, step, f.verify(&st), fresh).await
 }
 
 #[derive(Deserialize)]
@@ -360,11 +365,11 @@ pub(crate) async fn app_password(
 ) -> PageResult {
     let name = a.0.username.clone();
     let (pw, msg) = super::users::subsonic_apply(&st, &name, a.0.id, &name, "generate", "").await?;
-    let flash_msg = match msg.strip_prefix('!') {
-        Some(e) => (Some(e.to_string()), true),
-        None => (Some(msg.to_string()), false),
-    };
-    page(&st, &a, &headers, 3, flash_msg, pw).await
+    if let Some(pw) = pw {
+        // Shown once by the page the redirect lands on, so a reload can't generate another.
+        super::users::stash_secret(&headers, a.0.id, pw);
+    }
+    Ok(flash(&st, "/admin/setup?step=3", msg))
 }
 
 /// "Go to dashboard" on the last step.
