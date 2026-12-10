@@ -20,21 +20,28 @@ pub(crate) const UPLOAD_EXT: &[&str] = &["mp3", "flac", "m4a", "mp4", "aac", "og
 /// Max size of one uploaded file.
 pub(crate) const MAX_UPLOAD: u64 = 500 * 1024 * 1024;
 const PAGE: i64 = 200;
+/// Albums per page in the cover grid / list.
+const ALBUM_PAGE: i64 = 120;
 
 pub(crate) struct ArtistRow {
     pub id: Id,
     pub name: String,
     pub albums: i64,
     pub tracks: i64,
+    /// The artist's picture, else the cover of one of their albums.
+    pub cover: Option<String>,
 }
 
 pub(crate) struct AlbumRow {
     pub id: Id,
     pub title: String,
     pub artist: String,
+    pub artist_id: Id,
     pub year: String,
     pub tracks: i64,
     pub cover: Option<String>,
+    pub genre: String,
+    pub added: String,
 }
 
 pub(crate) struct TrackRow {
@@ -42,17 +49,21 @@ pub(crate) struct TrackRow {
     pub no: String,
     pub title: String,
     pub artist: String,
+    pub artist_id: Id,
     pub album: String,
     pub album_id: Id,
     pub duration: String,
     pub format: String,
     pub uploaded: bool,
+    pub cover: Option<String>,
     /// Missing fields (only filled in the "Missing metadata" view).
-    pub missing: String,
+    pub missing: Vec<&'static str>,
 }
 
-const TRACK_ROW_SQL: &str = "SELECT t.id, t.disc_no, t.track_no, t.title, ar.name, al.title, al.id, t.duration_ms, \
-    COALESCE(t.format, ''), t.path FROM tracks t JOIN artists ar ON ar.id = t.artist_id JOIN albums al ON al.id = t.album_id";
+const TRACK_ROW_SQL: &str =
+    "SELECT t.id, t.disc_no, t.track_no, t.title, ar.name, ar.id, al.title, al.id, t.duration_ms, \
+    COALESCE(t.format, ''), t.path, COALESCE(t.cover_id, al.cover_id) \
+    FROM tracks t JOIN artists ar ON ar.id = t.artist_id JOIN albums al ON al.id = t.album_id";
 
 type TrackTuple = (
     Id,
@@ -60,74 +71,263 @@ type TrackTuple = (
     Option<i64>,
     String,
     String,
+    Id,
     String,
     Id,
     i64,
     String,
     String,
+    Option<String>,
 );
 
 fn track_rows(st: &AppState, rows: Vec<TrackTuple>) -> Vec<TrackRow> {
     let uploads = st.config.uploads_dir();
     rows.into_iter()
         .map(
-            |(id, disc, no, title, artist, album, album_id, dur, format, path)| TrackRow {
+            |(
                 id,
-                no: match (disc, no) {
-                    (Some(d), Some(n)) if d > 1 => format!("{d}-{n}"),
-                    (_, Some(n)) => n.to_string(),
-                    _ => String::new(),
-                },
+                disc,
+                no,
                 title,
                 artist,
+                artist_id,
                 album,
                 album_id,
-                duration: fmt_dur(dur),
+                dur,
                 format,
-                uploaded: FsPath::new(&path).starts_with(&uploads),
-                missing: String::new(),
+                path,
+                cover,
+            )| {
+                TrackRow {
+                    id,
+                    no: match (disc, no) {
+                        (Some(d), Some(n)) if d > 1 => format!("{d}-{n}"),
+                        (_, Some(n)) => n.to_string(),
+                        _ => String::new(),
+                    },
+                    title,
+                    artist,
+                    artist_id,
+                    album,
+                    album_id,
+                    duration: fmt_dur(dur),
+                    format: format.to_uppercase(),
+                    uploaded: FsPath::new(&path).starts_with(&uploads),
+                    cover,
+                    missing: Vec::new(),
+                }
             },
         )
         .collect()
 }
 
-type AlbumTuple = (Id, String, String, Option<i64>, i64, Option<String>);
+type AlbumTuple = (
+    Id,
+    String,
+    String,
+    Id,
+    Option<i64>,
+    i64,
+    Option<String>,
+    String,
+    i64,
+);
 
 fn album_rows(rows: Vec<AlbumTuple>) -> Vec<AlbumRow> {
     rows.into_iter()
-        .map(|(id, title, artist, year, tracks, cover)| AlbumRow {
+        .map(
+            |(id, title, artist, artist_id, year, tracks, cover, genre, added)| AlbumRow {
+                id,
+                title,
+                artist,
+                artist_id,
+                year: year.map(|y| y.to_string()).unwrap_or_default(),
+                tracks,
+                cover,
+                genre,
+                added: fmt_time(Some(added)),
+            },
+        )
+        .collect()
+}
+
+const ALBUM_ROW_SQL: &str = "SELECT al.id, al.title, ar.name, ar.id, al.year, \
+    (SELECT COUNT(*) FROM tracks t WHERE t.album_id = al.id), al.cover_id, COALESCE(al.genre, ''), al.added_at \
+    FROM albums al JOIN artists ar ON ar.id = al.artist_id";
+
+const ARTIST_ROW_SQL: &str = "SELECT ar.id, ar.name, \
+    (SELECT COUNT(*) FROM albums al WHERE al.artist_id = ar.id) AS n_albums, \
+    (SELECT COUNT(*) FROM tracks t WHERE t.artist_id = ar.id) AS n_tracks, \
+    COALESCE(ar.cover_id, (SELECT al.cover_id FROM albums al WHERE al.artist_id = ar.id AND al.cover_id IS NOT NULL \
+    ORDER BY al.year DESC LIMIT 1)) FROM artists ar";
+
+impl ArtistRow {
+    /// First letter, for the placeholder picture.
+    pub fn initial(&self) -> String {
+        self.name
+            .chars()
+            .find(|c| c.is_alphanumeric())
+            .map_or_else(|| "?".into(), |c| c.to_uppercase().collect())
+    }
+}
+
+fn artist_rows(rows: Vec<(Id, String, i64, i64, Option<String>)>) -> Vec<ArtistRow> {
+    rows.into_iter()
+        .map(|(id, name, albums, tracks, cover)| ArtistRow {
             id,
-            title,
-            artist,
-            year: year.map(|y| y.to_string()).unwrap_or_default(),
+            name,
+            albums,
             tracks,
             cover,
         })
         .collect()
 }
 
-const ALBUM_ROW_SQL: &str = "SELECT al.id, al.title, ar.name, al.year, \
-    (SELECT COUNT(*) FROM tracks t WHERE t.album_id = al.id), al.cover_id FROM albums al JOIN artists ar ON ar.id = al.artist_id";
+/// A link in a list of choices (tabs, sort orders, filters).
+pub(crate) struct Opt {
+    /// Value of the choice in a form ("" = none).
+    pub key: String,
+    pub label: String,
+    pub href: String,
+    pub on: bool,
+    pub count: Option<i64>,
+}
+
+pub(crate) struct PageLink {
+    pub label: String,
+    pub href: String,
+    pub on: bool,
+    pub gap: bool,
+}
+
+#[derive(Default)]
+pub(crate) struct Pager {
+    /// "1–200 of 412"
+    pub info: String,
+    pub prev: Option<String>,
+    pub next: Option<String>,
+    pub pages: Vec<PageLink>,
+}
+
+impl Pager {
+    /// `page` is 0-based; `href(n)` links page n.
+    fn new(page: i64, per: i64, total: i64, href: impl Fn(i64) -> String) -> Pager {
+        let last = ((total + per - 1) / per).max(1) - 1;
+        let from = (page * per + 1).min(total);
+        let to = ((page + 1) * per).min(total);
+        let mut pages = Vec::new();
+        if last > 0 {
+            let mut prev_shown = -1;
+            for n in 0..=last {
+                if n == 0 || n == last || (n - page).abs() <= 2 {
+                    if prev_shown >= 0 && n - prev_shown > 1 {
+                        pages.push(PageLink {
+                            label: "…".into(),
+                            href: String::new(),
+                            on: false,
+                            gap: true,
+                        });
+                    }
+                    pages.push(PageLink {
+                        label: (n + 1).to_string(),
+                        href: href(n),
+                        on: n == page,
+                        gap: false,
+                    });
+                    prev_shown = n;
+                }
+            }
+        }
+        Pager {
+            info: if total == 0 {
+                String::new()
+            } else {
+                format!("{from}–{to} of {total}")
+            },
+            prev: (page > 0).then(|| href(page - 1)),
+            next: (page < last).then(|| href(page + 1)),
+            pages,
+        }
+    }
+}
+
+pub(crate) struct LibStats {
+    pub artists: i64,
+    pub albums: i64,
+    pub tracks: i64,
+    pub playtime: String,
+    pub size: String,
+    pub missing: i64,
+}
 
 #[derive(Template)]
 #[template(path = "admin/library.html")]
 struct LibraryPage {
     c: Ctx,
     q: String,
+    /// artists | albums | tracks | missing
+    view: &'static str,
+    grid: bool,
+    tabs: Vec<Opt>,
+    sorts: Vec<Opt>,
+    formats: Vec<Opt>,
+    layouts: Vec<Opt>,
+    kinds: Vec<Opt>,
+    stats: LibStats,
     artists: Vec<ArtistRow>,
     albums: Vec<AlbumRow>,
     tracks: Vec<TrackRow>,
-    page: i64,
-    has_more: bool,
-    total_artists: i64,
-    missing: bool,
+    pager: Pager,
     online: bool,
 }
 
 /// Tracks with placeholder artist/album, no year, no genre or no cover.
 const MISSING_SQL: &str =
-    "ar.name = 'Unknown Artist' OR al.title = 'Unknown Album' OR t.year IS NULL \
-    OR COALESCE(t.genre, '') = '' OR COALESCE(t.cover_id, al.cover_id) IS NULL";
+    "(ar.name = 'Unknown Artist' OR al.title = 'Unknown Album' OR t.year IS NULL \
+    OR COALESCE(t.genre, '') = '' OR COALESCE(t.cover_id, al.cover_id) IS NULL)";
+
+/// Filters of the "Missing metadata" view: (key, label, condition).
+const MISSING_KINDS: [(&str, &str, &str); 6] = [
+    ("1", "Anything", MISSING_SQL),
+    ("artist", "Artist", "ar.name = 'Unknown Artist'"),
+    ("album", "Album", "al.title = 'Unknown Album'"),
+    ("year", "Year", "t.year IS NULL"),
+    ("genre", "Genre", "COALESCE(t.genre, '') = ''"),
+    (
+        "cover",
+        "Cover",
+        "COALESCE(t.cover_id, al.cover_id) IS NULL",
+    ),
+];
+
+/// Sort orders per view: (key, label, ORDER BY). The first is the default.
+const ARTIST_SORTS: [(&str, &str, &str); 4] = [
+    ("name", "Name", "ar.name"),
+    ("albums", "Most albums", "n_albums DESC, ar.name"),
+    ("tracks", "Most tracks", "n_tracks DESC, ar.name"),
+    ("recent", "Recently added", "ar.created_at DESC, ar.id DESC"),
+];
+const ALBUM_SORTS: [(&str, &str, &str); 4] = [
+    ("recent", "Recently added", "al.added_at DESC, al.id DESC"),
+    ("title", "Title", "al.title"),
+    ("artist", "Artist", "ar.name, al.year, al.title"),
+    (
+        "year",
+        "Newest first",
+        "al.year IS NULL, al.year DESC, al.title",
+    ),
+];
+const TRACK_SORTS: [(&str, &str, &str); 5] = [
+    ("recent", "Recently added", "t.added_at DESC, t.id DESC"),
+    ("title", "Title", "t.title, ar.name"),
+    (
+        "artist",
+        "Artist",
+        "ar.name, al.title, t.disc_no, t.track_no, t.title",
+    ),
+    ("album", "Album", "al.title, t.disc_no, t.track_no, t.title"),
+    ("length", "Longest", "t.duration_ms DESC, t.title"),
+];
 
 #[derive(Deserialize, Default)]
 pub(crate) struct LibQ {
@@ -138,8 +338,60 @@ pub(crate) struct LibQ {
     page: String,
     #[serde(default)]
     missing: String,
+    #[serde(default)]
+    view: String,
+    #[serde(default)]
+    sort: String,
+    #[serde(default)]
+    layout: String,
+    #[serde(default)]
+    format: String,
     #[serde(flatten)]
     flash: FlashQ,
+}
+
+/// The browsing state, for building links.
+#[derive(Clone)]
+struct LibState {
+    view: &'static str,
+    sort: &'static str,
+    /// Default sort of the view (left out of links).
+    default_sort: &'static str,
+    list: bool,
+    format: String,
+    missing: &'static str,
+}
+
+impl LibState {
+    fn href(&self, page: i64) -> String {
+        let mut q: Vec<String> = Vec::new();
+        if self.view == "missing" {
+            q.push(format!("missing={}", self.missing));
+        } else if self.view != "artists" {
+            q.push(format!("view={}", self.view));
+        }
+        if self.sort != self.default_sort {
+            q.push(format!("sort={}", self.sort));
+        }
+        if self.list {
+            q.push("layout=list".into());
+        }
+        if !self.format.is_empty() {
+            q.push(format!("format={}", super::enc(&self.format)));
+        }
+        if page > 0 {
+            q.push(format!("page={page}"));
+        }
+        if q.is_empty() {
+            "/admin/library".into()
+        } else {
+            format!("/admin/library?{}", q.join("&"))
+        }
+    }
+}
+
+fn pick<'a>(opts: &'a [(&'a str, &'a str, &'a str)], key: &str) -> &'a (&'a str, &'a str, &'a str) {
+    opts.iter().find(|o| o.0 == key).unwrap_or(&opts[0])
 }
 
 pub(crate) async fn index(
@@ -150,91 +402,81 @@ pub(crate) async fn index(
     let term = q.q.trim().to_lowercase();
     let page = q.page.parse::<i64>().unwrap_or(0).clamp(0, 100_000);
     let db = &st.db;
-    let (artists, albums, mut tracks, has_more);
-    let missing = !q.missing.is_empty();
-    if missing {
-        let rows: Vec<TrackTuple> = sqlx::query_as(&format!(
-            "{TRACK_ROW_SQL} WHERE {MISSING_SQL} ORDER BY ar.name, al.title, t.disc_no, t.track_no, t.title LIMIT ? OFFSET ?"
-        ))
-        .bind(PAGE + 1)
-        .bind(page * PAGE)
-        .fetch_all(db)
-        .await
-        .or_fail()?;
-        has_more = rows.len() as i64 > PAGE;
-        tracks = track_rows(&st, rows.into_iter().take(PAGE as usize).collect());
-        for t in &mut tracks {
-            let (y, g, c, ar, al): (bool, bool, bool, String, String) = sqlx::query_as(
-                "SELECT t.year IS NULL, COALESCE(t.genre, '') = '', COALESCE(t.cover_id, al.cover_id) IS NULL, ar.name, al.title \
-                 FROM tracks t JOIN artists ar ON ar.id = t.artist_id JOIN albums al ON al.id = t.album_id WHERE t.id = ?",
-            )
-            .bind(t.id)
-            .fetch_one(db)
-            .await
-            .or_fail()?;
-            let mut m = Vec::new();
-            if ar == "Unknown Artist" {
-                m.push("artist");
-            }
-            if al == "Unknown Album" {
-                m.push("album");
-            }
-            if y {
-                m.push("year");
-            }
-            if g {
-                m.push("genre");
-            }
-            if c {
-                m.push("cover");
-            }
-            t.missing = m.join(", ");
-        }
-        artists = Vec::new();
-        albums = Vec::new();
-    } else if term.is_empty() {
-        let rows: Vec<(Id, String, i64, i64)> = sqlx::query_as(
-            "SELECT ar.id, ar.name, (SELECT COUNT(*) FROM albums al WHERE al.artist_id = ar.id), \
-             (SELECT COUNT(*) FROM tracks t WHERE t.artist_id = ar.id) FROM artists ar ORDER BY ar.name LIMIT ? OFFSET ?",
-        )
-        .bind(PAGE + 1)
-        .bind(page * PAGE)
-        .fetch_all(db)
-        .await
-        .or_fail()?;
-        has_more = rows.len() as i64 > PAGE;
-        artists = rows
-            .into_iter()
-            .take(PAGE as usize)
-            .map(|(id, name, albums, tracks)| ArtistRow {
-                id,
-                name,
-                albums,
-                tracks,
-            })
-            .collect();
-        albums = Vec::new();
-        tracks = Vec::new();
+
+    // Numbers for the header tiles and the tabs.
+    let (n_artists, n_albums, n_tracks, ms, bytes): (i64, i64, i64, i64, i64) = sqlx::query_as(
+        "SELECT (SELECT COUNT(*) FROM artists), (SELECT COUNT(*) FROM albums), COUNT(*), \
+         COALESCE(SUM(duration_ms), 0), COALESCE(SUM(size), 0) FROM tracks",
+    )
+    .fetch_one(db)
+    .await
+    .or_fail()?;
+    let miss: (i64, i64, i64, i64, i64, i64) = sqlx::query_as(&format!(
+        "SELECT COUNT(*), COALESCE(SUM(ar.name = 'Unknown Artist'), 0), COALESCE(SUM(al.title = 'Unknown Album'), 0), \
+         COALESCE(SUM(t.year IS NULL), 0), COALESCE(SUM(COALESCE(t.genre, '') = ''), 0), \
+         COALESCE(SUM(COALESCE(t.cover_id, al.cover_id) IS NULL), 0) \
+         FROM tracks t JOIN artists ar ON ar.id = t.artist_id JOIN albums al ON al.id = t.album_id WHERE {MISSING_SQL}"
+    ))
+    .fetch_one(db)
+    .await
+    .or_fail()?;
+    let miss_counts = [miss.0, miss.1, miss.2, miss.3, miss.4, miss.5];
+    let known_formats: Vec<String> = sqlx::query_scalar(
+        "SELECT DISTINCT lower(format) FROM tracks WHERE COALESCE(format, '') <> '' ORDER BY 1",
+    )
+    .fetch_all(db)
+    .await
+    .or_fail()?;
+
+    let missing = MISSING_KINDS
+        .iter()
+        .position(|k| k.0 == q.missing)
+        .or((!q.missing.is_empty()).then_some(0));
+    let view: &'static str = match (missing, q.view.as_str()) {
+        (Some(_), _) => "missing",
+        (None, "albums") => "albums",
+        (None, "tracks") => "tracks",
+        _ => "artists",
+    };
+    let sorts: &'static [(&'static str, &'static str, &'static str)] = match view {
+        "albums" => &ALBUM_SORTS,
+        "tracks" => &TRACK_SORTS,
+        "missing" => &TRACK_SORTS[2..3],
+        _ => &ARTIST_SORTS,
+    };
+    let sort = pick(sorts, &q.sort);
+    let format = if view == "tracks" {
+        known_formats
+            .iter()
+            .find(|f| **f == q.format.to_lowercase())
+            .cloned()
+            .unwrap_or_default()
     } else {
-        has_more = false;
-        let rows: Vec<(Id, String, i64, i64)> = sqlx::query_as(
-            "SELECT ar.id, ar.name, (SELECT COUNT(*) FROM albums al WHERE al.artist_id = ar.id), \
-             (SELECT COUNT(*) FROM tracks t WHERE t.artist_id = ar.id) FROM artists ar \
-             WHERE instr(lower(ar.name), ?) > 0 ORDER BY ar.name LIMIT 50",
-        )
-        .bind(&term)
-        .fetch_all(db)
-        .await
-        .or_fail()?;
-        artists = rows
-            .into_iter()
-            .map(|(id, name, albums, tracks)| ArtistRow {
-                id,
-                name,
-                albums,
-                tracks,
-            })
-            .collect();
+        String::new()
+    };
+    let state = LibState {
+        view,
+        sort: sort.0,
+        default_sort: sorts[0].0,
+        list: view == "albums" && q.layout == "list",
+        format,
+        missing: MISSING_KINDS[missing.unwrap_or(0)].0,
+    };
+
+    let mut artists = Vec::new();
+    let mut albums = Vec::new();
+    let mut tracks = Vec::new();
+    let mut pager = Pager::default();
+    if !term.is_empty() {
+        artists = artist_rows(
+            sqlx::query_as(&format!(
+                "{ARTIST_ROW_SQL} WHERE instr(lower(ar.name), ?) > 0 ORDER BY ar.name LIMIT 50"
+            ))
+            .bind(&term)
+            .fetch_all(db)
+            .await
+            .or_fail()?,
+        );
         albums = album_rows(
             sqlx::query_as(&format!(
                 "{ALBUM_ROW_SQL} WHERE instr(lower(al.title), ?) > 0 ORDER BY al.title LIMIT 50"
@@ -255,23 +497,241 @@ pub(crate) async fn index(
             .await
             .or_fail()?,
         );
+    } else {
+        match view {
+            "missing" => {
+                let (_, _, cond) = MISSING_KINDS[missing.unwrap_or(0)];
+                let rows: Vec<TrackTuple> = sqlx::query_as(&format!(
+                    "{TRACK_ROW_SQL} WHERE {cond} ORDER BY ar.name, al.title, t.disc_no, t.track_no, t.title LIMIT ? OFFSET ?"
+                ))
+                .bind(PAGE)
+                .bind(page * PAGE)
+                .fetch_all(db)
+                .await
+                .or_fail()?;
+                tracks = track_rows(&st, rows);
+                fill_missing(&st, &mut tracks).await.or_fail()?;
+                let total = miss_counts[missing.unwrap_or(0)];
+                pager = Pager::new(page, PAGE, total, |p| state.href(p));
+            }
+            "albums" => {
+                albums = album_rows(
+                    sqlx::query_as(&format!(
+                        "{ALBUM_ROW_SQL} ORDER BY {} LIMIT ? OFFSET ?",
+                        sort.2
+                    ))
+                    .bind(ALBUM_PAGE)
+                    .bind(page * ALBUM_PAGE)
+                    .fetch_all(db)
+                    .await
+                    .or_fail()?,
+                );
+                pager = Pager::new(page, ALBUM_PAGE, n_albums, |p| state.href(p));
+            }
+            "tracks" => {
+                let filter = if state.format.is_empty() {
+                    "1"
+                } else {
+                    "lower(COALESCE(t.format, '')) = ?1"
+                };
+                tracks = track_rows(
+                    &st,
+                    sqlx::query_as(&format!(
+                        "{TRACK_ROW_SQL} WHERE {filter} ORDER BY {} LIMIT ?2 OFFSET ?3",
+                        sort.2
+                    ))
+                    .bind(&state.format)
+                    .bind(PAGE)
+                    .bind(page * PAGE)
+                    .fetch_all(db)
+                    .await
+                    .or_fail()?,
+                );
+                let total: i64 = if state.format.is_empty() {
+                    n_tracks
+                } else {
+                    sqlx::query_scalar(
+                        "SELECT COUNT(*) FROM tracks WHERE lower(COALESCE(format, '')) = ?",
+                    )
+                    .bind(&state.format)
+                    .fetch_one(db)
+                    .await
+                    .or_fail()?
+                };
+                pager = Pager::new(page, PAGE, total, |p| state.href(p));
+            }
+            _ => {
+                artists = artist_rows(
+                    sqlx::query_as(&format!(
+                        "{ARTIST_ROW_SQL} ORDER BY {} LIMIT ? OFFSET ?",
+                        sort.2
+                    ))
+                    .bind(PAGE)
+                    .bind(page * PAGE)
+                    .fetch_all(db)
+                    .await
+                    .or_fail()?,
+                );
+                pager = Pager::new(page, PAGE, n_artists, |p| state.href(p));
+            }
+        }
     }
-    let total_artists: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM artists")
-        .fetch_one(db)
-        .await
-        .or_fail()?;
+
+    let with = |f: &dyn Fn(&mut LibState)| {
+        let mut s = state.clone();
+        f(&mut s);
+        s
+    };
+    let tab = |v: &'static str, label: &'static str, count: i64| {
+        let s = with(&|s| {
+            s.view = v;
+            s.list = state.list && v == "albums";
+            s.format = String::new();
+            let d = match v {
+                "albums" => ALBUM_SORTS[0].0,
+                "tracks" => TRACK_SORTS[0].0,
+                "missing" => TRACK_SORTS[2].0,
+                _ => ARTIST_SORTS[0].0,
+            };
+            s.sort = d;
+            s.default_sort = d;
+            s.missing = "1";
+        });
+        Opt {
+            key: v.into(),
+            label: label.into(),
+            href: s.href(0),
+            on: term.is_empty() && view == v,
+            count: Some(count),
+        }
+    };
+    let tabs = vec![
+        tab("artists", "Artists", n_artists),
+        tab("albums", "Albums", n_albums),
+        tab("tracks", "Tracks", n_tracks),
+        tab("missing", "Missing metadata", miss.0),
+    ];
+    let sort_opts = sorts
+        .iter()
+        .map(|(k, label, _)| Opt {
+            key: k.to_string(),
+            label: label.to_string(),
+            href: with(&|s| s.sort = *k).href(0),
+            on: *k == state.sort,
+            count: None,
+        })
+        .collect();
+    let mut formats = vec![Opt {
+        key: String::new(),
+        label: "All formats".into(),
+        href: with(&|s| s.format = String::new()).href(0),
+        on: state.format.is_empty(),
+        count: None,
+    }];
+    for f in &known_formats {
+        formats.push(Opt {
+            key: f.clone(),
+            label: f.to_uppercase(),
+            href: with(&|s| s.format = f.clone()).href(0),
+            on: state.format == *f,
+            count: None,
+        });
+    }
+    let layouts = vec![
+        Opt {
+            key: "grid".into(),
+            label: "Grid".into(),
+            href: with(&|s| s.list = false).href(page),
+            on: !state.list,
+            count: None,
+        },
+        Opt {
+            key: "list".into(),
+            label: "List".into(),
+            href: with(&|s| s.list = true).href(page),
+            on: state.list,
+            count: None,
+        },
+    ];
+    let kinds = MISSING_KINDS
+        .iter()
+        .zip(miss_counts)
+        .map(|((k, label, _), n)| Opt {
+            key: k.to_string(),
+            label: label.to_string(),
+            href: with(&|s| s.missing = *k).href(0),
+            on: view == "missing" && state.missing == *k,
+            count: Some(n),
+        })
+        .collect();
     Ok(render(&LibraryPage {
         c: Ctx::new(&st, &a, "library", &q.flash),
         q: q.q.trim().to_string(),
+        view,
+        grid: !state.list,
+        tabs,
+        sorts: sort_opts,
+        formats,
+        layouts,
+        kinds,
+        stats: LibStats {
+            artists: n_artists,
+            albums: n_albums,
+            tracks: n_tracks,
+            playtime: fmt_playtime(ms),
+            size: fmt_bytes(bytes),
+            missing: miss.0,
+        },
         artists,
         albums,
         tracks,
-        page,
-        has_more,
-        total_artists,
-        missing,
+        pager,
         online: super::meta::online(&st).await,
     }))
+}
+
+/// "3 h 12 min", "45 min", "2 d 4 h".
+pub(crate) fn fmt_playtime(ms: i64) -> String {
+    let min = ms / 60_000;
+    let (d, h, m) = (min / 1440, (min / 60) % 24, min % 60);
+    match (d, h) {
+        (0, 0) => format!("{m} min"),
+        (0, _) => format!("{h} h {m} min"),
+        _ => format!("{d} d {h} h"),
+    }
+}
+
+/// Fills in which fields are missing for each track (one query).
+async fn fill_missing(st: &AppState, tracks: &mut [TrackRow]) -> anyhow::Result<()> {
+    if tracks.is_empty() {
+        return Ok(());
+    }
+    let ids: Vec<Id> = tracks.iter().map(|t| t.id).collect();
+    let flags: Vec<(Id, bool, bool, bool, bool, bool)> = sqlx::query_as(
+        "SELECT t.id, ar.name = 'Unknown Artist', al.title = 'Unknown Album', t.year IS NULL, \
+         COALESCE(t.genre, '') = '', COALESCE(t.cover_id, al.cover_id) IS NULL \
+         FROM tracks t JOIN artists ar ON ar.id = t.artist_id JOIN albums al ON al.id = t.album_id \
+         WHERE t.id IN (SELECT value FROM json_each(?))",
+    )
+    .bind(serde_json::to_string(&ids)?)
+    .fetch_all(&st.db)
+    .await?;
+    for t in tracks.iter_mut() {
+        if let Some((_, ar, al, y, g, c)) = flags.iter().find(|f| f.0 == t.id) {
+            for (on, name) in [
+                (*ar, "artist"),
+                (*al, "album"),
+                (*y, "year"),
+                (*g, "genre"),
+                (*c, "cover"),
+            ] {
+                if on {
+                    t.missing.push(name);
+                }
+            }
+        }
+    }
+    Ok(())
 }
 
 #[derive(Template)]
@@ -279,8 +739,17 @@ pub(crate) async fn index(
 struct ArtistPage {
     c: Ctx,
     name: String,
+    cover: Option<String>,
     albums: Vec<AlbumRow>,
+    tracks: Vec<TrackRow>,
+    /// Tracks by the artist (all of them; `tracks` may be cut off).
+    n_tracks: i64,
+    playtime: String,
+    online: bool,
 }
+
+/// Most tracks listed on an artist page.
+const ARTIST_TRACKS: i64 = 500;
 
 pub(crate) async fn artist(
     State(st): State<AppState>,
@@ -298,17 +767,47 @@ pub(crate) async fn artist(
     let albums = album_rows(
         sqlx::query_as(&format!(
             "{ALBUM_ROW_SQL} WHERE al.artist_id = ?1 OR EXISTS (SELECT 1 FROM tracks t WHERE t.album_id = al.id AND t.artist_id = ?1) \
-             ORDER BY al.year, al.title"
+             ORDER BY al.year IS NULL, al.year, al.title"
         ))
         .bind(id)
         .fetch_all(&st.db)
         .await
         .or_fail()?,
     );
+    let tracks = track_rows(
+        &st,
+        sqlx::query_as(&format!(
+            "{TRACK_ROW_SQL} WHERE t.artist_id = ? ORDER BY al.year IS NULL, al.year, al.title, t.disc_no, t.track_no, t.title LIMIT ?"
+        ))
+        .bind(id)
+        .bind(ARTIST_TRACKS)
+        .fetch_all(&st.db)
+        .await
+        .or_fail()?,
+    );
+    let (n_tracks, ms): (i64, i64) = sqlx::query_as(
+        "SELECT COUNT(*), COALESCE(SUM(duration_ms), 0) FROM tracks WHERE artist_id = ?",
+    )
+    .bind(id)
+    .fetch_one(&st.db)
+    .await
+    .or_fail()?;
+    let artist_cover: Option<String> =
+        sqlx::query_scalar("SELECT cover_id FROM artists WHERE id = ?")
+            .bind(id)
+            .fetch_one(&st.db)
+            .await
+            .or_fail()?;
+    let cover = artist_cover.or_else(|| albums.iter().rev().find_map(|al| al.cover.clone()));
     Ok(render(&ArtistPage {
         c: Ctx::new(&st, &a, "library", &f),
         name,
+        cover,
         albums,
+        tracks,
+        n_tracks,
+        playtime: fmt_playtime(ms),
+        online: super::meta::online(&st).await,
     }))
 }
 
@@ -317,8 +816,12 @@ pub(crate) async fn artist(
 struct AlbumPage {
     c: Ctx,
     album: AlbumRow,
-    artist_id: Id,
     tracks: Vec<TrackRow>,
+    playtime: String,
+    size: String,
+    formats: String,
+    /// The album's folder in the file manager (first track's folder).
+    folder: Option<String>,
     online: bool,
 }
 
@@ -336,11 +839,6 @@ pub(crate) async fn album(
     let album = album_rows(row.into_iter().collect())
         .pop()
         .ok_or_else(|| StatusCode::NOT_FOUND.into_response())?;
-    let artist_id: Id = sqlx::query_scalar("SELECT artist_id FROM albums WHERE id = ?")
-        .bind(id)
-        .fetch_one(&st.db)
-        .await
-        .or_fail()?;
     let tracks = track_rows(
         &st,
         sqlx::query_as(&format!(
@@ -351,11 +849,22 @@ pub(crate) async fn album(
         .await
         .or_fail()?,
     );
+    let (ms, bytes, formats, first): (i64, i64, String, Option<String>) = sqlx::query_as(
+        "SELECT COALESCE(SUM(duration_ms), 0), COALESCE(SUM(size), 0), \
+         COALESCE(upper(group_concat(DISTINCT format)), ''), MIN(path) FROM tracks WHERE album_id = ?",
+    )
+    .bind(id)
+    .fetch_one(&st.db)
+    .await
+    .or_fail()?;
     Ok(render(&AlbumPage {
         c: Ctx::new(&st, &a, "library", &f),
         album,
-        artist_id,
         tracks,
+        playtime: fmt_playtime(ms),
+        size: fmt_bytes(bytes),
+        formats: formats.replace(',', " · "),
+        folder: first.and_then(|p| super::files::folder_href(&st.config, &p)),
         online: super::meta::online(&st).await,
     }))
 }
@@ -369,18 +878,29 @@ struct TrackPage {
     id: Id,
     title: String,
     artist: String,
+    artist_id: Id,
     album: String,
     album_id: Id,
     track_no: String,
     year: String,
     genre: String,
     path: String,
-    info: String,
+    file_name: String,
+    /// (label, value) facts about the file.
+    facts: Vec<(&'static str, String)>,
     added: String,
     writable: bool,
     overridden: bool,
     cover: Option<String>,
     online: bool,
+    folder: Option<String>,
+    /// Neighbours in the album: (id, title).
+    prev: Option<(Id, String)>,
+    next: Option<(Id, String)>,
+    /// Suggestions for the tag fields.
+    genres: Vec<String>,
+    artists: Vec<String>,
+    albums: Vec<String>,
 }
 
 /// True when the file can be opened for writing (false on read-only mounts / permissions).
@@ -443,24 +963,87 @@ pub(crate) async fn track(
         added,
         cover,
     ) = row.ok_or_else(|| StatusCode::NOT_FOUND.into_response())?;
+    let (artist_id, channels, disc): (Id, Option<i64>, Option<i64>) =
+        sqlx::query_as("SELECT artist_id, channels, disc_no FROM tracks WHERE id = ?")
+            .bind(id)
+            .fetch_one(&st.db)
+            .await
+            .or_fail()?;
     let overridden: bool =
         sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM tag_overrides WHERE track_id = ?)")
             .bind(id)
             .fetch_one(&st.db)
             .await
             .or_fail()?;
-    let mut info = vec![
-        format.unwrap_or_default().to_uppercase(),
-        fmt_dur(dur),
-        fmt_bytes(size),
+    let mut facts = vec![
+        ("Format", format.unwrap_or_default().to_uppercase()),
+        ("Duration", fmt_dur(dur)),
+        ("Size", fmt_bytes(size)),
     ];
     if let Some(b) = bitrate {
-        info.push(format!("{b} kbps"));
+        facts.push(("Bitrate", format!("{b} kbps")));
     }
     if let Some(r) = rate {
-        info.push(format!("{:.1} kHz", r as f64 / 1000.0));
+        facts.push(("Sample rate", format!("{:.1} kHz", r as f64 / 1000.0)));
     }
+    if let Some(c) = channels {
+        facts.push((
+            "Channels",
+            match c {
+                1 => "Mono".to_string(),
+                2 => "Stereo".to_string(),
+                n => n.to_string(),
+            },
+        ));
+    }
+    if let Some(d) = disc {
+        facts.push(("Disc", d.to_string()));
+    }
+    // Neighbours in the album, in album order.
+    let near = |cmp: &str, dir: &str| {
+        format!(
+            "SELECT id, title FROM tracks WHERE album_id = ?1 AND (COALESCE(disc_no, 0), COALESCE(track_no, 0), title, id) {cmp} \
+             (SELECT COALESCE(disc_no, 0), COALESCE(track_no, 0), title, id FROM tracks WHERE id = ?2) \
+             ORDER BY COALESCE(disc_no, 0) {dir}, COALESCE(track_no, 0) {dir}, title {dir}, id {dir} LIMIT 1"
+        )
+    };
+    let prev: Option<(Id, String)> = sqlx::query_as(&near("<", "DESC"))
+        .bind(album_id)
+        .bind(id)
+        .fetch_optional(&st.db)
+        .await
+        .or_fail()?;
+    let next: Option<(Id, String)> = sqlx::query_as(&near(">", "ASC"))
+        .bind(album_id)
+        .bind(id)
+        .fetch_optional(&st.db)
+        .await
+        .or_fail()?;
+    let genres: Vec<String> = sqlx::query_scalar(
+        "SELECT genre FROM tracks WHERE COALESCE(genre, '') <> '' GROUP BY genre ORDER BY COUNT(*) DESC LIMIT 200",
+    )
+    .fetch_all(&st.db)
+    .await
+    .or_fail()?;
+    let artists: Vec<String> =
+        sqlx::query_scalar("SELECT name FROM artists ORDER BY name LIMIT 1000")
+            .fetch_all(&st.db)
+            .await
+            .or_fail()?;
+    let albums: Vec<String> = sqlx::query_scalar(
+        "SELECT DISTINCT al.title FROM albums al WHERE al.artist_id = ? OR EXISTS \
+         (SELECT 1 FROM tracks t WHERE t.album_id = al.id AND t.artist_id = ?) ORDER BY al.title LIMIT 500",
+    )
+    .bind(artist_id)
+    .bind(artist_id)
+    .fetch_all(&st.db)
+    .await
+    .or_fail()?;
     let p = PathBuf::from(&path);
+    let file_name = p
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
     let writable = tokio::task::spawn_blocking(move || is_writable(&p))
         .await
         .unwrap_or(false);
@@ -469,18 +1052,26 @@ pub(crate) async fn track(
         id,
         title,
         artist,
+        artist_id,
         album,
         album_id,
         track_no: no.map(|v| v.to_string()).unwrap_or_default(),
         year: year.map(|v| v.to_string()).unwrap_or_default(),
         genre: genre.unwrap_or_default(),
+        folder: super::files::folder_href(&st.config, &path),
         path,
-        info: info.join(" · "),
+        file_name,
+        facts,
         added: fmt_time(Some(added)),
         writable,
         overridden,
         cover,
         online: super::meta::online(&st).await,
+        prev,
+        next,
+        genres,
+        artists,
+        albums,
     }))
 }
 
@@ -823,6 +1414,7 @@ pub(crate) async fn store_tags(
 struct UploadPage {
     c: Ctx,
     exts: String,
+    exts_list: Vec<String>,
     exts_csv: String,
     accept: String,
     max_mb: u64,
@@ -837,6 +1429,7 @@ pub(crate) async fn upload_page(
     render(&UploadPage {
         c: Ctx::new(&st, &a, "upload", &f),
         exts: UPLOAD_EXT.join(", "),
+        exts_list: UPLOAD_EXT.iter().map(|e| e.to_uppercase()).collect(),
         exts_csv: UPLOAD_EXT.join(","),
         max_bytes: MAX_UPLOAD,
         accept: UPLOAD_EXT

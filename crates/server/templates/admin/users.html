@@ -1,36 +1,117 @@
 {% extends "admin/base.html" %}
 {% block title %}Users{% endblock %}
 {% block content %}
-<h1>Users</h1>
-<table>
-<thead><tr><th>User</th><th>Role</th><th>Downloads</th><th>Subsonic</th><th class="num">Devices</th><th>Created</th><th></th></tr></thead>
+<div class="page-header">
+  <div>
+    <p class="eyebrow">Listeners</p>
+    <h1>Users</h1>
+    <p class="page-desc">Accounts that sign in to the Mesic apps, the web player and Subsonic clients.</p>
+  </div>
+  <div class="page-actions">
+    <a class="btn" href="/admin/stats"><span class="i i-stats" aria-hidden="true"></span>Listening stats</a>
+    <button class="primary" type="button" data-open-dialog="new-user" aria-haspopup="dialog"><span class="i i-plus" aria-hidden="true"></span>New user</button>
+  </div>
+</div>
+
+<div class="stats ppl-4">
+  <div class="stat"><div class="stat-label"><span class="stat-icon"><span class="i i-users" aria-hidden="true"></span></span>Accounts</div><div class="stat-value">{{ users.len() }}</div><div class="stat-sub">{{ admins }} admin{% if admins != 1 %}s{% endif %}{% if suspended > 0 %} · {{ suspended }} suspended{% endif %}</div></div>
+  <div class="stat"><div class="stat-label"><span class="stat-icon"><span class="i i-bolt" aria-hidden="true"></span></span>Active this week</div><div class="stat-value">{{ recent }}</div><div class="stat-sub">played, opened an app or signed in</div></div>
+  <div class="stat"><div class="stat-label"><span class="stat-icon"><span class="i i-device" aria-hidden="true"></span></span>Devices</div><div class="stat-value">{{ devices }}</div><div class="stat-sub">app installs signed in</div></div>
+  <div class="stat"><div class="stat-label"><span class="stat-icon"><span class="i i-key" aria-hidden="true"></span></span>Subsonic access</div><div class="stat-value">{{ subsonic }}</div><div class="stat-sub">users with an app password</div></div>
+</div>
+
+<div class="ppl-toolbar" role="search">
+  <div class="input-icon ppl-search"><span class="i i-search" aria-hidden="true"></span><input type="search" id="user-q" value="{{ q }}" placeholder="Search by name" aria-label="Search users" data-filter-for="users-table" autocomplete="off"></div>
+  <div class="segmented" role="radiogroup" aria-label="Show">
+    <label><input type="radio" name="ukind" value="" checked data-filter-kind-for="users-table">All</label>
+    <label><input type="radio" name="ukind" value="admin" data-filter-kind-for="users-table">Admins</label>
+    <label><input type="radio" name="ukind" value="recent" data-filter-kind-for="users-table">Active</label>
+    {% if suspended > 0 %}<label><input type="radio" name="ukind" value="suspended" data-filter-kind-for="users-table">Suspended</label>{% endif %}
+  </div>
+  <span class="ppl-count muted small" data-filter-count="users-table" aria-live="polite">{{ users.len() }} user{% if users.len() != 1 %}s{% endif %}</span>
+</div>
+
+<table class="responsive ppl-table ppl-users" id="users-table" data-sortable>
+<thead><tr>
+  <th scope="col" data-sort="text">User</th>
+  <th scope="col">Role</th>
+  <th scope="col">Status</th>
+  <th scope="col" data-sort="num">Last active</th>
+  <th scope="col" class="num" data-sort="num">Plays</th>
+  <th scope="col" class="num" data-sort="num">Devices</th>
+  <th scope="col" data-label="">Subsonic</th>
+  <th scope="col"><span class="sr-only">Actions</span></th>
+</tr></thead>
 <tbody>
-{% for u in users %}<tr>
-<td><a href="/admin/users/{{ u.id }}">{{ u.username }}</a>{% if u.me %} <span class="badge">you</span>{% endif %}</td>
-<td>{% if u.admin %}<span class="badge acc">admin</span>{% else %}<span class="badge">user</span>{% endif %}</td>
-<td>{% if u.downloads %}<span class="badge ok">enabled</span>{% else %}<span class="badge bad">disabled</span>{% endif %}</td>
-<td>{% if u.subsonic %}<span class="badge ok">app password</span>{% else %}<span class="muted small">—</span>{% endif %}</td>
-<td class="num">{{ u.devices }}</td>
-<td class="muted small">{{ u.created }}</td>
+{% for u in users %}<tr data-row data-kind="{{ u.kinds() }}" data-search="{{ u.username|lower }}"{% if u.disabled %} class="ppl-off"{% endif %}>
+<td data-sort="{{ u.username|lower }}">
+  <a class="ppl-user" href="/admin/users/{{ u.id }}">
+    <span class="avatar h{{ u.hue }}" aria-hidden="true">{{ u.initial }}</span>
+    <span class="ppl-user-text"><span class="ppl-name">{{ u.username }}{% if u.me %} <span class="badge plain">you</span>{% endif %}</span><span class="ppl-meta" title="Joined {{ u.created }}">Joined {{ u.created_day }}{% if u.playlists > 0 %} · {{ u.playlists }} playlist{% if u.playlists != 1 %}s{% endif %}{% endif %}</span></span>
+  </a>
+</td>
+<td class="c-role" data-label="">{% if u.admin %}<span class="badge acc">admin</span>{% else %}<span class="badge plain">user</span>{% endif %}</td>
+<td class="c-status" data-label="">{% if u.disabled %}<span class="badge bad">suspended</span>{% else %}<span class="badge ok">active</span>{% endif %}{% if !u.downloads %} <span class="badge warn" title="Offline downloads are disabled">no downloads</span>{% endif %}</td>
+<td class="c-stat" data-sort="{{ u.last_active_ts }}"><span class="ppl-when{% if u.recent %} recent{% endif %}" title="{{ u.last_active_full }}">{{ u.last_active }}</span></td>
+<td class="num c-stat" data-sort="{{ u.plays }}">{{ u.plays }}</td>
+<td class="num c-stat" data-sort="{{ u.devices }}">{{ u.devices }}</td>
+<td class="c-sub{% if !u.subsonic %} c-none{% endif %}" data-label="">{% if u.subsonic %}<span class="badge info plain"><span class="i i-key sm" aria-hidden="true"></span>app password</span>{% else %}<span class="subtle small">—</span>{% endif %}</td>
 <td class="actions">
-  <a class="btn sm" href="/admin/users/{{ u.id }}">Devices &amp; stats</a>
-  {% if !u.me %}
-  <form method="post" action="/admin/users/{{ u.id }}/role"><input type="hidden" name="role" value="{% if u.admin %}user{% else %}admin{% endif %}"><button class="sm" type="submit">{% if u.admin %}Make user{% else %}Make admin{% endif %}</button></form>
-  {% endif %}
-  <form method="post" action="/admin/users/{{ u.id }}/downloads"><input type="hidden" name="enabled" value="{% if u.downloads %}0{% else %}1{% endif %}"><button class="sm" type="submit">{% if u.downloads %}Disable downloads{% else %}Enable downloads{% endif %}</button></form>
-  {% if !u.me %}
-  <form method="post" action="/admin/users/{{ u.id }}/delete" data-confirm="Delete {{ u.username }} and all their playlists, likes and history?"><button class="sm danger" type="submit">Delete</button></form>
-  {% endif %}
+  <a class="btn sm" href="/admin/users/{{ u.id }}">Manage</a>
+  <div class="menu">
+    <button class="btn ghost icon sm" type="button" data-menu-button aria-haspopup="menu" aria-expanded="false" aria-controls="um-{{ u.id }}" aria-label="More actions for {{ u.username }}"><span class="i i-more" aria-hidden="true"></span></button>
+    <div class="menu-list" id="um-{{ u.id }}" role="menu" hidden>
+      <a class="menu-item" role="menuitem" href="/admin/users/{{ u.id }}?tab=access"><span class="i i-key" aria-hidden="true"></span>Password &amp; app access</a>
+      <a class="menu-item" role="menuitem" href="/admin/users/{{ u.id }}?tab=devices"><span class="i i-device" aria-hidden="true"></span>Devices</a>
+      <div class="menu-sep"></div>
+      {% if !u.me %}<form method="post" action="/admin/users/{{ u.id }}/role"><input type="hidden" name="role" value="{% if u.admin %}user{% else %}admin{% endif %}"><button class="menu-item" role="menuitem" type="submit" data-no-busy><span class="i i-user" aria-hidden="true"></span>{% if u.admin %}Make user{% else %}Make admin{% endif %}</button></form>{% endif %}
+      <form method="post" action="/admin/users/{{ u.id }}/downloads"><input type="hidden" name="enabled" value="{% if u.downloads %}0{% else %}1{% endif %}"><button class="menu-item" role="menuitem" type="submit" data-no-busy><span class="i i-download" aria-hidden="true"></span>{% if u.downloads %}Disable downloads{% else %}Enable downloads{% endif %}</button></form>
+      {% if !u.me %}
+      <form method="post" action="/admin/users/{{ u.id }}/status"><input type="hidden" name="enabled" value="{% if u.disabled %}1{% else %}0{% endif %}"><button class="menu-item" role="menuitem" type="submit" data-no-busy{% if !u.disabled %} data-confirm="Suspend {{ u.username }}? They are signed out everywhere and can't sign in until you restore the account." data-confirm-title="Suspend account" data-confirm-ok="Suspend" data-confirm-danger{% endif %}><span class="i i-lock" aria-hidden="true"></span>{% if u.disabled %}Restore account{% else %}Suspend account{% endif %}</button></form>
+      <div class="menu-sep"></div>
+      <form method="post" action="/admin/users/{{ u.id }}/delete" data-confirm="Delete {{ u.username }} and all their playlists, likes and history?" data-confirm-title="Delete user" data-confirm-ok="Delete user" data-confirm-danger><button class="menu-item danger" role="menuitem" type="submit" data-no-busy><span class="i i-trash" aria-hidden="true"></span>Delete</button></form>
+      {% endif %}
+    </div>
+  </div>
 </td>
 </tr>
 {% endfor %}
 </tbody>
 </table>
-<h2>Create user</h2>
-<form class="box row" method="post" action="/admin/users">
-  <div class="field"><label for="nu">Username</label><input id="nu" type="text" name="username" required maxlength="64" autocomplete="off"></div>
-  <div class="field"><label for="np">Password</label><input id="np" type="password" name="password" required minlength="4" autocomplete="new-password"></div>
-  <div class="field"><label for="nr">Role</label><select id="nr" name="role"><option value="user">User</option><option value="admin">Admin</option></select></div>
-  <div class="field grow0"><button class="primary" type="submit">Create</button></div>
-</form>
+<div class="empty-state" data-filter-empty="users-table" hidden>
+  <div class="empty-icon"><span class="i i-search" aria-hidden="true"></span></div>
+  <p class="empty-title">No users match</p>
+  <p class="empty-text">Try another name or show all accounts.</p>
+</div>
+
+<dialog class="modal ppl-dialog" id="new-user" aria-labelledby="nu-title">
+  <form method="post" action="/admin/users" autocomplete="off">
+    <div class="modal-head"><h2 class="modal-title" id="nu-title">New user</h2><button class="btn ghost icon sm" type="button" data-close-dialog aria-label="Close"><span class="i i-x" aria-hidden="true"></span></button></div>
+    <div class="ppl-dialog-body">
+      <p class="muted small mt-0">They sign in with these details in the Mesic apps and the web player. You can add a Subsonic app password afterwards.</p>
+      <div class="field">
+        <label for="nu">Username</label>
+        <input id="nu" type="text" name="username" required maxlength="64" autocomplete="off" spellcheck="false" autocapitalize="none" aria-describedby="nu-hint">
+        <p class="field-hint" id="nu-hint">Up to 64 characters; not case sensitive.</p>
+      </div>
+      <div class="field">
+        <div class="label-row"><label for="np">Password</label><button class="btn link xsmall" type="button" data-gen-password="np">Generate one</button></div>
+        <div class="input-group">
+          <input id="np" type="password" name="password" required minlength="4" autocomplete="new-password" aria-describedby="np-hint">
+          <button class="btn icon" type="button" data-toggle-password="np" aria-pressed="false" aria-label="Show password"><span class="i i-eye" aria-hidden="true"></span></button>
+          <button class="btn icon" type="button" data-copy="np" aria-label="Copy password"><span class="i i-copy" aria-hidden="true"></span></button>
+        </div>
+        <p class="field-hint" id="np-hint">At least 4 characters. Share it with them privately.</p>
+      </div>
+      <fieldset class="mb-0">
+        <legend class="small">Role</legend>
+        <div class="ppl-roles">
+          <label class="ppl-role"><input type="radio" name="role" value="user" checked><span><b>Listener</b><span>Plays music, makes playlists and shares.</span></span></label>
+          <label class="ppl-role"><input type="radio" name="role" value="admin"><span><b>Admin</b><span>Also manages this panel, users and the library.</span></span></label>
+        </div>
+      </fieldset>
+    </div>
+    <div class="modal-foot"><button class="btn" type="button" data-close-dialog>Cancel</button><button class="primary" type="submit"><span class="i i-plus" aria-hidden="true"></span>Create user</button></div>
+  </form>
+</dialog>
 {% endblock %}

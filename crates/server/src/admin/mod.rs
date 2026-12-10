@@ -23,6 +23,7 @@ mod library;
 mod live;
 pub mod logs;
 mod meta;
+mod overview;
 mod setup;
 mod system;
 #[cfg(test)]
@@ -32,7 +33,11 @@ mod tests_files;
 #[cfg(test)]
 mod tests_integrations;
 #[cfg(test)]
+mod tests_people;
+#[cfg(test)]
 mod tests_setup;
+#[cfg(test)]
+mod tests_system;
 #[cfg(test)]
 mod tests_update;
 mod users;
@@ -42,8 +47,8 @@ pub use logs::log_layer;
 
 pub fn router() -> Router<AppState> {
     Router::new()
-        .route("/admin", get(system::dashboard))
-        .route("/admin/", get(system::dashboard))
+        .route("/admin", get(overview::dashboard))
+        .route("/admin/", get(overview::dashboard))
         .route("/admin/login", get(login_page).post(login))
         .route("/admin/logout", post(logout))
         .route("/admin/assets/{*path}", get(asset))
@@ -60,9 +65,9 @@ pub fn router() -> Router<AppState> {
         )
         .route(
             "/admin/scan",
-            get(system::scan_page).post(system::start_scan),
+            get(overview::scan_page).post(overview::start_scan),
         )
-        .route("/admin/scan/events", get(system::scan_events))
+        .route("/admin/scan/events", get(overview::scan_events))
         .route("/admin/files", get(files::index).post(files::action))
         .route("/admin/meta/track/{id}", get(meta::track))
         .route("/admin/meta/track/{id}/apply", post(meta::apply_track))
@@ -78,8 +83,14 @@ pub fn router() -> Router<AppState> {
         .route("/admin/users/{id}/downloads", post(users::downloads))
         .route("/admin/users/{id}/delete", post(users::delete))
         .route("/admin/users/{id}/subsonic", post(users::subsonic))
+        .route("/admin/users/{id}/status", post(users::status))
+        .route("/admin/users/{id}/signout", post(users::signout))
+        .route(
+            "/admin/shares/revoke-expired",
+            post(users::revoke_expired_shares),
+        )
         .route("/admin/devices/{id}/revoke", post(users::revoke_device))
-        .route("/admin/stats", get(users::stats))
+        .route("/admin/stats", get(overview::stats))
         .route("/admin/playlists", get(users::playlists))
         .route("/admin/playlists/{id}/delete", post(users::delete_playlist))
         .route("/admin/shares", get(users::shares))
@@ -98,6 +109,7 @@ pub fn router() -> Router<AppState> {
         .route("/admin/transcodes/{action}", post(system::transcode_action))
         .route("/admin/logs", get(system::logs_page))
         .route("/admin/logs/lines", get(system::log_lines))
+        .route("/admin/logs/download", get(system::log_download))
         .route("/admin/groups", get(live::groups))
         .route("/admin/groups/{code}/end", post(live::end_group))
         .route("/admin/analysis", get(live::analysis))

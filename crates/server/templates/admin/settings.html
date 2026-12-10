@@ -1,72 +1,257 @@
 {% extends "admin/base.html" %}
 {% block title %}Settings{% endblock %}
+{% macro secret(s) %}
+<div class="field keyf">
+  <div class="label-row"><label for="{{ s.name }}">{{ s.label }}</label>{% if s.set %}<span class="badge ok">Saved</span>{% else %}<span class="badge">Not set</span>{% endif %}</div>
+  <div class="secret-input">
+    <input id="{{ s.name }}" type="password" name="{{ s.name }}" value="" autocomplete="new-password" spellcheck="false" autocapitalize="off" aria-describedby="{{ s.name }}-hint" placeholder="{% if s.set %}Saved. Type a new value to replace it{% else %}Paste it here{% endif %}">
+    <button class="btn ghost icon sm" type="button" data-reveal="{{ s.name }}" aria-pressed="false" aria-label="Show {{ s.label }} while typing" title="Show while typing"><span class="i i-eye" aria-hidden="true"></span></button>
+  </div>
+  <p class="field-hint" id="{{ s.name }}-hint">{{ s.hint }}{% if s.set %} The saved value is never shown.{% endif %}</p>
+  {% if s.set %}<label class="check inl"><input type="checkbox" name="clear_{{ s.name }}" value="1"> Clear the saved value</label>{% endif %}
+</div>
+{% endmacro %}
 {% block content %}
-<h1>Settings</h1>
-<form method="post" action="/admin/settings">
-<div class="box">
-  <h2 class="first">Streaming quality</h2>
-  <p class="muted small">Tiers are AAC in .m4a. Checked tiers are pre-built in the background after scans and uploads; the others are built the first time someone plays them, then kept.</p>
-  {% for t in tiers %}
-  <label class="check"><input type="checkbox" name="tier_{{ t.0 }}" value="1"{% if t.2 %} checked{% endif %}> Pre-build <b>{{ t.0 }}</b> <span class="muted">({{ t.1 }})</span></label>
-  {% endfor %}
-  <label class="check"><input type="checkbox" name="allow_original" value="1"{% if allow_original %} checked{% endif %}> Allow original / lossless streaming</label>
-  <div class="hint">Lets apps request the untouched source file (can be large FLAC/WAV).</div>
+<div class="page-header">
+  <div>
+    <p class="eyebrow">System</p>
+    <h1>Settings</h1>
+    <p class="page-desc">Server-wide options for streaming, downloads and outside services. Changes apply as soon as you save; no restart needed.</p>
+  </div>
+  <div class="page-actions">
+    <a class="btn" href="/admin/setup"><span class="i i-bolt" aria-hidden="true"></span>Run setup again</a>
+  </div>
 </div>
-<div class="box">
-  <h2 class="first">Downloads</h2>
-  <div class="field narrow"><label for="dd">Download expiry (days without check-in)</label><input id="dd" type="number" name="download_checkin_days" min="1" max="365" value="{{ download_checkin_days }}" required></div>
-  <p class="muted small">Offline downloads lock when a device hasn't checked in for this long. Downloads can be disabled per user on the <a href="/admin/users">users</a> page.</p>
-</div>
-<div class="box">
-  <h2 class="first">Lyrics</h2>
-  <label class="check"><input type="checkbox" name="lyrics_online" value="1"{% if lyrics_online %} checked{% endif %}> Look up lyrics online (LRCLIB)</label>
-  <div class="hint">When off, only embedded lyrics and .lrc sidecar files are used; nothing is sent to external servers.</div>
-</div>
-<div class="box">
-  <h2 class="first">Metadata</h2>
-  <input type="hidden" name="metadata_form" value="1">
-  <label class="check"><input type="checkbox" name="metadata_online" value="1"{% if metadata_online %} checked{% endif %}> Look up missing tags and covers online (MusicBrainz, Cover Art Archive, iTunes, Deezer)</label>
-  <div class="hint">Adds “Look up online” buttons to tracks and albums. Requests are only sent when an admin clicks them, at most one per second.</div>
-</div>
-<div class="box">
-  <h2 class="first">Group sessions</h2>
-  <label class="check"><input type="checkbox" name="guest_join_enabled" value="1"{% if guest_join_enabled %} checked{% endif %}> Allow guests without an account to join</label>
-  <div class="field narrow"><label for="gx">Maximum members per session (including the host)</label><input id="gx" type="number" name="group_max_members" min="1" max="5" value="{{ group_max_members }}" required></div>
-  <div class="field narrow"><label for="gm">Maximum session length (minutes)</label><input id="gm" type="number" name="group_max_session_minutes" min="5" max="1440" value="{{ group_max_session_minutes }}" required></div>
-  <p class="muted small">Sessions can never have more than 5 people including the host. Live sessions are listed on the <a href="/admin/groups">group sessions</a> page.</p>
-</div>
-<div class="box">
-  <h2 class="first">Updates</h2>
-  <input type="hidden" name="update_form" value="1">
-  <p class="small">Running <b>v{{ version }}</b>. Last check: {{ last_check }}.</p>
-  <label class="check"><input type="checkbox" name="update_check" value="1"{% if update_check %} checked{% endif %}> Check GitHub for new releases once a day</label>
-  <div class="hint">Only the release version is requested from api.github.com; nothing about this server is sent.</div>
-  <label class="check"><input type="checkbox" name="auto_update" value="1"{% if auto_update %} checked{% endif %}{% if !webhook %} disabled{% endif %}> Update automatically (once per new release)</label>
-  <div class="hint">{% if webhook %}Calls the deploy webhook when a newer release's image is published.{% else %}Needs the Coolify deploy webhook URL and API token under <a href="#integrations">Integrations</a> below.{% endif %}</div>
-  <button class="sm" type="submit" form="update-check">Check now</button>
-</div>
-<button class="primary" type="submit">Save settings</button>
-</form>
-<form id="update-check" method="post" action="/admin/update/check"></form>
-<div class="box mt" id="integrations">
-  <h2 class="first">Integrations</h2>
-  <p class="muted small">Keys for outside services, stored in the server database. Saved keys are never shown again: leave a field blank to keep it, type a new value to replace it, or tick <b>Clear</b> to remove it. Changes apply right away, no restart needed.</p>
-  <form method="post" action="/admin/settings/integrations" autocomplete="off">
-  <h3>Last.fm</h3>
-  <p class="muted small">Lets users link Last.fm for scrobbling. Create an API account at <a href="https://www.last.fm/api/account/create" target="_blank" rel="noopener noreferrer">last.fm/api</a>; both values are needed.</p>
-  {% for s in lastfm %}{% include "admin/_secret.html" %}{% endfor %}
-  <h3>Coolify deploy webhook</h3>
-  <p class="muted small">Used by <b>Update now</b> and automatic updates. In Coolify: the resource's <b>Webhooks</b> tab has the Deploy Webhook URL; create an API token with the <code>deploy</code> permission under <b>Keys &amp; Tokens</b>.</p>
-  <div class="field"><label for="update_webhook_url">Deploy webhook URL</label><input id="update_webhook_url" type="text" inputmode="url" name="update_webhook_url" value="{{ webhook_url }}" placeholder="https://coolify.example/api/v1/deploy?uuid=...&amp;force=false" spellcheck="false"></div>
-  {% let s = webhook_token %}{% include "admin/_secret.html" %}
-  <div class="field narrow"><label for="update_webhook_method">Method</label><select id="update_webhook_method" name="update_webhook_method"><option value="POST"{% if !webhook_get %} selected{% endif %}>POST</option><option value="GET"{% if webhook_get %} selected{% endif %}>GET</option></select></div>
-  <p class="muted small">Current Coolify v4 only accepts POST; use GET for older versions or other hooks.</p>
-  <button class="primary" type="submit">Save integrations</button>
+
+<div class="set-layout" data-settings>
+  <nav class="set-nav" aria-label="Settings sections">
+    {% for t in tabs %}<a href="/admin/settings?tab={{ t.0 }}" data-tab="{{ t.0 }}"{% if t.0 == tab %} class="on" aria-current="page"{% endif %}>
+      <span class="set-nav-icon"><span class="i i-{{ t.2 }}" aria-hidden="true"></span></span>
+      <span class="set-nav-text"><span class="set-nav-label">{{ t.1 }}<span class="set-nav-dot" title="Unsaved changes" hidden></span></span><span class="set-nav-desc">{{ t.3 }}</span></span>
+    </a>
+    {% endfor %}
+  </nav>
+
+  <div class="set-main">
+  <form id="settings-form" method="post" action="/admin/settings" data-settings-form{% if tab == "integrations" %} hidden{% endif %}>
+    <input type="hidden" name="tab" value="{{ tab }}" data-tab-input>
+    <input type="hidden" name="metadata_form" value="1">
+    <input type="hidden" name="update_form" value="1">
+
+    <section id="general" class="set-panel" data-tab-panel="general" aria-labelledby="general-h"{% if tab != "general" %} hidden{% endif %}>
+      <h2 class="sr-only" id="general-h">General</h2>
+      <section class="panel">
+        <div class="panel-head"><div><h3>Offline downloads</h3><p>How long downloaded music keeps playing without the server.</p></div><span class="i i-download lg set-head-icon" aria-hidden="true"></span></div>
+        <div class="panel-body">
+          <div class="field narrow">
+            <label for="dd">Download expiry</label>
+            <div class="unit-input"><input id="dd" type="number" inputmode="numeric" name="download_checkin_days" min="1" max="365" value="{{ download_checkin_days }}" required aria-describedby="dd-hint" data-error="Enter a number of days from 1 to 365."><span class="unit" aria-hidden="true">days</span></div>
+            <p class="field-hint" id="dd-hint">Downloads lock when a device hasn't checked in for this long (1 to 365 days). Downloads can be turned off per user on the <a href="/admin/users">Users</a> page.</p>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-head"><div><h3>Lyrics &amp; metadata</h3><p>What Mesic may look up on the internet.</p></div><span class="i i-globe lg set-head-icon" aria-hidden="true"></span></div>
+        <div class="panel-body">
+          <div class="setting">
+            <div class="setting-text"><label class="setting-title" for="lyr">Look up lyrics online</label><p class="setting-desc" id="lyr-d">Fetches synced lyrics from LRCLIB. When off, only embedded lyrics and .lrc sidecar files are used and nothing is sent to outside servers.</p></div>
+            <input id="lyr" type="checkbox" class="switch" name="lyrics_online" value="1"{% if lyrics_online %} checked{% endif %} aria-describedby="lyr-d">
+          </div>
+          <div class="setting">
+            <div class="setting-text"><label class="setting-title" for="meta">Look up tags and covers online</label><p class="setting-desc" id="meta-d">Adds “Look up online” buttons to tracks and albums (MusicBrainz, Cover Art Archive, iTunes, Deezer). Requests are only sent when an admin clicks one, at most one per second.</p></div>
+            <input id="meta" type="checkbox" class="switch" name="metadata_online" value="1"{% if metadata_online %} checked{% endif %} aria-describedby="meta-d">
+          </div>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-head"><div><h3>Group sessions</h3><p>Listen-together limits. Live sessions are on the <a href="/admin/groups">Group sessions</a> page.</p></div><span class="i i-groups lg set-head-icon" aria-hidden="true"></span></div>
+        <div class="panel-body">
+          <div class="setting">
+            <div class="setting-text"><label class="setting-title" for="gj">Let guests join without an account</label><p class="setting-desc" id="gj-d">Anyone with the invite code can listen along. Guests can't control playback or see the library.</p></div>
+            <input id="gj" type="checkbox" class="switch" name="guest_join_enabled" value="1"{% if guest_join_enabled %} checked{% endif %} aria-describedby="gj-d">
+          </div>
+          <div class="form-grid set-grid">
+            <div class="field">
+              <label for="gx">Members per session</label>
+              <div class="unit-input"><input id="gx" type="number" inputmode="numeric" name="group_max_members" min="1" max="5" value="{{ group_max_members }}" required aria-describedby="gx-hint" data-error="Enter 1 to 5 people."><span class="unit" aria-hidden="true">people</span></div>
+              <p class="field-hint" id="gx-hint">Including the host; never more than 5.</p>
+            </div>
+            <div class="field">
+              <label for="gm">Longest session</label>
+              <div class="unit-input"><input id="gm" type="number" inputmode="numeric" name="group_max_session_minutes" min="5" max="1440" value="{{ group_max_session_minutes }}" required aria-describedby="gm-hint" data-error="Enter 5 to 1440 minutes (24 hours)."><span class="unit" aria-hidden="true">minutes</span></div>
+              <p class="field-hint" id="gm-hint">5 minutes to 24 hours (1440). Sessions end by themselves after this.</p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel flat set-wizard">
+        <div class="panel-body cluster between">
+          <div class="setting-text"><p class="setting-title">Setup wizard</p><p class="setting-desc">Walks through the admin password, the music folder and connecting apps, and explains each part of the panel.</p></div>
+          <a class="btn sm" href="/admin/setup">Open the wizard <span class="i i-arrow-right sm" aria-hidden="true"></span></a>
+        </div>
+      </section>
+    </section>
+
+    <section id="streaming" class="set-panel" data-tab-panel="streaming" aria-labelledby="streaming-h"{% if tab != "streaming" %} hidden{% endif %}>
+      <h2 class="sr-only" id="streaming-h">Streaming</h2>
+      <div class="callout">
+        <span class="callout-icon" aria-hidden="true"></span>
+        <div><strong class="callout-title">How quality tiers work</strong>
+        <p>Apps pick a tier; Mesic streams an AAC (.m4a) copy at that bitrate. <b>Pre-built</b> tiers are encoded in the background after scans and uploads, so they start instantly. Other tiers are encoded the first time someone plays a track, then kept in the cache.</p></div>
+      </div>
+      <div class="tier-grid">
+        {% for t in tiers %}
+        <div class="tier-card">
+          <div class="tier-top">
+            <span class="tier-name">{{ t.label }}</span>
+            <span class="badge ok tier-on">Pre-built</span><span class="badge plain tier-off">On demand</span>
+          </div>
+          <p class="tier-rate"><span class="tier-kbps">{{ t.kbps }}</span> kbps <span class="tier-codec">AAC</span></p>
+          <p class="tier-use">{{ t.use_for }}</p>
+          <dl class="tier-facts">
+            <div><dt>One hour</dt><dd>≈ {{ t.per_hour }}</dd></div>
+            <div><dt>Whole library</dt><dd>≈ {{ t.full }}</dd></div>
+            <div><dt>Cached now</dt><dd>{{ t.files }} {% if t.files == 1 %}file{% else %}files{% endif %} · {{ t.size }}</dd></div>
+          </dl>
+          <div class="tier-cover">
+            <div class="meter{% if t.coverage >= 100 %} ok{% endif %}" data-value="{{ t.coverage }}" aria-label="{{ t.label }} tier: {{ t.coverage }}% of the library built"></div>
+            <span class="xsmall muted num">{{ t.coverage }}%</span>
+          </div>
+          <label class="check tier-toggle"><input type="checkbox" class="switch" name="tier_{{ t.tier }}" value="1"{% if t.prebuilt %} checked{% endif %}> Pre-build in the background</label>
+        </div>
+        {% endfor %}
+        <div class="tier-card original">
+          <div class="tier-top">
+            <span class="tier-name">Original</span>
+            <span class="badge ok tier-on">Allowed</span><span class="badge plain tier-off">Off</span>
+          </div>
+          <p class="tier-rate"><span class="tier-kbps">Source</span> <span class="tier-codec">as stored</span></p>
+          <p class="tier-use">The untouched file: lossless when the source is FLAC or WAV</p>
+          <dl class="tier-facts">
+            <div><dt>One hour</dt><dd>≈ 300–600 MB for FLAC</dd></div>
+            <div><dt>Cache</dt><dd>None, read from the library</dd></div>
+          </dl>
+          <p class="xsmall muted tier-note">Can be large on mobile data; apps only use it when the listener picks it.</p>
+          <label class="check tier-toggle"><input type="checkbox" class="switch" name="allow_original" value="1"{% if allow_original %} checked{% endif %}> Allow original streaming</label>
+        </div>
+      </div>
+      <div class="set-summary">
+        <span><span class="i i-library sm" aria-hidden="true"></span>{{ tracks }} tracks, {{ library_len }} of music</span>
+        <span><span class="i i-disk sm" aria-hidden="true"></span>Transcode cache: <b>{{ cache }}</b></span>
+        <a href="/admin/transcodes">Manage the cache <span class="i i-arrow-right sm" aria-hidden="true"></span></a>
+      </div>
+    </section>
+
+    <section id="updates" class="set-panel" data-tab-panel="updates" aria-labelledby="updates-h"{% if tab != "updates" %} hidden{% endif %}>
+      <h2 class="sr-only" id="updates-h">Updates</h2>
+      <section class="panel">
+        <div class="panel-body set-version">
+          <div class="set-version-main">
+            <span class="set-version-icon" aria-hidden="true"><span class="i i-download lg"></span></span>
+            <div>
+              <p class="set-version-label">Running</p>
+              <p class="set-version-num">v{{ update.current }}</p>
+            </div>
+            {% if let Some(av) = update.available %}<span class="badge acc lg">v{{ av.0 }} available</span>
+            {% else if last_check.is_some() %}<span class="badge ok lg">Up to date</span>
+            {% else %}<span class="badge plain lg">Not checked yet</span>{% endif %}
+          </div>
+          <dl class="kv set-kv">
+            <dt>Latest release</dt><dd>{% if let Some(l) = last_check %}v{{ l.1 }}{% else %}unknown{% endif %}</dd>
+            <dt>Last check</dt><dd>{% if let Some(l) = last_check %}{{ l.0 }}{% else %}never{% endif %}</dd>
+            <dt>Deploy webhook</dt><dd>{% if update.webhook %}<span class="badge ok">Connected</span>{% else %}<a href="/admin/settings?tab=integrations" data-tab="integrations">Not configured</a>{% endif %}</dd>
+          </dl>
+        </div>
+        <div class="panel-foot">
+          {% if let Some(av) = update.available %}<a class="btn ghost" href="{{ av.1 }}" target="_blank" rel="noopener noreferrer">Release notes <span class="i i-external sm" aria-hidden="true"></span></a>{% endif %}
+          <button type="submit" form="update-check" data-no-dirty><span class="i i-scan" aria-hidden="true"></span>Check now</button>
+          {% if update.webhook %}{% if let Some(av) = update.available %}<button class="primary" type="submit" form="update-now" data-no-dirty data-confirm="Deploy v{{ av.0 }} now? The server restarts when the new image is running." data-confirm-title="Update Mesic" data-confirm-ok="Update now">Update to v{{ av.0 }}</button>{% endif %}{% endif %}
+        </div>
+      </section>
+      {% if let Some(d) = update.last %}
+      <div class="callout {% if d.2 %}ok{% else %}bad{% endif %}">
+        <span class="callout-icon" aria-hidden="true"></span>
+        <div><strong class="callout-title">Last update {% if d.2 %}started{% else %}failed{% endif %}: v{{ d.1 }}</strong><p>{{ d.0 }}. {{ d.3 }}</p></div>
+      </div>
+      {% endif %}
+      <section class="panel">
+        <div class="panel-head"><div><h3>Automatic updates</h3><p>Only the release version is requested from api.github.com; nothing about this server is sent.</p></div></div>
+        <div class="panel-body">
+          <div class="setting">
+            <div class="setting-text"><label class="setting-title" for="uc">Check for new releases daily</label><p class="setting-desc" id="uc-d">Shows a banner on the dashboard when a newer version is out.</p></div>
+            <input id="uc" type="checkbox" class="switch" name="update_check" value="1"{% if update_check %} checked{% endif %} aria-describedby="uc-d">
+          </div>
+          <div class="setting">
+            <div class="setting-text"><label class="setting-title" for="au">Update automatically</label><p class="setting-desc" id="au-d">{% if update.webhook %}Calls the deploy webhook once per new release, as soon as its image is published.{% else %}Needs the Coolify deploy webhook URL and API token under <a href="/admin/settings?tab=integrations" data-tab="integrations">Integrations</a>.{% endif %}</p></div>
+            <input id="au" type="checkbox" class="switch" name="auto_update" value="1"{% if auto_update %} checked{% endif %}{% if !update.webhook %} disabled{% endif %} aria-describedby="au-d">
+          </div>
+        </div>
+      </section>
+    </section>
+
+    <div class="save-bar" data-save-bar>
+      <p class="save-state"><span class="dot" aria-hidden="true"></span><span data-save-text>No unsaved changes</span></p>
+      <button class="ghost" type="reset" data-discard disabled>Discard</button>
+      <button class="primary" type="submit">Save settings</button>
+    </div>
   </form>
+
+  <form id="integrations-form" method="post" action="/admin/settings/integrations" autocomplete="off" data-settings-form{% if tab != "integrations" %} hidden{% endif %}>
+    <section id="integrations" class="set-panel" data-tab-panel="integrations" aria-labelledby="integrations-h">
+      <h2 class="sr-only" id="integrations-h">Integrations</h2>
+      <div class="callout">
+        <span class="callout-icon" aria-hidden="true"></span>
+        <div><strong class="callout-title">Keys are write-only</strong><p>They are stored in the server database and never shown again. Leave a field blank to keep the saved value, type a new one to replace it, or tick Clear to remove it.</p></div>
+      </div>
+      <section class="panel">
+        <div class="panel-head">
+          <div class="set-int-head"><span class="set-int-logo lastfm" aria-hidden="true">fm</span><div><h3>Last.fm</h3><p>Lets listeners link Last.fm for scrobbling and now-playing.</p></div></div>
+          {% if lastfm_ready %}<span class="badge ok">Connected</span>{% else %}<span class="badge plain">Not configured</span>{% endif %}
+        </div>
+        <div class="panel-body">
+          <p class="small muted set-int-help">Create an API account at <a href="https://www.last.fm/api/account/create" target="_blank" rel="noopener noreferrer">last.fm/api <span class="i i-external sm" aria-hidden="true"></span></a> and paste both values; scrobbling needs the pair.</p>
+          <div class="form-grid set-grid">
+          {% for s in lastfm %}{% call secret(s) %}{% endcall %}{% endfor %}
+          </div>
+        </div>
+      </section>
+      <section class="panel">
+        <div class="panel-head">
+          <div class="set-int-head"><span class="set-int-logo coolify" aria-hidden="true"><span class="i i-bolt"></span></span><div><h3>Coolify deploy webhook</h3><p>Used by <b>Update now</b> and automatic updates.</p></div></div>
+          {% if update.webhook %}<span class="badge ok">Connected</span>{% else %}<span class="badge plain">Not configured</span>{% endif %}
+        </div>
+        <div class="panel-body">
+          <ol class="set-steps small">
+            <li>In Coolify, open this resource's <b>Webhooks</b> tab and copy the Deploy Webhook URL.</li>
+            <li>Under <b>Keys &amp; Tokens</b>, create an API token with the <code>deploy</code> permission.</li>
+          </ol>
+          <div class="field">
+            <label for="update_webhook_url">Deploy webhook URL</label>
+            <input id="update_webhook_url" type="text" inputmode="url" name="update_webhook_url" value="{{ webhook_url }}" placeholder="https://coolify.example/api/v1/deploy?uuid=...&amp;force=false" spellcheck="false" autocapitalize="off" pattern="https?://\S+" aria-describedby="whu-hint" data-error="Enter an http:// or https:// URL, or leave it empty.">
+            <p class="field-hint" id="whu-hint">Empty turns the webhook off. The URL itself is not secret and stays visible.</p>
+          </div>
+          <div class="form-grid set-grid">
+          {% call secret(webhook_token) %}{% endcall %}
+          <div class="field">
+            <label for="update_webhook_method">Method</label>
+            <select id="update_webhook_method" name="update_webhook_method" aria-describedby="whm-hint"><option value="POST"{% if !webhook_get %} selected{% endif %}>POST</option><option value="GET"{% if webhook_get %} selected{% endif %}>GET</option></select>
+            <p class="field-hint" id="whm-hint">Coolify v4 only accepts POST; use GET for older versions or other hooks.</p>
+          </div>
+          </div>
+        </div>
+      </section>
+    </section>
+    <div class="save-bar" data-save-bar>
+      <p class="save-state"><span class="dot" aria-hidden="true"></span><span data-save-text>No unsaved changes</span></p>
+      <button class="ghost" type="reset" data-discard disabled>Discard</button>
+      <button class="primary" type="submit">Save integrations</button>
+    </div>
+  </form>
+  </div>
 </div>
-<div class="box mt">
-  <h2 class="first">Setup wizard</h2>
-  <p class="muted small">Walks through the admin password, the music folder and connecting apps, and explains each part of the panel.</p>
-  <a class="btn" href="/admin/setup">Run setup again</a>
-</div>
+<form id="update-check" method="post" action="/admin/update/check"></form>
+{% if update.webhook && update.available.is_some() %}<form id="update-now" method="post" action="/admin/update"></form>{% endif %}
 {% endblock %}

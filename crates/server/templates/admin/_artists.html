@@ -1,0 +1,12 @@
+<table class="responsive lib-artists">
+<thead><tr><th scope="col">Artist</th><th class="num" scope="col">Albums</th><th class="num" scope="col">Tracks</th><th scope="col" data-label=""><span class="sr-only">Actions</span></th></tr></thead>
+<tbody>
+{% for ar in artists %}<tr>
+<td><a class="lib-artist" href="/admin/library/artist/{{ ar.id }}">{% if let Some(cv) = ar.cover %}<img class="lib-avatar" src="/api/v1/covers/{{ cv }}?size=64" alt="" loading="lazy">{% else %}<span class="lib-avatar ph" aria-hidden="true">{{ ar.initial() }}</span>{% endif %}<span class="truncate">{{ ar.name }}</span></a></td>
+<td class="num">{{ ar.albums }}</td>
+<td class="num">{{ ar.tracks }}</td>
+<td class="actions"><a class="btn sm ghost" href="/admin/library/artist/{{ ar.id }}">Open<span class="i i-chevron-right" aria-hidden="true"></span></a></td>
+</tr>
+{% endfor %}
+</tbody>
+</table>

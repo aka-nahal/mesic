@@ -1,18 +1,79 @@
 {% extends "admin/base.html" %}
+{% import "admin/_chart.html" as ui %}
 {% block title %}Stats{% endblock %}
 {% block content %}
-<h1>Listening stats</h1>
-<table>
-<thead><tr><th>User</th><th class="num">Plays</th><th class="num">Last 30 days</th><th class="num">Minutes</th><th class="num">Skips</th><th>Top artists</th><th>Last played</th></tr></thead>
+<div class="page-header">
+  <div>
+    <p class="eyebrow">Listeners</p>
+    <h1>Listening stats</h1>
+    <p class="page-desc">What people play, when and how much, over {{ period }}. Days are in UTC.</p>
+  </div>
+  <div class="page-actions ov-range">
+    <nav class="segmented" aria-label="Time range">
+    {% for r in ranges %}<a href="/admin/stats?range={{ r.0 }}"{% if r.0 == range %} class="on" aria-current="page"{% endif %}>{{ r.1 }}</a>{% endfor %}
+    </nav>
+  </div>
+</div>
+
+{% if !any %}
+<div class="empty-state">
+  <div class="empty-icon"><span class="i i-stats" aria-hidden="true"></span></div>
+  <p class="empty-title">No listening data yet</p>
+  <p class="empty-text">Stats appear once people play music in the Mesic app, the web player or a Subsonic client. Create an account for someone to get started.</p>
+  <div class="cluster"><a class="btn primary" href="/admin/users">Add a listener</a><a class="btn" href="/admin/library">Browse the library</a></div>
+</div>
+{% else %}
+
+{% call ui::tiles(tiles) %}{% endcall %}
+
+<section class="panel" aria-labelledby="pd-title">
+  <div class="panel-head">
+    <div><h2 id="pd-title">{% if range == "1y" %}Plays per week{% else %}Plays per day{% endif %}</h2><p>{{ chart.total }} plays over {{ period }}. Point at a bar for the exact number.</p></div>
+  </div>
+  <div class="panel-body">
+  {% if chart.total == 0 %}
+    <div class="empty-state bare"><div class="empty-icon"><span class="i i-clock" aria-hidden="true"></span></div><p class="empty-title">No plays in {{ period }}</p><p class="empty-text">Pick a longer range above to see older listening.</p></div>
+  {% else %}
+    {% call ui::bars(chart, "Plays per period", "Period") %}{% endcall %}
+  {% endif %}
+  </div>
+</section>
+
+<div class="grid-3 ov-stats-grid">
+  <section class="panel" aria-labelledby="tt-title">
+    <div class="panel-head"><div><h2 id="tt-title">Top tracks</h2><p>Most played over {{ period }}.</p></div></div>
+    <div class="panel-body">{% call ui::ranked(top_tracks, "No plays in this period.") %}{% endcall %}</div>
+  </section>
+  <section class="panel" aria-labelledby="ta-title">
+    <div class="panel-head"><div><h2 id="ta-title">Top artists</h2><p>By plays, with how many people listened.</p></div></div>
+    <div class="panel-body">{% call ui::ranked(top_artists, "No plays in this period.") %}{% endcall %}</div>
+  </section>
+  <section class="panel" aria-labelledby="hr-title">
+    <div class="panel-head"><div><h2 id="hr-title">Time of day</h2><p>Plays by hour (UTC).</p></div></div>
+    <div class="panel-body">
+    {% if hours.total == 0 %}<p class="ov-none">No plays in this period.</p>{% else %}
+      {% call ui::bars(hours, "Plays by hour of day", "Hour") %}{% endcall %}
+    {% endif %}
+    </div>
+  </section>
+</div>
+
+<div class="section-head"><h2>Listeners</h2><span class="muted small">Sorted by listening time over {{ period }}</span></div>
+<table class="responsive ov-listeners">
+<thead><tr><th scope="col">Listener</th><th scope="col" class="num">Plays</th><th scope="col">Share of plays</th><th scope="col" class="num">Time</th><th scope="col" class="num">Skipped</th><th scope="col">Top artist</th><th scope="col">Last played</th></tr></thead>
 <tbody>
-{% for r in rows %}<tr>
-<td><a href="/admin/users/{{ r.id }}">{{ r.username }}</a></td>
-<td class="num">{{ r.stats.plays }}</td><td class="num">{{ r.stats.plays_30d }}</td><td class="num">{{ r.stats.minutes }}</td><td class="num">{{ r.stats.skips }}</td>
-<td>{% for t in r.stats.top_artists %}{% if !loop.first %}, {% endif %}{{ t.name }} <span class="muted small">({{ t.plays }})</span>{% else %}<span class="muted">—</span>{% endfor %}</td>
-<td class="muted small">{{ r.stats.last_played }}</td>
+{% for r in rows %}<tr{% if r.idle %} class="muted"{% endif %}>
+<td data-label=""><a class="ov-user" href="/admin/users/{{ r.id }}"><span class="avatar sm" aria-hidden="true">{{ r.initial }}</span>{{ r.username }}</a></td>
+<td class="num">{{ r.plays }}</td>
+<td class="ov-share"><div class="meter" data-value="{{ r.share }}" aria-label="{{ r.username }}: {{ r.share }}% of plays"></div><span class="num small">{{ r.share }}%</span></td>
+<td class="num">{{ r.time }}</td>
+<td class="num">{{ r.skip_pct }}%</td>
+<td>{% if r.top.is_empty() %}<span class="muted">—</span>{% else %}{{ r.top }}{% endif %}</td>
+<td><time class="small" title="{{ r.last_full }}">{{ r.last }}</time></td>
 </tr>
 {% else %}<tr><td colspan="7" class="empty">No listening data yet.</td></tr>
 {% endfor %}
 </tbody>
 </table>
+{% endif %}
 {% endblock %}

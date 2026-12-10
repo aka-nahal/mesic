@@ -1,18 +1,92 @@
 {% extends "admin/base.html" %}
 {% block title %}Scan{% endblock %}
 {% block content %}
-<h1>Library scan</h1>
-<div class="box" hx-ext="sse" sse-connect="/admin/scan/events" sse-swap="status">
-{% include "admin/scan_status.html" %}
+<div class="page-header">
+  <div>
+    <p class="eyebrow">Library</p>
+    <h1>Library scan</h1>
+    <p class="page-desc">Mesic reads the music folders below and keeps the library in step with the files. Scans are incremental: unchanged files are skipped.</p>
+  </div>
+  <div class="page-actions">
+    <a class="btn" href="/admin/upload"><span class="i i-upload" aria-hidden="true"></span>Upload music</a>
+    <form method="post" action="/admin/scan"><button class="primary" type="submit"><span class="i i-scan" aria-hidden="true"></span>Start scan</button></form>
+  </div>
 </div>
-<form method="post" action="/admin/scan"><button class="primary" type="submit">Start scan</button></form>
-<h2>Scanned folders</h2>
-<table>
-<thead><tr><th>Folder</th><th>Status</th></tr></thead>
-<tbody>
-{% for r in roots %}<tr><td class="mono">{{ r.0 }}</td><td>{% if r.1 %}<span class="badge ok">available</span>{% else %}<span class="badge bad">missing</span>{% endif %}</td></tr>
-{% endfor %}
-</tbody>
-</table>
-<p class="muted small gap-top">Scans are incremental (unchanged files are skipped). File changes in these folders also trigger a scan automatically.</p>
+
+<div class="split ov-scan-split">
+  <section class="panel" aria-labelledby="sc-title" hx-ext="sse" sse-connect="/admin/scan/events">
+    <div class="panel-head"><div><h2 id="sc-title">Scan progress</h2><p>Updates live. You can leave this page while a scan runs.</p></div></div>
+    <div class="panel-body" sse-swap="status">{% include "admin/scan_status.html" %}</div>
+  </section>
+  <section class="panel" aria-labelledby="lib-title">
+    <div class="panel-head"><div><h2 id="lib-title">In the library</h2></div><a class="btn sm ghost" href="/admin/library">Open<span class="i i-arrow-right" aria-hidden="true"></span></a></div>
+    <div class="panel-body">
+      <dl class="kv ov-kv">
+        <dt>Tracks</dt><dd class="num"><b>{{ tracks }}</b></dd>
+        <dt>Size</dt><dd class="num">{{ size }}</dd>
+        <dt>Playing time</dt><dd class="num">{{ hours }}</dd>
+        <dt>Skipped files</dt><dd class="num">{% if skipped_total > 0 %}<a href="#skipped">{{ skipped_total }}</a>{% else %}0{% endif %}</dd>
+      </dl>
+    </div>
+  </section>
+</div>
+
+<section class="panel" aria-labelledby="fold-title">
+  <div class="panel-head"><div><h2 id="fold-title">Scanned folders</h2><p>File changes in these folders also start a scan automatically.</p></div></div>
+  <table class="responsive">
+    <thead><tr><th scope="col">Folder</th><th scope="col">Status</th><th scope="col" class="num">Tracks</th><th scope="col" class="num">Size</th><th scope="col" data-label=""><span class="sr-only">Copy</span></th></tr></thead>
+    <tbody>
+    {% for r in roots %}<tr>
+      <td><span class="ov-folder"><span class="i i-folder" aria-hidden="true"></span><span><code class="ov-path" id="root-{{ loop.index }}">{{ r.path }}</code>{% if r.uploads %}<span class="ov-folder-note">Uploads from the admin panel</span>{% else %}<span class="ov-folder-note">Music folder</span>{% endif %}</span></span></td>
+      <td>{% if r.ok %}<span class="badge ok">available</span>{% else %}<span class="badge bad">missing</span>{% endif %}</td>
+      <td class="num">{{ r.tracks }}</td>
+      <td class="num">{{ r.size }}</td>
+      <td class="actions"><button class="btn sm ghost icon" type="button" data-copy="root-{{ loop.index }}" aria-label="Copy folder path" title="Copy path"><span class="i i-copy" aria-hidden="true"></span></button></td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% if missing %}
+<div class="callout bad" role="alert"><span class="callout-icon" aria-hidden="true"></span><div><strong class="callout-title">A music folder is missing</strong><p>Check the volume mount (MUSIC_DIR) of the container. Tracks under a missing folder stay in the library until it comes back.</p></div></div>
+{% endif %}
+
+<div class="grid-2 ov-scan-lists">
+  <section class="panel" aria-labelledby="new-title">
+    <div class="panel-head"><div><h2 id="new-title">Recently added</h2><p>Newest tracks found by scans and uploads.</p></div></div>
+    {% if recent.is_empty() %}
+    <div class="empty-state bare"><div class="empty-icon"><span class="i i-note" aria-hidden="true"></span></div><p class="empty-title">No tracks yet</p><p class="empty-text">Copy music into the music folder or upload it, then start a scan.</p><div class="cluster"><a class="btn primary" href="/admin/upload">Upload music</a></div></div>
+    {% else %}
+    <ul class="ov-list">
+    {% for t in recent %}<li>
+      <span class="ov-fmt" aria-hidden="true">{{ t.format }}</span>
+      <div class="ov-li-main"><a class="ov-li-title" href="/admin/library/track/{{ t.id }}">{{ t.title }}</a><span class="ov-li-sub">{{ t.artist }}</span></div>
+      <time class="ov-li-meta" title="{{ t.when_full }}">{{ t.when }}</time>
+    </li>{% endfor %}
+    </ul>
+    {% endif %}
+  </section>
+
+  <section class="panel" aria-labelledby="skipped" id="skipped-panel">
+    <div class="panel-head"><div><h2 id="skipped">Skipped files {% if skipped_total > 0 %}<span class="count">{{ skipped_total }}</span>{% endif %}</h2><p>Audio files the scanner could not read. They are tried again when they change.</p></div></div>
+    {% if skipped.is_empty() %}
+    <p class="ov-ok-line"><span class="i i-check" aria-hidden="true"></span>Nothing skipped: every audio file in the folders was read.</p>
+    {% else %}
+    <ul class="ov-list ov-skipped">
+    {% for s in skipped %}<li><span class="i i-alert" aria-hidden="true"></span><div class="ov-li-main"><code class="ov-path">{{ s.path }}</code></div><span class="ov-li-meta">{{ s.size }}</span></li>{% endfor %}
+    </ul>
+    {% if (skipped.len() as i64) < skipped_total %}<p class="panel-desc ov-more">Showing 50 of {{ skipped_total }}. <a href="/admin/files">Open the file manager</a> to fix or remove them.</p>{% endif %}
+    {% endif %}
+  </section>
+</div>
+
+<details class="ov-help ov-help-box">
+  <summary><span class="i i-info" aria-hidden="true"></span>How scanning works</summary>
+  <ul>
+    <li>Only new or changed files are read again; a scan of an unchanged library takes seconds.</li>
+    <li>Tags come from the files. Fix them in the library, or with <a href="/admin/library?missing=1">missing metadata</a> lookups.</li>
+    <li>Removed files disappear from the library at the next scan, along with empty albums and artists.</li>
+    <li>After a scan, new tracks are transcoded and analysed in the background (<a href="/admin/transcodes">Transcodes</a>, <a href="/admin/analysis">Analysis</a>).</li>
+  </ul>
+</details>
 {% endblock %}

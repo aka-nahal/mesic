@@ -1,59 +1,108 @@
 {% extends "admin/base.html" %}
 {% block title %}Files{% endblock %}
 {% block content %}
-<h1>Files</h1>
+<div class="page-header">
+  <div>
+    <p class="eyebrow">Library</p>
+    <h1>Files</h1>
+    <p class="page-desc">Browse the library folders, organise files and restore things from the trash.</p>
+  </div>
+  <div class="page-actions">
+    <a class="btn" href="/admin/upload"><span class="i i-upload" aria-hidden="true"></span>Upload</a>
+    {% if writable && !trash %}
+    <details class="lib-pop">
+      <summary class="btn primary"><span class="i i-plus" aria-hidden="true"></span>New folder</summary>
+      <form class="lib-pop-body" method="post" action="/admin/files">
+        <input type="hidden" name="root" value="{{ root }}"><input type="hidden" name="path" value="{{ path }}">
+        <input type="hidden" name="op" value="mkdir">
+        <label for="mkdir-name">Folder name</label>
+        <div class="input-group">
+          <input id="mkdir-name" type="text" name="name" placeholder="e.g. Live recordings" maxlength="200" required autocomplete="off">
+          <button class="primary" type="submit">Create</button>
+        </div>
+        <p class="field-hint">Created in {{ root_label }}{% if !path.is_empty() %} / {{ path }}{% endif %}.</p>
+      </form>
+    </details>
+    {% endif %}
+  </div>
+</div>
+
 <nav class="tabs" aria-label="Folders">
-{% for t in tabs %}<a href="/admin/files?root={{ t.id }}"{% if t.on %} class="on" aria-current="page"{% endif %}>{{ t.label }}{% if t.ro %} <span class="badge warn">read-only mount</span>{% endif %}</a>
+{% for t in tabs %}<a href="/admin/files?root={{ t.id }}"{% if t.on %} class="on" aria-current="page"{% endif %}><span class="i i-{% if t.id == "uploads" %}upload{% else if t.id == "trash" %}trash{% else %}library{% endif %}" aria-hidden="true"></span>{{ t.label }}{% if t.ro %} <span class="badge warn">read-only mount</span>{% endif %}</a>
 {% endfor %}
 </nav>
-{% if root == "music" && music_ro %}<div class="flash small"><span>The music folder is mounted read-only: you can browse it and copy files from it into Uploads. Mount <code>/music</code> without <code>:ro</code> to manage it.</span></div>{% endif %}
-{% if trash %}<div class="flash small"><span>Deleted files are kept here, in one folder per delete. To restore something, select it and move it back to a library folder. Deleting from the trash is permanent.</span></div>{% endif %}
-<div class="crumbs fcrumbs">{% for cr in crumbs %}{% if loop.last %}<b>{{ cr.0 }}</b>{% else %}<a href="{{ cr.1 }}">{{ cr.0 }}</a> / {% endif %}{% endfor %}</div>
+{% if root == "music" && music_ro %}<div class="callout warn small"><span class="callout-icon" aria-hidden="true"></span><div><strong class="callout-title">Read-only mount</strong><p>You can browse the music folder and copy files from it into Uploads. Mount <code>/music</code> without <code>:ro</code> to manage it here.</p></div></div>{% endif %}
+{% if trash %}<div class="callout small"><span class="callout-icon" aria-hidden="true"></span><div><strong class="callout-title">Trash</strong><p>Deleted files are kept here, in one folder per delete. To restore something, select it and move it back to a library folder. Deleting from the trash is permanent.</p></div></div>{% endif %}
 
-{% if writable %}
-<form class="toolbar" method="post" action="/admin/files">
-  <input type="hidden" name="root" value="{{ root }}"><input type="hidden" name="path" value="{{ path }}">
-  <input type="hidden" name="op" value="mkdir">
-  <input type="text" name="name" placeholder="New folder name" aria-label="New folder name" maxlength="200" required>
-  <button type="submit">Create folder</button>
-</form>
-{% endif %}
+<div class="lib-fbar">
+  <ol class="breadcrumbs lib-fcrumbs" aria-label="Folder path">
+  {% for cr in crumbs %}{% if loop.last %}<li><span aria-current="page">{% if loop.first %}<span class="i i-folder" aria-hidden="true"></span>{% endif %}{{ cr.0 }}</span></li>{% else %}<li><a href="{{ cr.1 }}">{% if loop.first %}<span class="i i-folder" aria-hidden="true"></span>{% endif %}{{ cr.0 }}</a></li>{% endif %}{% endfor %}
+  </ol>
+  <span class="muted small lib-fsum">{{ n_dirs }} {% if n_dirs == 1 %}folder{% else %}folders{% endif %} · {{ n_files }} {% if n_files == 1 %}file{% else %}files{% endif %}{% if n_files > 0 %} · {{ total }}{% endif %}{% if n_tracks > 0 %} · {{ n_tracks }} in the library{% endif %}</span>
+  {% if !rows.is_empty() %}<input class="with-icon sm lib-ffilter" type="search" placeholder="Filter this folder…" aria-label="Filter this folder" data-lib-filter="files-table" autocomplete="off">{% endif %}
+</div>
 
 <form id="bulk" method="post" action="/admin/files">
   <input type="hidden" name="root" value="{{ root }}"><input type="hidden" name="path" value="{{ path }}">
 </form>
-<table class="files">
-<thead><tr><th class="cb"><input type="checkbox" class="select-all" data-group="item" aria-label="Select all"></th><th>Name</th><th class="num">Size</th><th>Modified</th><th>Library</th><th></th></tr></thead>
+{% if rows.is_empty() && up.is_none() %}
+<div class="empty-state">
+  <div class="empty-icon"><span class="i i-{% if trash %}trash{% else %}folder{% endif %}" aria-hidden="true"></span></div>
+  <p class="empty-title">{% if trash %}The trash is empty{% else %}This folder is empty{% endif %}</p>
+  <p class="empty-text">{% if trash %}Files you delete in the file manager are kept here until you delete them for good.{% else if root == "uploads" %}Uploaded music is sorted into folders by artist and album.{% else %}Put audio files in the music folder, then run a library scan.{% endif %}</p>
+  {% if root == "uploads" %}<div class="cluster"><a class="btn primary" href="/admin/upload"><span class="i i-upload" aria-hidden="true"></span>Upload music</a></div>{% endif %}
+</div>
+{% else %}
+<table class="responsive lib-files" id="files-table" data-lib-sortable>
+<thead><tr>
+<th class="cb" scope="col" data-label=""><input type="checkbox" class="select-all" data-group="item" aria-label="Select all"></th>
+<th scope="col" aria-sort="ascending"><button class="lib-sort" type="button" data-lib-sort="name">Name<span class="i i-chevron-down sm" aria-hidden="true"></span></button></th>
+<th class="num" scope="col"><button class="lib-sort" type="button" data-lib-sort="size">Size<span class="i i-chevron-down sm" aria-hidden="true"></span></button></th>
+<th scope="col"><button class="lib-sort" type="button" data-lib-sort="mtime">Modified<span class="i i-chevron-down sm" aria-hidden="true"></span></button></th>
+<th scope="col">Library</th>
+<th scope="col" data-label=""><span class="sr-only">Actions</span></th>
+</tr></thead>
 <tbody>
-{% for r in rows %}<tr>
+{% if let Some(u) = up %}<tr class="lib-up" data-lib-keep>
+<td class="cb"></td>
+<td data-label="" colspan="5"><a class="fname dir lib-upl" href="{{ u }}"><span class="i i-arrow-left sm" aria-hidden="true"></span>Parent folder</a></td>
+</tr>{% endif %}
+{% for r in rows %}<tr data-name="{{ r.name|lower }}" data-size="{{ r.bytes }}" data-mtime="{{ r.mtime }}" data-dir="{% if r.is_dir %}1{% else %}0{% endif %}">
 <td class="cb"><input type="checkbox" name="item" value="{{ r.name }}" form="bulk" aria-label="Select {{ r.name }}"></td>
-<td>{% if let Some(h) = r.href %}<a class="fname dir" href="{{ h }}">{{ r.name }}/</a>{% else %}<span class="fname">{{ r.name }}</span>{% endif %}</td>
-<td class="num muted">{{ r.size }}</td>
-<td class="muted small">{{ r.modified }}</td>
-<td>{% if let Some(id) = r.track %}<a class="badge acc" href="/admin/library/track/{{ id }}">track #{{ id }}</a>{% endif %}</td>
-<td class="actions">{% if writable %}<details class="ren"><summary class="btn sm">Rename</summary>
+<td data-label="">{% if let Some(h) = r.href %}<a class="fname dir" href="{{ h }}">{{ r.name }}/</a>{% else %}<span class="fname{% if r.audio %} lib-audio{% endif %}">{{ r.name }}</span>{% endif %}</td>
+<td class="num muted lib-mc{% if r.is_dir %} lib-nil{% endif %}">{% if r.is_dir %}<span class="subtle">—</span>{% else %}{{ r.size }}{% endif %}</td>
+<td class="muted small lib-mc">{{ r.modified }}</td>
+<td class="lib-mc lib-lib">{% if let Some(id) = r.track %}<a class="badge acc" href="/admin/library/track/{{ id }}" title="Open the track">track #{{ id }}</a>{% else if !r.is_dir && !r.ext.is_empty() %}<span class="pill plain">{{ r.ext|upper }}</span>{% endif %}</td>
+<td class="actions">{% if writable %}<details class="ren"><summary class="btn sm ghost" title="Rename {{ r.name }}"><span class="i i-edit" aria-hidden="true"></span>Rename</summary>
   <form class="inline" method="post" action="/admin/files">
     <input type="hidden" name="root" value="{{ root }}"><input type="hidden" name="path" value="{{ path }}">
     <input type="hidden" name="op" value="rename"><input type="hidden" name="item" value="{{ r.name }}">
-    <input type="text" name="name" value="{{ r.name }}" aria-label="New name" maxlength="200" required>
-    <button class="sm" type="submit">Save</button>
+    <input type="text" name="name" value="{{ r.name }}" aria-label="New name for {{ r.name }}" maxlength="200" required>
+    <button class="sm primary" type="submit">Save</button>
   </form></details>{% endif %}</td>
 </tr>
-{% else %}<tr><td colspan="6" class="empty">This folder is empty.</td></tr>
 {% endfor %}
+{% if rows.is_empty() %}<tr data-lib-keep><td colspan="6" class="empty">This folder is empty.</td></tr>{% endif %}
 </tbody>
 </table>
+<p class="muted small lib-nomatch" data-lib-nomatch hidden>No items in this folder match the filter.</p>
+{% endif %}
 {% if truncated %}<p class="small muted">Only the first 5000 entries are shown.</p>{% endif %}
 
-<div class="box bulkbar">
-  <span class="muted small">With the selected items:</span>
-  {% if !trash %}<button type="submit" form="bulk" name="op" value="copy">Copy to</button>{% endif %}
-  {% if writable %}<button type="submit" form="bulk" name="op" value="move">{% if trash %}Restore to{% else %}Move to{% endif %}</button>{% endif %}
-  <select name="dest" form="bulk" aria-label="Destination folder">
+{% if !rows.is_empty() %}
+<div class="lib-bulkbar lib-fbulk" data-lib-filebar>
+  <span class="lib-bulk-count" data-lib-fcount aria-live="polite">Select files or folders</span>
+  <span class="lib-bulk-actions">
+  {% if !trash %}<button class="sm" type="submit" form="bulk" name="op" value="copy" data-lib-needsel><span class="i i-copy" aria-hidden="true"></span>Copy to</button>{% endif %}
+  {% if writable %}<button class="sm" type="submit" form="bulk" name="op" value="move" data-lib-needsel><span class="i i-arrow-right" aria-hidden="true"></span>{% if trash %}Restore to{% else %}Move to{% endif %}</button>{% endif %}
+  <select name="dest" form="bulk" class="sm" aria-label="Destination folder">
   {% for d in dests %}<option value="{{ d.0 }}">{{ d.1 }}</option>
   {% endfor %}
   </select>
-  {% if writable %}<button class="danger" type="submit" form="bulk" name="op" value="delete" data-confirm="{% if trash %}Delete the selected items permanently?{% else %}Move the selected items to the trash?{% endif %}">{% if trash %}Delete permanently{% else %}Delete{% endif %}</button>{% endif %}
+  <span class="lib-sep" aria-hidden="true"></span>
+  {% if writable %}<button class="danger sm" type="submit" form="bulk" name="op" value="delete" data-lib-needsel data-confirm-title="{% if trash %}Delete permanently?{% else %}Move to the trash?{% endif %}" data-confirm="{% if trash %}Delete the selected items permanently?{% else %}Move the selected items to the trash?{% endif %}"><span class="i i-trash" aria-hidden="true"></span>{% if trash %}Delete permanently{% else %}Delete{% endif %}</button>{% endif %}
+  </span>
 </div>
-<p class="small muted">Moves and renames keep library tracks (likes, plays and playlists stay); copies become new tracks. Existing files are never overwritten. {{ root_label }} changes start a library scan.</p>
+{% endif %}
+<p class="small muted lib-fnote">Moves and renames keep library tracks (likes, plays and playlists stay); copies become new tracks. Existing files are never overwritten. {{ root_label }} changes start a library scan.</p>
 {% endblock %}

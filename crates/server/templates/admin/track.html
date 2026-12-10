@@ -1,30 +1,102 @@
 {% extends "admin/base.html" %}
 {% block title %}Edit {{ title }}{% endblock %}
 {% block content %}
-<div class="crumbs"><a href="/admin/library">Library</a> / <a href="/admin/library/album/{{ album_id }}">{{ album }}</a> /</div>
-<h1>{{ title }}</h1>
-<div class="split">
-  <form class="box" method="post" action="/admin/library/track/{{ id }}">
-    <div class="field"><label for="title">Title</label><input id="title" type="text" name="title" value="{{ title }}" required maxlength="300"></div>
-    <div class="field"><label for="artist">Artist</label><input id="artist" type="text" name="artist" value="{{ artist }}" required maxlength="300"></div>
-    <div class="field"><label for="album">Album</label><input id="album" type="text" name="album" value="{{ album }}" required maxlength="300"></div>
-    <div class="row">
-      <div class="field"><label for="track_no">Track</label><input id="track_no" type="number" min="0" max="9999" name="track_no" value="{{ track_no }}"></div>
-      <div class="field"><label for="year">Year</label><input id="year" type="number" min="0" max="9999" name="year" value="{{ year }}"></div>
-      <div class="field"><label for="genre">Genre</label><input id="genre" type="text" name="genre" value="{{ genre }}" maxlength="100"></div>
+<ol class="breadcrumbs"><li><a href="/admin/library">Library</a></li><li><a href="/admin/library/artist/{{ artist_id }}">{{ artist }}</a></li><li><a href="/admin/library/album/{{ album_id }}">{{ album }}</a></li><li><span aria-current="page">{{ title }}</span></li></ol>
+<div class="page-header">
+  <div class="lib-title">
+    {% if let Some(cv) = cover %}<img class="thumb lg" src="/api/v1/covers/{{ cv }}?size=128" alt="">{% else %}<span class="thumb lg lib-ph" aria-hidden="true"></span>{% endif %}
+    <div>
+      <p class="eyebrow">Track</p>
+      <h1>{{ title }}</h1>
+      <p class="page-desc"><a href="/admin/library/artist/{{ artist_id }}">{{ artist }}</a> · <a href="/admin/library/album/{{ album_id }}">{{ album }}</a></p>
     </div>
-    <button class="primary" type="submit">Save tags</button>
-    {% if online %}<a class="btn" href="/admin/meta/track/{{ id }}">Look up online</a>{% endif %}
-    {% if writable %}<span class="muted small">&nbsp; Tags are written into the file and the library.</span>
-    {% else %}<span class="muted small">&nbsp; The file is read-only: changes are stored in the library database only.</span>{% endif %}
-  </form>
-  <div class="box">
-    {% if let Some(cv) = cover %}<img class="cover-lg" src="/api/v1/covers/{{ cv }}?size=256" alt="">{% endif %}
-    <p class="small mt">{{ info }}</p>
-    <p class="small path mono">{{ path }}</p>
-    <p class="small muted">Added {{ added }}</p>
-    <p>{% if writable %}<span class="badge ok">file writable</span>{% else %}<span class="badge warn">read-only file</span>{% endif %}
-    {% if overridden %}<span class="badge acc">database override</span>{% endif %}</p>
   </div>
+  <div class="page-actions">
+    <div class="btn-group" role="group" aria-label="Album tracks">
+      {% if let Some(p) = prev %}<a class="btn icon" href="/admin/library/track/{{ p.0 }}" aria-label="Previous track: {{ p.1 }}" title="Previous: {{ p.1 }}"><span class="i i-chevron-left" aria-hidden="true"></span></a>{% else %}<span class="btn icon" aria-disabled="true" title="First track of the album"><span class="i i-chevron-left" aria-hidden="true"></span></span>{% endif %}
+      {% if let Some(n) = next %}<a class="btn icon" href="/admin/library/track/{{ n.0 }}" aria-label="Next track: {{ n.1 }}" title="Next: {{ n.1 }}"><span class="i i-chevron-right" aria-hidden="true"></span></a>{% else %}<span class="btn icon" aria-disabled="true" title="Last track of the album"><span class="i i-chevron-right" aria-hidden="true"></span></span>{% endif %}
+    </div>
+    {% if online %}<a class="btn" href="/admin/meta/track/{{ id }}" data-lib-slow><span class="i i-globe" aria-hidden="true"></span>Look up online</a>{% endif %}
+  </div>
+</div>
+
+{% if !writable %}
+<div class="callout warn small">
+  <span class="callout-icon" aria-hidden="true"></span>
+  <div><strong class="callout-title">Read-only file</strong><p>Changes are stored in the library database only; the file itself is not modified.{% if overridden %} This track already has tags saved in the database.{% endif %}</p></div>
+</div>
+{% endif %}
+
+<div class="split lib-edit">
+  <form class="panel" method="post" action="/admin/library/track/{{ id }}" data-lib-dirty>
+    <div class="panel-head">
+      <div><h2>Tags</h2><p>{% if writable %}Saved into the file and the library.{% else %}Saved in the library database.{% endif %}</p></div>
+      <span class="badge warn" data-lib-dirty-badge hidden>Unsaved changes</span>
+    </div>
+    <div class="panel-body">
+      <div class="field">
+        <label for="title">Title</label>
+        <input id="title" type="text" name="title" value="{{ title }}" required maxlength="300" autocomplete="off">
+      </div>
+      <div class="form-grid">
+        <div class="field">
+          <label for="artist">Artist</label>
+          <input id="artist" type="text" name="artist" value="{{ artist }}" required maxlength="300" list="dl-artists" autocomplete="off" aria-describedby="artist-hint">
+          <p class="field-hint" id="artist-hint">A new name creates a new artist.</p>
+        </div>
+        <div class="field">
+          <label for="album">Album</label>
+          <input id="album" type="text" name="album" value="{{ album }}" required maxlength="300" list="dl-albums" autocomplete="off" aria-describedby="album-hint">
+          <p class="field-hint" id="album-hint">Moves the track to that album of the artist.</p>
+        </div>
+      </div>
+      <div class="lib-nums">
+        <div class="field">
+          <label for="track_no">Track number</label>
+          <input id="track_no" type="number" min="0" max="9999" name="track_no" value="{{ track_no }}" inputmode="numeric">
+        </div>
+        <div class="field">
+          <label for="year">Year</label>
+          <input id="year" type="number" min="0" max="9999" name="year" value="{{ year }}" inputmode="numeric" placeholder="e.g. 1999">
+        </div>
+        <div class="field">
+          <label for="genre">Genre</label>
+          <input id="genre" type="text" name="genre" value="{{ genre }}" maxlength="100" list="dl-genres" autocomplete="off">
+        </div>
+      </div>
+      <datalist id="dl-artists">{% for v in artists %}<option value="{{ v }}">{% endfor %}</datalist>
+      <datalist id="dl-albums">{% for v in albums %}<option value="{{ v }}">{% endfor %}</datalist>
+      <datalist id="dl-genres">{% for v in genres %}<option value="{{ v }}">{% endfor %}</datalist>
+    </div>
+    <div class="panel-foot">
+      <span class="muted small">Title, artist and album are required. Empty fields are removed from the file.</span>
+      <button class="ghost" type="reset">Reset</button>
+      <button class="primary" type="submit"><span class="i i-check" aria-hidden="true"></span>Save tags</button>
+    </div>
+  </form>
+
+  <aside class="stack lib-aside">
+    <section class="panel lib-art">
+      {% if let Some(cv) = cover %}<img src="/api/v1/covers/{{ cv }}?size=512" alt="Cover art">{% else %}<div class="lib-art-none"><span class="lib-hero-art lib-ph" aria-hidden="true"></span><p class="muted small">No cover art.{% if online %} Look the track up online to add one.{% endif %}</p></div>{% endif %}
+      <div class="cluster lib-badges">
+        {% if writable %}<span class="badge ok">File writable</span>{% else %}<span class="badge warn">Read-only file</span>{% endif %}
+        {% if overridden %}<span class="badge acc">Database override</span>{% endif %}
+      </div>
+    </section>
+    <section class="panel">
+      <div class="panel-head"><h2>File</h2>{% if let Some(h) = folder %}<a class="btn sm ghost" href="{{ h }}"><span class="i i-folder" aria-hidden="true"></span>Open folder</a>{% endif %}</div>
+      <div class="panel-body">
+        <dl class="kv lib-kv">
+          {% for f in facts %}<dt>{{ f.0 }}</dt><dd>{{ f.1 }}</dd>
+          {% endfor %}
+          <dt>Added</dt><dd>{{ added }}</dd>
+        </dl>
+        <div class="lib-path">
+          <p class="small muted mb-0">{{ file_name }}</p>
+          <div class="copy-row"><code id="trk-path" class="path small">{{ path }}</code><button class="btn sm ghost icon" type="button" data-copy="trk-path" aria-label="Copy the file path" title="Copy path"><span class="i i-copy" aria-hidden="true"></span></button></div>
+        </div>
+      </div>
+    </section>
+  </aside>
 </div>
 {% endblock %}

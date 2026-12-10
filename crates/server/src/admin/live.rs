@@ -14,16 +14,31 @@ use std::collections::HashMap;
 
 // ---------- group sessions ----------
 
+pub(crate) struct GroupMember {
+    pub name: String,
+    pub initial: String,
+    pub hue: u32,
+    pub host: bool,
+}
+
 pub(crate) struct GroupRow {
     pub code: String,
     pub host: String,
-    pub members: String,
+    pub members: Vec<GroupMember>,
     pub count: usize,
+    /// Seats taken, 0-100.
+    pub fill: usize,
     pub mode: &'static str,
+    pub jam: bool,
     pub state: &'static str,
     pub now_playing: String,
+    pub track: String,
+    pub artist: String,
     pub age: String,
     pub ends: String,
+    pub ends_in: String,
+    /// Share of the maximum session length used, 0-100.
+    pub elapsed: i64,
     pub locked: bool,
 }
 
@@ -35,6 +50,8 @@ struct GroupsPage {
     max_members: usize,
     guest_join: bool,
     max_minutes: i64,
+    listeners: usize,
+    playing: usize,
 }
 
 /// 4000 s -> "1 h 6 min"
@@ -71,40 +88,76 @@ pub(crate) async fn groups(
         .collect()
     };
     let t = now();
-    let rows = sessions
+    let max_members = ws::max_members(&st.db).await;
+    let rows: Vec<GroupRow> = sessions
         .into_iter()
-        .map(|s| GroupRow {
-            host: s.host.unwrap_or_else(|| "—".into()),
-            members: s.members.join(", "),
-            count: s.member_count,
-            mode: match s.mode {
-                GroupMode::Jam => "Jam",
-                GroupMode::ListenTogether => "Listen together",
-            },
-            state: match s.state {
-                PlayState::Playing => "playing",
-                PlayState::Paused => "paused",
-                PlayState::Stopped => "stopped",
-            },
-            now_playing: match s.now_playing {
+        .map(|s| {
+            let host = s.host.clone().unwrap_or_default();
+            let mut host_seen = false;
+            let members = s
+                .members
+                .iter()
+                .map(|m| {
+                    let is_host = !host_seen && !host.is_empty() && *m == host;
+                    host_seen |= is_host;
+                    GroupMember {
+                        initial: super::users::initial(m),
+                        hue: super::users::hue(m),
+                        name: m.clone(),
+                        host: is_host,
+                    }
+                })
+                .collect();
+            let (track, artist) = match s.now_playing {
                 Some(id) => titles
                     .get(&id)
-                    .map(|(t, a)| format!("{t} — {a}"))
-                    .unwrap_or_else(|| format!("track {id}")),
-                None => "—".into(),
-            },
-            age: fmt_span(t - s.created_at),
-            ends: fmt_time(Some(s.ends_at)),
-            locked: s.locked,
-            code: s.code,
+                    .cloned()
+                    .unwrap_or_else(|| (format!("track {id}"), String::new())),
+                None => (String::new(), String::new()),
+            };
+            let span = (s.ends_at - s.created_at).max(1);
+            GroupRow {
+                host: s.host.unwrap_or_else(|| "—".into()),
+                members,
+                count: s.member_count,
+                fill: (s.member_count * 100 / max_members.max(1)).min(100),
+                mode: match s.mode {
+                    GroupMode::Jam => "Jam",
+                    GroupMode::ListenTogether => "Listen together",
+                },
+                jam: matches!(s.mode, GroupMode::Jam),
+                state: match s.state {
+                    PlayState::Playing => "playing",
+                    PlayState::Paused => "paused",
+                    PlayState::Stopped => "stopped",
+                },
+                now_playing: if track.is_empty() {
+                    "—".into()
+                } else if artist.is_empty() {
+                    track.clone()
+                } else {
+                    format!("{track} — {artist}")
+                },
+                track,
+                artist,
+                age: fmt_span(t - s.created_at),
+                ends: fmt_time(Some(s.ends_at)),
+                ends_in: fmt_span(s.ends_at - t),
+                elapsed: ((t - s.created_at) * 100 / span).clamp(0, 100),
+                locked: s.locked,
+                code: s.code,
+            }
         })
         .collect();
     Ok(render(&GroupsPage {
         c: Ctx::new(&st, &a, "groups", &f),
+        listeners: rows.iter().map(|r| r.count).sum(),
+        playing: rows.iter().filter(|r| r.state == "playing").count(),
         rows,
-        max_members: ws::max_members(&st.db).await,
+        max_members,
         guest_join: crate::db::setting_bool(&st.db, "guest_join_enabled", false).await,
-        max_minutes: super::system::int_setting(&st, "group_max_session_minutes", 240).await,
+        // Same default as the session hub (ws::group) when the setting is unset.
+        max_minutes: super::system::int_setting(&st, "group_max_session_minutes", 480).await,
     }))
 }
 
@@ -177,22 +230,32 @@ pub(crate) struct WeightRow {
     pub label: &'static str,
     pub help: &'static str,
     pub value: String,
+    pub default: String,
+    /// Share of the maximum weight, 0-100 (bar next to the input).
+    pub pct: i64,
+    pub changed: bool,
+}
+
+/// A track the analyser could not read.
+pub(crate) struct FailedRow {
+    pub id: Id,
+    pub title: String,
+    pub artist: String,
+    pub error: String,
+    pub when: String,
+    /// Likely to go away on its own (retried automatically).
+    pub transient: bool,
 }
 
 #[derive(Template)]
 #[template(path = "admin/analysis.html")]
 struct AnalysisPage {
     c: Ctx,
-    running: bool,
-    paused: bool,
-    analyzed: u64,
-    total: u64,
-    failed: u64,
-    percent: u64,
-    workers: u32,
+    an: super::overview::AnalysisView,
     max_workers: u32,
     autoplay_default: bool,
     weights: Vec<WeightRow>,
+    failed: Vec<FailedRow>,
 }
 
 fn weight_map(w: &Weights) -> serde_json::Map<String, serde_json::Value> {
@@ -202,44 +265,70 @@ fn weight_map(w: &Weights) -> serde_json::Map<String, serde_json::Value> {
     }
 }
 
+/// 0.44999998 -> "0.45"
+fn fmt_weight(v: f64) -> String {
+    let s = format!("{v:.3}");
+    s.trim_end_matches('0').trim_end_matches('.').to_string()
+}
+
 pub(crate) async fn analysis(
     State(st): State<AppState>,
     a: Admin,
     Query(f): Query<FlashQ>,
-) -> Response {
-    let s = recommend::status(&st);
+) -> PageResult {
     let w = weight_map(&recommend::weights(&st).await);
+    let d = weight_map(&Weights::default());
+    let num = |m: &serde_json::Map<String, serde_json::Value>, k: &str| {
+        m.get(k).and_then(serde_json::Value::as_f64)
+    };
     let weights = WEIGHT_FIELDS
         .iter()
-        .map(|(key, label, help)| WeightRow {
-            key,
-            label,
-            help,
-            value: w
-                .get(*key)
-                .and_then(serde_json::Value::as_f64)
-                .map(|v| {
-                    let s = format!("{v:.3}");
-                    s.trim_end_matches('0').trim_end_matches('.').to_string()
-                })
-                .unwrap_or_default(),
+        .map(|(key, label, help)| {
+            let v = num(&w, key);
+            let def = num(&d, key);
+            WeightRow {
+                key,
+                label,
+                help,
+                value: v.map(fmt_weight).unwrap_or_default(),
+                default: def.map(fmt_weight).unwrap_or_default(),
+                pct: v.map_or(0, |v| {
+                    (v * 100.0 / f64::from(MAX_WEIGHT))
+                        .round()
+                        .clamp(0.0, 100.0) as i64
+                }),
+                changed: v.map(fmt_weight) != def.map(fmt_weight),
+            }
         })
         .collect();
-    render(&AnalysisPage {
+    let rows: Vec<(Id, String, String, Option<String>, i64, bool)> = sqlx::query_as(
+        "SELECT t.id, t.title, ar.name, a.error, a.analyzed_at, a.transient FROM analysis a \
+         JOIN tracks t ON t.id = a.track_id JOIN artists ar ON ar.id = t.artist_id \
+         WHERE a.vector IS NULL ORDER BY a.analyzed_at DESC, t.id LIMIT 50",
+    )
+    .fetch_all(&st.db)
+    .await
+    .or_fail()?;
+    let t = now();
+    let failed = rows
+        .into_iter()
+        .map(|(id, title, artist, error, at, transient)| FailedRow {
+            id,
+            title,
+            artist,
+            error: error.unwrap_or_else(|| "unknown error".into()),
+            when: super::overview::fmt_ago(Some(at), t),
+            transient,
+        })
+        .collect();
+    Ok(render(&AnalysisPage {
         c: Ctx::new(&st, &a, "analysis", &f),
-        running: s.running,
-        paused: s.paused,
-        analyzed: s.analyzed,
-        total: s.total,
-        failed: s.failed,
-        percent: ((s.analyzed + s.failed) * 100)
-            .checked_div(s.total)
-            .map_or(100, |p| p.min(100)),
-        workers: s.workers,
+        an: super::overview::AnalysisView::load(&st),
         max_workers: recommend::MAX_WORKERS,
         autoplay_default: recommend::autoplay_default(&st).await,
         weights,
-    })
+        failed,
+    }))
 }
 
 /// POST /admin/analysis/{pause|resume|wake|retry|workers|recommend|reset-weights}

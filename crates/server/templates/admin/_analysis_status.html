@@ -1,0 +1,13 @@
+<div class="scan-live">
+  <div class="scan-head">
+    <div class="scan-state"><span class="badge {{ an.tone }}">{{ an.state }}</span><span class="scan-what">{% if an.total == 0 %}Nothing to analyse until the library has tracks{% else %}{{ an.analyzed }} of {{ an.total }} tracks analysed{% endif %}</span></div>
+    <div class="muted">{% if an.total == 0 %}—{% else %}{{ an.percent }}%{% endif %}</div>
+  </div>
+  <progress class="pbar{% if an.remaining == 0 || an.paused %} done{% endif %}{% if an.remaining == 0 && !an.paused %} ok{% endif %}" max="100" value="{{ an.percent }}" aria-label="Audio analysis progress">{{ an.percent }}%</progress>
+  <div class="ov-figures">
+    <div><span class="ov-fig-label">Analysed</span><span class="ov-fig">{{ an.analyzed }}</span></div>
+    <div><span class="ov-fig-label">Remaining</span><span class="ov-fig">{{ an.remaining }}</span></div>
+    <div><span class="ov-fig-label">Unreadable</span><span class="ov-fig{% if an.failed > 0 %} text-warn{% endif %}">{{ an.failed }}</span></div>
+    <div><span class="ov-fig-label">Workers</span><span class="ov-fig">{{ an.workers }}</span></div>
+  </div>
+</div>

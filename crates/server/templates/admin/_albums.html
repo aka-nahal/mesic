@@ -1,8 +1,25 @@
-<div class="albums">
+{% if grid %}
+<div class="albums lib-albums">
 {% for al in albums %}<a class="album" href="/admin/library/album/{{ al.id }}">
-{% if let Some(cv) = al.cover %}<img src="/api/v1/covers/{{ cv }}?size=256" alt="" loading="lazy">{% else %}<div class="ph"></div>{% endif %}
-<div class="t" title="{{ al.title }}">{{ al.title }}</div>
-<div class="s">{{ al.artist }}{% if !al.year.is_empty() %} · {{ al.year }}{% endif %} · {{ al.tracks }} tracks</div>
+<span class="album-art">{% if let Some(cv) = al.cover %}<img src="/api/v1/covers/{{ cv }}?size=256" alt="" loading="lazy">{% else %}<span class="ph"></span>{% endif %}<span class="album-count">{{ al.tracks }} {% if al.tracks == 1 %}track{% else %}tracks{% endif %}</span></span>
+<span class="t" title="{{ al.title }}">{{ al.title }}</span>
+<span class="s">{{ al.artist }}{% if !al.year.is_empty() %} · {{ al.year }}{% endif %}</span>
 </a>
 {% endfor %}
 </div>
+{% else %}
+<table class="responsive lib-album-list">
+<thead><tr><th scope="col">Album</th><th scope="col">Artist</th><th class="num" scope="col">Year</th><th scope="col">Genre</th><th class="num" scope="col">Tracks</th><th scope="col">Added</th></tr></thead>
+<tbody>
+{% for al in albums %}<tr>
+<td><a class="lib-artist" href="/admin/library/album/{{ al.id }}">{% if let Some(cv) = al.cover %}<img class="thumb" src="/api/v1/covers/{{ cv }}?size=64" alt="" loading="lazy">{% else %}<span class="thumb lib-ph" aria-hidden="true"></span>{% endif %}<span class="truncate">{{ al.title }}</span></a></td>
+<td><a href="/admin/library/artist/{{ al.artist_id }}">{{ al.artist }}</a></td>
+<td class="num">{% if al.year.is_empty() %}<span class="subtle">—</span>{% else %}{{ al.year }}{% endif %}</td>
+<td>{% if al.genre.is_empty() %}<span class="subtle">—</span>{% else %}{{ al.genre }}{% endif %}</td>
+<td class="num">{{ al.tracks }}</td>
+<td class="muted small">{{ al.added }}</td>
+</tr>
+{% endfor %}
+</tbody>
+</table>
+{% endif %}

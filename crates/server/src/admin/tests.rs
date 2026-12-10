@@ -209,6 +209,9 @@ const GET_ROUTES: &[&str] = &[
     "/admin/transcodes",
     "/admin/logs",
     "/admin/logs/lines",
+    "/admin/logs/lines?level=warn&q=scan",
+    "/admin/logs/download",
+    "/admin/settings?tab=streaming",
     "/admin/groups",
     "/admin/analysis",
 ];
@@ -245,6 +248,7 @@ async fn non_admin_gets_403_everywhere() {
         "/admin/transcodes/pause",
         "/admin/transcodes/clear",
         "/admin/transcodes/rebuild",
+        "/admin/transcodes/retry",
         "/admin/library/track/1",
         "/admin/upload?name=a.mp3",
         "/admin/groups/ABCDEF/end",

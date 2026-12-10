@@ -483,6 +483,14 @@ pub(crate) struct FileRow {
     pub size: String,
     pub modified: String,
     pub track: Option<Id>,
+    pub is_dir: bool,
+    /// Lower-case extension of a file ("" for folders), for the type badge.
+    pub ext: String,
+    /// An audio file the scanner indexes.
+    pub audio: bool,
+    /// Raw values for client-side sorting.
+    pub bytes: u64,
+    pub mtime: i64,
 }
 
 #[derive(Template)]
@@ -500,6 +508,12 @@ struct FilesPage {
     trash: bool,
     music_ro: bool,
     dests: Vec<(String, String)>,
+    /// Link to the folder above ("None" at the root).
+    up: Option<String>,
+    n_dirs: usize,
+    n_files: usize,
+    n_tracks: usize,
+    total: String,
 }
 
 #[derive(Deserialize, Default)]
@@ -510,6 +524,17 @@ pub(crate) struct FilesQ {
     path: String,
     #[serde(flatten)]
     flash: FlashQ,
+}
+
+/// The file manager page of the folder holding `path` (a library track path), if it is inside
+/// Uploads or the music folder.
+pub(crate) fn folder_href(cfg: &Config, path: &str) -> Option<String> {
+    let p = Path::new(path);
+    [Root::Uploads, Root::Music].into_iter().find_map(|root| {
+        let rel = p.strip_prefix(root.path(cfg)).ok()?.parent()?.to_str()?;
+        split_rel(rel).ok()?;
+        Some(files_href(root, rel))
+    })
 }
 
 fn files_href(root: Root, rel: &str) -> String {
@@ -650,7 +675,22 @@ async fn page(
                 format!("{}/{name}", dir.rel)
             };
             let logical = dir.logical.join(&name);
+            let ext = if is_dir {
+                String::new()
+            } else {
+                Path::new(&name)
+                    .extension()
+                    .and_then(|e| e.to_str())
+                    .map(|e| e.to_ascii_lowercase())
+                    .filter(|e| e.len() <= 5)
+                    .unwrap_or_default()
+            };
             FileRow {
+                is_dir,
+                audio: super::library::UPLOAD_EXT.contains(&ext.as_str()),
+                ext,
+                bytes: if is_dir { 0 } else { size },
+                mtime,
                 href: is_dir.then(|| files_href(root, &child_rel)),
                 track: (!is_dir)
                     .then(|| {
@@ -669,7 +709,12 @@ async fn page(
                 name,
             }
         })
-        .collect();
+        .collect::<Vec<FileRow>>();
+    let n_dirs = rows.iter().filter(|r| r.is_dir).count();
+    let n_tracks = rows.iter().filter(|r| r.track.is_some()).count();
+    let total = fmt_bytes(rows.iter().map(|r| r.bytes as i64).sum());
+    let up = (!dir.rel.is_empty())
+        .then(|| files_href(root, dir.rel.rsplit_once('/').map(|(p, _)| p).unwrap_or("")));
     let mut crumbs = vec![(root.label().to_string(), files_href(root, ""))];
     let mut acc = String::new();
     for seg in dir.rel.split('/').filter(|s| !s.is_empty()) {
@@ -698,12 +743,17 @@ async fn page(
         root_label: root.label(),
         path: dir.rel.clone(),
         crumbs,
-        rows,
         truncated,
         writable: root.writable(&cfg),
         trash: root == Root::Trash,
         music_ro,
         dests,
+        up,
+        n_files: rows.len() - n_dirs,
+        n_dirs,
+        n_tracks,
+        total,
+        rows,
     }))
 }
 

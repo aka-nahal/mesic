@@ -1,52 +1,95 @@
 {% extends "admin/base.html" %}
 {% block title %}Analysis{% endblock %}
 {% block content %}
-<h1>Audio analysis</h1>
-<div class="box">
-  <div class="scan-head">
-    <div>{% if paused %}<span class="dot"></span>Paused{% else if running %}<span class="dot live"></span>Analysing…{% else %}<span class="dot"></span>Idle{% endif %}</div>
-    <div class="muted">{{ percent }}%</div>
+<div class="page-header">
+  <div>
+    <p class="eyebrow">Library</p>
+    <h1>Audio analysis</h1>
+    <p class="page-desc">Mesic listens to every track once to learn how it sounds. Radio, autoplay and mixes use this to pick songs that fit together.</p>
   </div>
-  <progress class="pbar{% if !running %} done{% endif %}" max="100" value="{{ percent }}">{{ percent }}%</progress>
-  <div class="scan-stats">
-    <div>Analysed <b>{{ analyzed }}</b> of <b>{{ total }}</b> tracks</div>
-    <div>Unreadable <b>{{ failed }}</b></div>
-    <div>Workers <b>{{ workers }}</b></div>
+  <div class="page-actions">
+    <form method="post" action="/admin/analysis/wake"><button type="submit"><span class="i i-search" aria-hidden="true"></span>Check for new tracks</button></form>
+    {% if an.paused %}<form method="post" action="/admin/analysis/resume"><button class="primary" type="submit"><span class="i i-play" aria-hidden="true"></span>Resume</button></form>
+    {% else %}<form method="post" action="/admin/analysis/pause"><button type="submit"><span class="i i-pause" aria-hidden="true"></span>Pause</button></form>{% endif %}
   </div>
 </div>
-<div class="row">
-  {% if paused %}<form method="post" action="/admin/analysis/resume"><button class="primary" type="submit">Resume</button></form>
-  {% else %}<form method="post" action="/admin/analysis/pause"><button type="submit">Pause</button></form>{% endif %}
-  <form method="post" action="/admin/analysis/wake"><button type="submit">Check for new tracks</button></form>
-  <form method="post" action="/admin/analysis/retry"><button type="submit">Retry failed</button></form>
-  <form method="post" action="/admin/analysis/workers" class="inline">
-    <label for="wk" class="grow0">Workers</label>
-    <input id="wk" type="number" name="workers" min="1" max="{{ max_workers }}" value="{{ workers }}" required>
-    <button type="submit">Set</button>
+
+{% if an.paused %}
+<div class="callout warn"><span class="callout-icon" aria-hidden="true"></span><div><strong class="callout-title">Analysis is paused</strong><p>New tracks are not analysed until you resume. Radio still works, using tags only for tracks without analysis.</p></div></div>
+{% endif %}
+
+<div class="split ov-an-split">
+  <section class="panel" aria-labelledby="prog-title" hx-ext="sse" sse-connect="/admin/scan/events">
+    <div class="panel-head"><div><h2 id="prog-title">Progress</h2><p>Updates live while the job runs.</p></div></div>
+    <div class="panel-body" sse-swap="analysis">{% include "admin/_analysis_status.html" %}</div>
+  </section>
+
+  <form class="panel" method="post" action="/admin/analysis/workers" aria-labelledby="wk-title">
+    <div class="panel-head"><div><h2 id="wk-title">Workers</h2><p>Tracks analysed at the same time.</p></div></div>
+    <div class="panel-body">
+      <div class="field mb-0">
+        <label for="wk">Number of workers</label>
+        <div class="input-group">
+          <input id="wk" type="number" name="workers" min="1" max="{{ max_workers }}" value="{{ an.workers }}" required aria-describedby="wk-hint">
+          <button type="submit">Set</button>
+        </div>
+        <p class="field-hint" id="wk-hint">1 to {{ max_workers }}. Analysis runs at the lowest CPU and I/O priority and continues after a restart; more workers finish sooner but use more CPU.</p>
+      </div>
+    </div>
   </form>
 </div>
-<p class="muted small gap-top">Analysis runs at the lowest CPU and I/O priority and continues after a restart. More workers finish sooner but use more CPU.</p>
 
-<h2>Recommendations</h2>
-<form method="post" action="/admin/analysis/recommend">
-<div class="box">
-  <label class="check"><input type="checkbox" name="autoplay_default" value="1"{% if autoplay_default %} checked{% endif %}> Autoplay on by default</label>
-  <div class="hint">When a queue ends, apps keep playing similar songs. Listeners can still turn it off in the app.</div>
-</div>
-<h2>Radio mix weights</h2>
-<p class="muted small">How much each signal counts when picking radio, autoplay and mix songs (0 to 5).</p>
-<table>
-<thead><tr><th>Signal</th><th>Weight</th><th>Meaning</th></tr></thead>
-<tbody>
-{% for w in weights %}<tr>
-<td><label for="w-{{ w.key }}">{{ w.label }}</label></td>
-<td><input id="w-{{ w.key }}" type="number" name="{{ w.key }}" min="0" max="5" step="0.01" value="{{ w.value }}" required></td>
-<td class="muted small">{{ w.help }}</td>
-</tr>
-{% endfor %}
-</tbody>
-</table>
-<button class="primary mt" type="submit">Save recommendation settings</button>
+<section class="panel" aria-labelledby="fail-title">
+  <div class="panel-head">
+    <div><h2 id="fail-title">Unreadable tracks {% if an.failed > 0 %}<span class="count">{{ an.failed }}</span>{% endif %}</h2><p>Tracks the analyser could not decode. They are skipped until the file changes or you retry.</p></div>
+    <form method="post" action="/admin/analysis/retry"><button class="sm" type="submit"{% if an.failed == 0 %} disabled{% endif %}><span class="i i-scan" aria-hidden="true"></span>Retry failed</button></form>
+  </div>
+  {% if failed.is_empty() %}
+  <p class="ov-ok-line"><span class="i i-check" aria-hidden="true"></span>Every track could be read. Problems with single files show up here, with the error the analyser reported.</p>
+  {% else %}
+  <table class="responsive compact">
+    <thead><tr><th scope="col">Track</th><th scope="col">Error</th><th scope="col">Kind</th><th scope="col">When</th></tr></thead>
+    <tbody>
+    {% for r in failed %}<tr>
+      <td><a href="/admin/library/track/{{ r.id }}">{{ r.title }}</a> <span class="muted small">{{ r.artist }}</span></td>
+      <td><code class="ov-err">{{ r.error }}</code></td>
+      <td>{% if r.transient %}<span class="badge info">temporary, retried</span>{% else %}<span class="badge bad">file problem</span>{% endif %}</td>
+      <td class="small">{{ r.when }}</td>
+    </tr>{% endfor %}
+    </tbody>
+  </table>
+  {% if failed.len() < an.failed as usize %}<p class="panel-desc ov-more">Showing the 50 most recent of {{ an.failed }}.</p>{% endif %}
+  {% endif %}
+</section>
+
+<form method="post" action="/admin/analysis/recommend" id="rec-form">
+<section class="panel" aria-labelledby="rec-title">
+  <div class="panel-head"><div><h2 id="rec-title">Recommendations</h2><p>How radio, autoplay and mixes choose what plays next.</p></div></div>
+  <div class="panel-body">
+    <div class="setting">
+      <div class="setting-text"><p class="setting-title"><label for="autoplay">Autoplay on by default</label></p><p class="setting-desc">When a queue ends, apps keep playing similar songs. Listeners can still turn it off in the app.</p></div>
+      <input id="autoplay" type="checkbox" name="autoplay_default" value="1"{% if autoplay_default %} checked{% endif %} class="switch">
+    </div>
+  </div>
+  <div class="panel-head ov-weights-head"><div><h3>Radio mix weights</h3><p>How much each signal counts when picking radio, autoplay and mix songs, from 0 (ignored) to 5.</p></div></div>
+  <table class="responsive ov-weights">
+    <thead><tr><th scope="col">Signal</th><th scope="col">Weight</th><th scope="col" data-label="">Strength</th><th scope="col">What it does</th></tr></thead>
+    <tbody>
+    {% for w in weights %}<tr>
+      <td><label for="w-{{ w.key }}">{{ w.label }}</label>{% if w.changed %} <span class="badge plain acc">changed</span>{% endif %}</td>
+      <td><input id="w-{{ w.key }}" type="number" name="{{ w.key }}" min="0" max="5" step="0.01" value="{{ w.value }}" required class="sm ov-w-input" data-meter="wm-{{ w.key }}" aria-describedby="wd-{{ w.key }}"></td>
+      <td class="ov-w-bar"><div class="meter" id="wm-{{ w.key }}" data-value="{{ w.pct }}" aria-label="{{ w.label }} weight"></div></td>
+      <td><span class="muted small">{{ w.help }}</span> <span class="subtle xsmall" id="wd-{{ w.key }}">Default {{ w.default }}.</span></td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  <div class="panel-foot">
+    <span class="muted small">Changes apply to the next radio or mix that is built.</span>
+    <button type="submit" form="reset-weights" class="ghost" data-confirm="Reset all radio mix weights to the defaults?" data-confirm-title="Reset weights" data-confirm-ok="Reset">Reset weights to defaults</button>
+    <button class="primary" type="submit">Save recommendation settings</button>
+  </div>
+</section>
 </form>
-<form method="post" action="/admin/analysis/reset-weights" class="mt" data-confirm="Reset all radio mix weights to the defaults?"><button type="submit">Reset weights to defaults</button></form>
+<form method="post" action="/admin/analysis/reset-weights" id="reset-weights"></form>
 {% endblock %}

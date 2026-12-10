@@ -1,16 +1,68 @@
 {% extends "admin/base.html" %}
 {% block title %}Playlists{% endblock %}
 {% block content %}
-<h1>Playlists</h1>
-<table>
-<thead><tr><th>Name</th><th>Owner</th><th>Type</th><th class="num">Tracks</th><th>Updated</th><th></th></tr></thead>
+<div class="page-header">
+  <div>
+    <p class="eyebrow">Listeners</p>
+    <h1>Playlists</h1>
+    <p class="page-desc">Every playlist on the server, across all users. Listeners create and edit them in the apps; you can remove ones that shouldn't be here.</p>
+  </div>
+</div>
+
+<div class="stats ppl-4">
+  <div class="stat"><div class="stat-label"><span class="stat-icon"><span class="i i-playlists" aria-hidden="true"></span></span>Playlists</div><div class="stat-value">{{ rows.len() }}</div><div class="stat-sub">by {{ owners }} user{% if owners != 1 %}s{% endif %}</div></div>
+  <div class="stat"><div class="stat-label"><span class="stat-icon"><span class="i i-note" aria-hidden="true"></span></span>Tracks in playlists</div><div class="stat-value">{{ total_tracks }}</div><div class="stat-sub">{{ total_time }} of music</div></div>
+  <div class="stat"><div class="stat-label"><span class="stat-icon"><span class="i i-bolt" aria-hidden="true"></span></span>Smart</div><div class="stat-value">{{ smart }}</div><div class="stat-sub">filled by rules</div></div>
+  <div class="stat"><div class="stat-label"><span class="stat-icon"><span class="i i-globe" aria-hidden="true"></span></span>Shared</div><div class="stat-value">{{ shared }}</div><div class="stat-sub">public or collaborative</div></div>
+</div>
+
+{% if rows.is_empty() %}
+<div class="empty-state">
+  <div class="empty-icon"><span class="i i-playlists" aria-hidden="true"></span></div>
+  <p class="empty-title">No playlists yet</p>
+  <p class="empty-text">Playlists that listeners make in the Mesic apps, the web player or Subsonic clients show up here.</p>
+  <div class="cluster"><a class="btn" href="/admin/users">See users</a></div>
+</div>
+{% else %}
+<div class="ppl-toolbar" role="search">
+  <div class="input-icon ppl-search"><span class="i i-search" aria-hidden="true"></span><input type="search" value="{{ q }}" placeholder="Search name or owner" aria-label="Search playlists" data-filter-for="pl-table" autocomplete="off"></div>
+  <div class="segmented" role="radiogroup" aria-label="Type">
+    <label><input type="radio" name="pkind" value="" checked data-filter-kind-for="pl-table">All</label>
+    <label><input type="radio" name="pkind" value="private" data-filter-kind-for="pl-table">Private</label>
+    <label><input type="radio" name="pkind" value="public" data-filter-kind-for="pl-table">Public</label>
+    <label><input type="radio" name="pkind" value="collaborative" data-filter-kind-for="pl-table">Collaborative</label>
+    <label><input type="radio" name="pkind" value="smart" data-filter-kind-for="pl-table">Smart</label>
+  </div>
+  <span class="ppl-count muted small" data-filter-count="pl-table" aria-live="polite">{{ rows.len() }} playlist{% if rows.len() != 1 %}s{% endif %}</span>
+</div>
+
+<table class="responsive ppl-table ppl-pl" id="pl-table" data-sortable>
+<thead><tr>
+  <th scope="col" data-sort="text">Playlist</th>
+  <th scope="col" data-sort="text">Owner</th>
+  <th scope="col">Type</th>
+  <th scope="col" class="num" data-sort="num">Tracks</th>
+  <th scope="col" class="num" data-sort="num">Length</th>
+  <th scope="col" data-sort="num">Updated</th>
+  <th scope="col"><span class="sr-only">Actions</span></th>
+</tr></thead>
 <tbody>
-{% for p in rows %}<tr>
-<td>{{ p.name }}</td><td>{{ p.owner }}</td><td><span class="badge">{{ p.kind }}</span></td><td class="num">{{ p.tracks }}</td><td class="muted small">{{ p.updated }}</td>
-<td class="actions"><form method="post" action="/admin/playlists/{{ p.id }}/delete" data-confirm="Delete the playlist {{ p.name }} of {{ p.owner }}?"><button class="sm danger" type="submit">Delete</button></form></td>
+{% for p in rows %}<tr data-row data-kind="{{ p.kind }}" data-search="{{ p.name|lower }} {{ p.owner|lower }}">
+<td data-sort="{{ p.name|lower }}"><span class="ppl-device"><span class="ppl-list-icon kind-{{ p.kind }}"><span class="i i-{% if p.kind == "smart" %}bolt{% else %}playlists{% endif %}" aria-hidden="true"></span></span><span class="ppl-user-text"><span class="ppl-name">{{ p.name }}</span>{% if !p.description.is_empty() %}<span class="ppl-meta truncate" title="{{ p.description }}">{{ p.description }}</span>{% endif %}</span></span></td>
+<td class="c-owner" data-sort="{{ p.owner|lower }}" data-label=""><a class="ppl-owner" href="/admin/users/{{ p.owner_id }}"><span class="avatar sm h{{ p.owner_hue }}" aria-hidden="true">{{ p.owner_initial }}</span>{{ p.owner }}</a></td>
+<td class="c-type" data-label=""><span class="badge plain kind-{{ p.kind }}">{{ p.kind }}</span></td>
+<td class="num c-stat" data-sort="{{ p.tracks }}">{{ p.tracks }}</td>
+<td class="num c-stat" data-sort="{{ p.duration_ms }}">{{ p.duration }}</td>
+<td class="small c-stat" data-sort="{{ p.updated_ts }}"><span title="{{ p.updated }}">{{ p.updated_ago }}</span></td>
+<td class="actions"><form method="post" action="/admin/playlists/{{ p.id }}/delete" data-confirm="Delete the playlist {{ p.name }} of {{ p.owner }}?" data-confirm-title="Delete playlist" data-confirm-ok="Delete playlist"><button class="sm danger" type="submit"><span class="i i-trash" aria-hidden="true"></span>Delete</button></form></td>
 </tr>
-{% else %}<tr><td colspan="6" class="empty">No playlists yet.</td></tr>
 {% endfor %}
 </tbody>
 </table>
+<div class="empty-state" data-filter-empty="pl-table" hidden>
+  <div class="empty-icon"><span class="i i-search" aria-hidden="true"></span></div>
+  <p class="empty-title">No playlists match</p>
+  <p class="empty-text">Try another name or owner, or show every type.</p>
+</div>
+{% endif %}
 {% endblock %}

@@ -23,65 +23,83 @@ pub(crate) const KEY_CHECKLIST_HIDDEN: &str = "onboarding_checklist_hidden";
 
 const RELEASES: &str = "https://github.com/aka-nahal/mesic/releases/latest";
 const STEPS: [&str; 4] = ["Welcome", "Music library", "Connect apps", "Finish"];
+/// One line under each step name in the wizard's step list.
+const STEP_NOTES: [&str; 4] = [
+    "Secure your account",
+    "Check the music folder",
+    "Server address and apps",
+    "A tour of the panel",
+];
 /// Audio files counted on the library step before giving up (huge libraries).
 const COUNT_LIMIT: usize = 50_000;
 
-/// One line per part of the panel: (name, link, what it is for).
-const MAP: &[(&str, &str, &str)] = &[
+/// One line per part of the panel: (name, link, what it is for, icon).
+const MAP: &[(&str, &str, &str, &str)] = &[
     (
         "Library",
         "/admin/library",
         "Browse artists, albums and tracks; fix tags and covers.",
+        "library",
     ),
     (
         "Scan",
         "/admin/scan",
         "Re-read the music folder. Runs by itself when files change.",
+        "scan",
     ),
     (
         "Files",
         "/admin/files",
         "Upload, rename, move and delete files in the music and upload folders.",
+        "files",
     ),
     (
         "Metadata lookup",
         "/admin/library",
         "On a track or album page: fill in missing tags and covers from MusicBrainz, iTunes or Deezer.",
+        "search",
     ),
     (
         "Users",
         "/admin/users",
         "Accounts, roles, signed-in devices and Subsonic app passwords.",
+        "users",
     ),
     (
         "Transcodes",
         "/admin/transcodes",
         "Cache of smaller AAC copies for streaming; pause, rebuild or clear it.",
+        "transcodes",
     ),
     (
         "Groups",
         "/admin/groups",
         "Live listen-together sessions; end one that is stuck.",
+        "groups",
     ),
     (
         "Analysis",
         "/admin/analysis",
         "Audio analysis behind radio, autoplay and mixes.",
+        "analysis",
     ),
     (
         "Stats",
         "/admin/stats",
         "Who listens to what: plays, top tracks and artists.",
+        "stats",
     ),
     (
         "Logs",
         "/admin/logs",
         "The live server log: first stop when something fails.",
+        "logs",
     ),
     (
         "Settings",
         "/admin/settings",
         "Streaming quality, downloads, lyrics, updates, and this wizard.",
+        "settings",
     ),
 ];
 
@@ -206,6 +224,7 @@ async fn library_check(st: &AppState) -> Result<LibraryCheck, Response> {
 struct SetupPage {
     step: usize,
     steps: [&'static str; 4],
+    notes: [&'static str; 4],
     user: String,
     msg: Option<String>,
     err: bool,
@@ -222,7 +241,7 @@ struct SetupPage {
     /// Step 3: a freshly generated Subsonic app password, shown once.
     app_password: Option<String>,
     has_app_password: bool,
-    map: &'static [(&'static str, &'static str, &'static str)],
+    map: &'static [(&'static str, &'static str, &'static str, &'static str)],
 }
 
 #[derive(Deserialize, Default)]
@@ -255,6 +274,7 @@ async fn page(
     Ok(render(&SetupPage {
         step,
         steps: STEPS,
+        notes: STEP_NOTES,
         user: a.0.username.clone(),
         msg,
         err,

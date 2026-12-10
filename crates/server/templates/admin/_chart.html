@@ -1,0 +1,47 @@
+{% macro bars(ch, caption, col) %}
+<figure class="ov-chart" data-chart>
+  <div class="ov-plot">
+    <span class="ov-ymax" aria-hidden="true">{{ ch.max }}</span>
+    <svg viewBox="0 0 {{ ch.w }} 100" preserveAspectRatio="none" role="img" aria-label="{{ ch.summary }}" focusable="false">
+      <line class="ov-grid" x1="0" x2="{{ ch.w }}" y1="0.5" y2="0.5" vector-effect="non-scaling-stroke"/>
+      <line class="ov-grid" x1="0" x2="{{ ch.w }}" y1="25" y2="25" vector-effect="non-scaling-stroke"/>
+      <line class="ov-grid" x1="0" x2="{{ ch.w }}" y1="50" y2="50" vector-effect="non-scaling-stroke"/>
+      <line class="ov-grid" x1="0" x2="{{ ch.w }}" y1="75" y2="75" vector-effect="non-scaling-stroke"/>
+      {% for b in ch.bars %}<rect class="{{ b.class }}" x="{{ b.x }}" y="{{ b.y }}" width="6" height="{{ b.h }}" data-tip="{{ b.tip }}"><title>{{ b.tip }}</title></rect>{% endfor %}
+    </svg>
+  </div>
+  <div class="ov-ticks" aria-hidden="true">{% for t in ch.ticks %}<span>{{ t }}</span>{% endfor %}</div>
+  <figcaption class="ov-readout" aria-hidden="true" data-default="{{ ch.summary }}">{{ ch.summary }}</figcaption>
+  <table class="sr-only">
+    <caption>{{ caption }}</caption>
+    <thead><tr><th scope="col">{{ col }}</th><th scope="col" class="num">Plays</th></tr></thead>
+    <tbody>{% for r in ch.rows %}<tr><th scope="row">{{ r.0 }}</th><td class="num">{{ r.1 }}</td></tr>{% endfor %}</tbody>
+  </table>
+</figure>
+{% endmacro %}
+
+{% macro tiles(list) %}
+<div class="stats ov-tiles">
+{% for s in list %}
+  {% if s.href.is_empty() %}<div class="stat{% if s.accent %} accent{% endif %}">{% else %}<a class="stat ov-stat-link{% if s.accent %} accent{% endif %}" href="{{ s.href }}">{% endif %}
+    <div class="stat-label"><span class="stat-icon"><span class="i i-{{ s.icon }}" aria-hidden="true"></span></span>{{ s.label }}{% if let Some(t) = s.trend %}<span class="trend ov-trend {{ t.class }}" title="Compared with the previous period">{{ t.text }}</span>{% endif %}</div>
+    <div class="stat-value">{{ s.value }}</div>
+    <div class="stat-sub">{{ s.sub }}</div>
+  {% if s.href.is_empty() %}</div>{% else %}</a>{% endif %}
+{% endfor %}
+</div>
+{% endmacro %}
+
+{% macro ranked(list, empty) %}
+{% if list.is_empty() %}<p class="ov-none">{{ empty }}</p>{% else %}
+<ol class="ov-bars ov-ranked">
+{% for s in list %}<li>
+  <span class="ov-rank" aria-hidden="true">{{ loop.index }}</span>
+  <div class="ov-bar-main">
+    <div class="ov-bar-text">{% if s.href.is_empty() %}<span class="ov-bar-name">{{ s.name }}</span>{% else %}<a class="ov-bar-name" href="{{ s.href }}">{{ s.name }}</a>{% endif %}{% if !s.sub.is_empty() %}<span class="ov-bar-sub">{{ s.sub }}</span>{% endif %}</div>
+    <div class="meter" data-value="{{ s.pct }}" aria-label="{{ s.name }}: {{ s.count }} plays"></div>
+  </div>
+  <span class="ov-bar-val">{{ s.count }}</span>
+</li>{% endfor %}
+</ol>{% endif %}
+{% endmacro %}

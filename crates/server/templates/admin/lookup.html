@@ -1,60 +1,92 @@
 {% extends "admin/base.html" %}
 {% block title %}Look up {{ t.title }}{% endblock %}
 {% block content %}
-<div class="crumbs"><a href="/admin/library">Library</a> / <a href="/admin/library/album/{{ t.album_id }}">{{ t.album }}</a> / <a href="/admin/library/track/{{ t.id }}">{{ t.title }}</a> /</div>
-<h1>Look up online</h1>
-<p class="small muted"><span class="path mono">{{ t.path }}</span> · {{ duration }}</p>
-<form class="toolbar wrap" method="get" action="/admin/meta/track/{{ t.id }}">
-  <input type="text" name="title" value="{{ q_title }}" placeholder="Title" aria-label="Title" required>
-  <input type="text" name="artist" value="{{ q_artist }}" placeholder="Artist" aria-label="Artist">
-  <input type="text" name="album" value="{{ q_album }}" placeholder="Album" aria-label="Album">
-  <button type="submit">Search</button>
+<ol class="breadcrumbs"><li><a href="/admin/library">Library</a></li><li><a href="/admin/library/album/{{ t.album_id }}">{{ t.album }}</a></li><li><a href="/admin/library/track/{{ t.id }}">{{ t.title }}</a></li><li><span aria-current="page">Look up online</span></li></ol>
+<div class="page-header">
+  <div class="lib-title">
+    {% if let Some(cv) = t.cover %}<img class="thumb lg" src="/api/v1/covers/{{ cv }}?size=128" alt="">{% else %}<span class="thumb lg lib-ph" aria-hidden="true"></span>{% endif %}
+    <div>
+      <p class="eyebrow">Online lookup</p>
+      <h1>Look up online</h1>
+      <p class="page-desc">{{ t.title }} · {{ t.artist }} · {{ t.album }} · {{ duration }}</p>
+      <p class="small subtle mono path mb-0">{{ t.path }}</p>
+    </div>
+  </div>
+  <div class="page-actions"><a class="btn" href="/admin/library/track/{{ t.id }}"><span class="i i-edit" aria-hidden="true"></span>Edit tags by hand</a></div>
+</div>
+
+<form class="panel lib-qform" method="get" action="/admin/meta/track/{{ t.id }}">
+  <div class="panel-body">
+    <div class="lib-qgrid">
+      <div class="field"><label for="q-title">Title</label><input id="q-title" type="text" name="title" value="{{ q_title }}" required autocomplete="off"></div>
+      <div class="field"><label for="q-artist">Artist</label><input id="q-artist" type="text" name="artist" value="{{ q_artist }}" autocomplete="off"></div>
+      <div class="field"><label for="q-album">Album</label><input id="q-album" type="text" name="album" value="{{ q_album }}" autocomplete="off"></div>
+      <div class="field lib-qbtn"><button type="submit"><span class="i i-search" aria-hidden="true"></span>Search again</button></div>
+    </div>
+    <p class="field-hint mb-0">Searches MusicBrainz, iTunes and Deezer. Leave artist or album empty to search more widely.</p>
+  </div>
 </form>
-{% if let Some(e) = error %}<div class="flash err" role="status"><span class="flash-icon" aria-hidden="true"></span><span>{{ e }}</span></div>{% endif %}
-<div id="lookup">
+{% if let Some(e) = error %}<div class="callout warn" role="alert"><span class="callout-icon" aria-hidden="true"></span><div><strong class="callout-title">{% if cands.is_empty() %}No candidates{% else %}Some sources failed{% endif %}</strong><p>{{ e }}</p></div></div>{% endif %}
+
+<div id="lookup" class="lib-lookup{% if picked.is_none() %} solo{% endif %}">
 {% if !cands.is_empty() %}
-<h2>Candidates</h2>
-<table class="cands">
-<thead><tr><th></th><th>Title</th><th>Artist</th><th>Album</th><th class="num">Year</th><th class="num">#</th><th>Genre</th><th class="num">Length</th><th>Source</th><th class="num">Score</th><th></th></tr></thead>
-<tbody>
-{% for c in cands %}<tr{% if c.on %} class="sel"{% endif %}>
-<td>{% if !c.cover.is_empty() %}<img class="thumb" src="/admin/meta/cover?key={{ c.cover }}" alt="" loading="lazy">{% else %}<div class="thumb"></div>{% endif %}</td>
-<td>{{ c.title }}</td><td>{{ c.artist }}</td><td>{{ c.album }}</td>
-<td class="num">{{ c.year }}</td><td class="num">{{ c.no }}</td><td class="muted">{{ c.genre }}</td>
-<td class="num muted">{{ c.length }}</td><td><span class="badge">{{ c.source }}</span></td><td class="num">{{ c.score }}</td>
-<td class="actions">{% if c.on %}<span class="badge ok">selected</span>{% else %}<a class="btn sm" href="{{ c.href }}" hx-get="{{ c.href }}" hx-target="#lookup" hx-select="#lookup" hx-swap="outerHTML" hx-push-url="true">Preview</a>{% endif %}</td>
-</tr>
-{% endfor %}
-</tbody>
-</table>
+<section class="lib-cands-col">
+  <div class="section-head mt-0"><h2>Candidates <span class="count">{{ cands.len() }}</span></h2><span class="muted small">Best match first</span></div>
+  <ul class="lib-cands" role="list">
+  {% for c in cands %}<li class="lib-cand{% if c.on %} on{% endif %}">
+    {% if !c.cover.is_empty() %}<img class="thumb" src="/admin/meta/cover?key={{ c.cover }}" alt="" loading="lazy">{% else %}<span class="thumb lib-ph" aria-hidden="true"></span>{% endif %}
+    <div class="lib-cand-main">
+      <p class="lib-cand-title">{{ c.title }}</p>
+      <p class="lib-cand-sub">{{ c.artist }}{% if !c.album.is_empty() %} · {{ c.album }}{% endif %}</p>
+      <div class="lib-cand-meta">
+        <span class="badge plain info">{{ c.source }}</span>
+        {% if !c.year.is_empty() %}<span class="pill">{{ c.year }}</span>{% endif %}
+        {% if !c.no.is_empty() %}<span class="pill">#{{ c.no }}</span>{% endif %}
+        {% if !c.genre.is_empty() %}<span class="pill">{{ c.genre }}</span>{% endif %}
+        {% if !c.length.is_empty() %}<span class="pill{% if c.len_ok %} ok{% endif %}" title="{% if c.len_ok %}Same length as the file{% else %}Length of the candidate{% endif %}">{% if c.len_ok %}<span class="i i-check sm" aria-hidden="true"></span>{% endif %}{{ c.length }}</span>{% endif %}
+      </div>
+    </div>
+    <div class="lib-cand-side">
+      <div class="lib-score" title="Match score {{ c.score }} of 100"><span class="num">{{ c.score }}%</span><div class="meter {{ c.level }}" data-value="{{ c.score }}" aria-label="Match score"></div></div>
+      {% if c.on %}<span class="badge ok">Selected</span>{% else %}<a class="btn sm" href="{{ c.href }}" hx-get="{{ c.href }}" hx-target="#lookup" hx-select="#lookup" hx-swap="outerHTML" hx-push-url="true" hx-indicator="closest .lib-cand, #lookup">Preview<span class="spinner sm htmx-indicator" aria-hidden="true"></span></a>{% endif %}
+    </div>
+  </li>
+  {% endfor %}
+  </ul>
+</section>
 {% endif %}
 {% if let Some(p) = picked %}
-<h2>Changes</h2>
-<form method="post" action="/admin/meta/track/{{ t.id }}/apply">
+<form class="panel lib-changes" id="lib-changes" method="post" action="/admin/meta/track/{{ t.id }}/apply">
 <input type="hidden" name="rec" value="{{ p.recording_id }}">
 <input type="hidden" name="rel" value="{{ p.release_id.clone().unwrap_or_default() }}">
-<table class="diff">
-<thead><tr><th class="cb">Apply</th><th>Field</th><th>Current</th><th></th><th>New</th></tr></thead>
+<div class="panel-head">
+  <div><h2>Compare and apply</h2><p>Changed fields are selected. Untick anything you want to keep.</p></div>
+  <span class="badge info plain">{{ p.source.label() }}</span>
+</div>
+<table class="responsive lib-diff">
+<thead><tr><th class="cb" scope="col">Apply</th><th scope="col">Field</th><th scope="col">Current</th><th scope="col" data-label=""><span class="sr-only">becomes</span></th><th scope="col">Proposed</th></tr></thead>
 <tbody>
 {% for r in rows %}<tr{% if r.changed %} class="chg"{% endif %}>
-<td class="cb"><input type="checkbox" name="field" value="{{ r.key }}"{% if r.changed %} checked{% endif %} aria-label="Apply {{ r.label }}"></td>
-<td class="muted">{{ r.label }}</td>
-<td>{% if r.current.is_empty() %}<span class="muted">—</span>{% else %}{{ r.current }}{% endif %}</td>
-<td class="muted">→</td>
-<td>{% if r.new.is_empty() %}<span class="muted">—</span>{% else %}{{ r.new }}{% endif %}</td>
+<td class="cb" data-label=""><input type="checkbox" name="field" value="{{ r.key }}"{% if r.changed %} checked{% endif %} aria-label="Apply {{ r.label }}"></td>
+<td class="lib-diff-field" data-label="">{{ r.label }}{% if !r.changed %} <span class="pill">same</span>{% endif %}</td>
+<td class="lib-old">{% if r.current.is_empty() %}<span class="subtle">—</span>{% else %}{{ r.current }}{% endif %}</td>
+<td class="lib-arrow" data-label="" aria-hidden="true">→</td>
+<td class="lib-new">{% if r.new.is_empty() %}<span class="subtle">—</span>{% else %}{{ r.new }}{% endif %}</td>
 </tr>
 {% endfor %}
-<tr class="chg">
-<td class="cb"><input type="checkbox" name="field" value="cover"{% if t.cover.is_none() %} checked{% endif %} aria-label="Apply cover"></td>
-<td class="muted">Cover</td>
-<td>{% if let Some(cv) = t.cover %}<img class="thumb lg" src="/api/v1/covers/{{ cv }}?size=128" alt="current cover">{% else %}<span class="muted">none</span>{% endif %}</td>
-<td class="muted">→</td>
-<td>{% if let Some(nc) = new_cover %}<img class="thumb lg" src="/admin/meta/cover?key={{ nc }}" alt="new cover">{% else %}<span class="muted">none</span>{% endif %}</td>
+<tr class="chg lib-cover-row">
+<td class="cb" data-label=""><input type="checkbox" name="field" value="cover"{% if t.cover.is_none() %} checked{% endif %} aria-label="Apply cover"></td>
+<td class="lib-diff-field" data-label="">Cover</td>
+<td class="lib-old">{% if let Some(cv) = t.cover %}<img class="thumb lg" src="/api/v1/covers/{{ cv }}?size=128" alt="current cover">{% else %}<span class="thumb lg lib-ph lib-none" aria-label="no cover"></span>{% endif %}</td>
+<td class="lib-arrow" data-label="" aria-hidden="true">→</td>
+<td class="lib-new">{% if let Some(nc) = new_cover %}<img class="thumb lg" src="/admin/meta/cover?key={{ nc }}" alt="new cover">{% else %}<span class="subtle">No artwork found</span>{% endif %}</td>
 </tr>
 </tbody>
 </table>
-<p class="mt"><button class="primary" type="submit">Apply selected fields</button>
-<span class="muted small">&nbsp; Writable files get the tags and cover written in; read-only files keep them in the library database.</span></p>
+<div class="panel-foot">
+  <span class="muted small">Writable files get the tags and cover written in; read-only files keep them in the library database.</span>
+  <button class="primary" type="submit"><span class="i i-check" aria-hidden="true"></span>Apply selected fields</button>
+</div>
 </form>
 {% endif %}
 </div>

@@ -1,14 +1,34 @@
 {% extends "admin/base.html" %}
 {% block title %}{{ album.title }}{% endblock %}
 {% block content %}
-<div class="crumbs"><a href="/admin/library">Library</a> / <a href="/admin/library/artist/{{ artist_id }}">{{ album.artist }}</a> /</div>
-<div class="head">
-  {% if let Some(cv) = album.cover %}<img class="cover-lg" src="/api/v1/covers/{{ cv }}?size=256" alt="">{% else %}<div class="cover-lg"></div>{% endif %}
-  <div>
+<ol class="breadcrumbs"><li><a href="/admin/library">Library</a></li><li><a href="/admin/library/artist/{{ album.artist_id }}">{{ album.artist }}</a></li><li><span aria-current="page">{{ album.title }}</span></li></ol>
+<div class="lib-hero">
+  {% if let Some(cv) = album.cover %}<img class="lib-hero-art" src="/api/v1/covers/{{ cv }}?size=512" alt="Cover of {{ album.title }}">{% else %}<span class="lib-hero-art lib-ph" aria-hidden="true"></span>{% endif %}
+  <div class="lib-hero-text">
+    <p class="eyebrow">Album</p>
     <h1>{{ album.title }}</h1>
-    <div class="muted">{{ album.artist }}{% if !album.year.is_empty() %} · {{ album.year }}{% endif %} · {{ album.tracks }} tracks</div>
-    {% if online %}<p class="mt"><a class="btn" href="/admin/meta/album/{{ album.id }}">Look up album online</a></p>{% endif %}
+    <p class="lib-by"><a href="/admin/library/artist/{{ album.artist_id }}">{{ album.artist }}</a>{% if !album.year.is_empty() %} · {{ album.year }}{% endif %}{% if !album.genre.is_empty() %} · {{ album.genre }}{% endif %}</p>
+    <div class="lib-meta">
+      <span><b>{{ album.tracks }}</b> {% if album.tracks == 1 %}track{% else %}tracks{% endif %}</span>
+      <span>{{ playtime }}</span>
+      <span>{{ size }}</span>
+      {% if !formats.is_empty() %}<span>{{ formats }}</span>{% endif %}
+      <span>Added {{ album.added }}</span>
+    </div>
+    <div class="cluster lib-hero-actions">
+      {% if online %}<a class="btn primary" href="/admin/meta/album/{{ album.id }}" data-lib-slow><span class="i i-globe" aria-hidden="true"></span>Look up album online</a>{% endif %}
+      {% if let Some(h) = folder %}<a class="btn" href="{{ h }}"><span class="i i-folder" aria-hidden="true"></span>Open folder</a>{% endif %}
+    </div>
   </div>
 </div>
-{% let show_album = false %}{% include "admin/_tracks.html" %}
+{% if album.cover.is_none() || album.year.is_empty() || album.genre.is_empty() %}
+<div class="callout warn small">
+  <span class="callout-icon" aria-hidden="true"></span>
+  <div><strong class="callout-title">Incomplete album</strong><p>This album has no {% if album.cover.is_none() %}cover{% if album.year.is_empty() || album.genre.is_empty() %}, {% endif %}{% endif %}{% if album.year.is_empty() %}year{% if album.genre.is_empty() %}, {% endif %}{% endif %}{% if album.genre.is_empty() %}genre{% endif %}.{% if online %} Look it up online to fill in tags and artwork for all tracks at once.{% else %} Edit the tracks' tags to fill it in.{% endif %}</p></div>
+</div>
+{% endif %}
+<div class="section-head"><h2>Tracks <span class="count">{{ tracks.len() }}</span></h2></div>
+{% if tracks.is_empty() %}
+<div class="empty-state"><div class="empty-icon"><span class="i i-note" aria-hidden="true"></span></div><p class="empty-title">No tracks</p></div>
+{% else %}{% let show_album = false %}{% include "admin/_tracks.html" %}{% endif %}
 {% endblock %}

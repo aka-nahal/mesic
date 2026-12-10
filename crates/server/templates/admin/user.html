@@ -1,56 +1,186 @@
 {% extends "admin/base.html" %}
 {% block title %}{{ username }}{% endblock %}
 {% block content %}
-<div class="crumbs"><a href="/admin/users">Users</a> /</div>
-<h1>{{ username }} {% if me %}<span class="badge">you</span> {% endif %}{% if admin %}<span class="badge acc">admin</span>{% else %}<span class="badge">user</span>{% endif %}
-{% if downloads %}<span class="badge ok">downloads enabled</span>{% else %}<span class="badge bad">downloads disabled</span>{% endif %}</h1>
+<ol class="breadcrumbs"><li><a href="/admin/users">Users</a></li><li><span aria-current="page">{{ username }}</span></li></ol>
 
-<div class="cards">
-  <div class="card"><div class="label">Plays</div><div class="value">{{ stats.plays }}</div><div class="sub">{{ stats.plays_30d }} in the last 30 days</div></div>
-  <div class="card"><div class="label">Minutes listened</div><div class="value">{{ stats.minutes }}</div><div class="sub">{{ stats.skips }} skips</div></div>
-  <div class="card"><div class="label">Last played</div><div class="value small">{{ stats.last_played }}</div></div>
+<div class="page-header ppl-profile">
+  <div class="ppl-profile-id">
+    <span class="avatar xl h{{ hue }}" aria-hidden="true">{{ initial }}</span>
+    <div>
+      <h1>{{ username }}</h1>
+      <div class="cluster ppl-badges">
+        {% if me %}<span class="badge plain">you</span>{% endif %}
+        {% if admin %}<span class="badge acc">admin</span>{% else %}<span class="badge plain">user</span>{% endif %}
+        {% if disabled %}<span class="badge bad">suspended</span>{% else %}<span class="badge ok">active</span>{% endif %}
+        {% if downloads %}<span class="badge ok">downloads enabled</span>{% else %}<span class="badge warn">downloads disabled</span>{% endif %}
+        {% if has_subsonic %}<span class="badge info">Subsonic</span>{% endif %}
+      </div>
+      <p class="page-desc">Joined {{ created }} · last active <span title="{{ last_active_full }}">{{ last_active }}</span></p>
+    </div>
+  </div>
+  <div class="page-actions">
+    {% if !me %}
+    <form method="post" action="/admin/users/{{ id }}/role"><input type="hidden" name="back" value="user"><input type="hidden" name="tab" value="{{ tab }}"><input type="hidden" name="role" value="{% if admin %}user{% else %}admin{% endif %}"><button type="submit">{% if admin %}Make user{% else %}Make admin{% endif %}</button></form>
+    {% endif %}
+    <a class="btn primary" href="?tab=access#access" data-tab-link="access"><span class="i i-key" aria-hidden="true"></span>Password &amp; access</a>
+  </div>
 </div>
 
-<h2>Devices</h2>
-<p class="muted small">Offline downloads lock when a device hasn't checked in for {{ checkin_days }} days, or at its next check-in after it is revoked.</p>
-<table>
-<thead><tr><th>Device</th><th>Platform</th><th>Registered</th><th>Last seen</th><th>Last check-in</th><th>Status</th><th></th></tr></thead>
-<tbody>
-{% for d in devices %}<tr>
-<td>{{ d.name }}</td><td class="muted">{{ d.platform }}</td>
-<td class="muted small">{{ d.created }}</td><td class="muted small">{{ d.last_seen }}</td><td class="muted small">{{ d.last_checkin }}</td>
-<td>{% if d.revoked %}<span class="badge bad">revoked</span>{% else if d.expired %}<span class="badge warn">check-in overdue</span>{% else %}<span class="badge ok">active</span>{% endif %}</td>
-<td class="actions">{% if !d.revoked %}<form method="post" action="/admin/devices/{{ d.id }}/revoke" data-confirm="Revoke {{ d.name }}? It is signed out and its downloads lock."><button class="sm danger" type="submit">Revoke</button></form>{% endif %}</td>
-</tr>
-{% else %}<tr><td colspan="7" class="empty">No devices yet.</td></tr>
-{% endfor %}
-</tbody>
-</table>
+{% if disabled %}
+<div class="callout bad ppl-callout"><span class="callout-icon" aria-hidden="true"></span><div><strong class="callout-title">This account is suspended</strong><p>{{ username }} can't sign in to the apps, the web player or Subsonic clients. Their playlists and history are kept.</p></div>
+<form method="post" action="/admin/users/{{ id }}/status"><input type="hidden" name="back" value="user"><input type="hidden" name="tab" value="{{ tab }}"><input type="hidden" name="enabled" value="1"><button class="sm" type="submit">Restore access</button></form></div>
+{% endif %}
 
-<div class="split mt">
-  <div>
-    <h2>Top artists</h2>
-    {% if stats.top_artists.is_empty() %}<div class="box empty">No plays yet.</div>{% else %}<ol class="toplist">{% for t in stats.top_artists %}<li>{{ t.name }} <span>{{ t.plays }} plays</span></li>{% endfor %}</ol>{% endif %}
-    <h2>Top tracks</h2>
-    {% if stats.top_tracks.is_empty() %}<div class="box empty">No plays yet.</div>{% else %}<ol class="toplist">{% for t in stats.top_tracks %}<li>{{ t.name }} <span>{{ t.plays }} plays</span></li>{% endfor %}</ol>{% endif %}
-  </div>
-  <div>
-    <h2>Account</h2>
-    <form class="box" method="post" action="/admin/users/{{ id }}/password">
-      <div class="field"><label for="pw">New password</label><input id="pw" type="password" name="password" required minlength="4" autocomplete="new-password"></div>
-      <button type="submit">Reset password</button>
-      <p class="muted small mt">Signs the user out of all apps and sessions.</p>
-    </form>
-    <div class="box">
-      <h2 class="first">Subsonic app password</h2>
-      <p class="muted small">Used by Subsonic apps (Feishin, Symfonium, …) for token login with username <b>{{ username }}</b>.
-      {% if has_subsonic %}<span class="badge ok">set</span>{% else %}<span class="badge">not set</span>{% endif %}</p>
-      {% if let Some(pw) = new_subsonic %}<div class="secret"><div class="small muted">Copy it now; it is not shown again:</div><code class="mono">{{ pw }}</code></div>{% endif %}
-      <form method="post" action="/admin/users/{{ id }}/subsonic" class="mt"><input type="hidden" name="action" value="generate"><button type="submit">{% if has_subsonic %}Generate new{% else %}Generate{% endif %}</button></form>
-      <form method="post" action="/admin/users/{{ id }}/subsonic" class="mt inline"><input type="hidden" name="action" value="set"><input type="password" name="password" minlength="8" maxlength="128" placeholder="or set one (8+ chars)" autocomplete="new-password" required aria-label="Subsonic app password"><button class="sm" type="submit">Set</button></form>
-      {% if has_subsonic %}<form method="post" action="/admin/users/{{ id }}/subsonic" class="mt" data-confirm="Clear the Subsonic app password? Apps using token login stop working."><input type="hidden" name="action" value="clear"><button class="sm danger" type="submit">Clear</button></form>{% endif %}
+<div class="stats ppl-4">
+  <div class="stat accent"><div class="stat-label"><span class="stat-icon"><span class="i i-play" aria-hidden="true"></span></span>Plays</div><div class="stat-value">{{ stats.plays }}</div><div class="stat-sub">{{ stats.plays_30d }} in the last 30 days</div></div>
+  <div class="stat"><div class="stat-label"><span class="stat-icon"><span class="i i-clock" aria-hidden="true"></span></span>Minutes listened</div><div class="stat-value">{{ stats.minutes }}</div><div class="stat-sub">{{ listened }} in total</div></div>
+  <div class="stat"><div class="stat-label"><span class="stat-icon"><span class="i i-arrow-right" aria-hidden="true"></span></span>Skip rate</div><div class="stat-value">{{ skip_rate }}%</div><div class="stat-sub">{{ stats.skips }} skips</div></div>
+  <div class="stat"><div class="stat-label"><span class="stat-icon"><span class="i i-device" aria-hidden="true"></span></span>Devices</div><div class="stat-value">{{ active_devices }}</div><div class="stat-sub">signed in · {{ devices.len() }} registered in total</div></div>
+</div>
+
+<div data-tabs data-tabs-initial="{{ tab }}">
+<nav class="tabs" role="tablist" aria-label="User sections">
+  <a role="tab" id="t-overview" href="#overview" aria-controls="overview"{% if tab == "overview" %} class="on" aria-selected="true"{% else %} aria-selected="false"{% endif %}><span class="i i-stats" aria-hidden="true"></span>Listening</a>
+  <a role="tab" id="t-devices" href="#devices" aria-controls="devices"{% if tab == "devices" %} class="on" aria-selected="true"{% else %} aria-selected="false"{% endif %}><span class="i i-device" aria-hidden="true"></span>Devices <span class="count">{{ devices.len() }}</span></a>
+  <a role="tab" id="t-access" href="#access" aria-controls="access"{% if tab == "access" %} class="on" aria-selected="true"{% else %} aria-selected="false"{% endif %}><span class="i i-lock" aria-hidden="true"></span>Access</a>
+</nav>
+
+<section class="ppl-tabpanel{% if tab == "overview" %} on{% endif %}" id="overview" role="tabpanel" aria-labelledby="t-overview" tabindex="-1">
+  <section class="panel">
+    <div class="panel-head"><div><h2>Last 30 days</h2><p>Plays per day{% if busiest > 0 %}; the busiest day had {{ busiest }}{% endif %}. Last play: {{ stats.last_played }}.</p></div><span class="badge plain">{{ stats.plays_30d }} plays</span></div>
+    <div class="panel-body">
+      {% if stats.plays_30d == 0 %}
+      <div class="empty-state bare"><div class="empty-icon"><span class="i i-stats" aria-hidden="true"></span></div><p class="empty-title">Nothing played recently</p><p class="empty-text">Plays from the apps, the web player and Subsonic clients show up here.</p></div>
+      {% else %}
+      <figure class="ppl-chart">
+        <svg viewBox="0 0 300 100" preserveAspectRatio="none" role="img" aria-label="Plays per day over the last 30 days, up to {{ busiest }} a day">
+          {% for d in days %}<rect class="{% if d.plays > 0 %}on{% endif %}" x="{{ d.x }}" y="{{ d.y }}" width="8" height="{{ d.h }}" rx="1.5"><title>{{ d.day }}: {{ d.plays }} play{% if d.plays != 1 %}s{% endif %}</title></rect>{% endfor %}
+        </svg>
+        <figcaption class="ppl-chart-axis">{% if let Some(f) = days.first() %}<span>{{ f.day }}</span>{% endif %}<span>today</span></figcaption>
+      </figure>
+      {% endif %}
     </div>
-    <form method="post" action="/admin/users/{{ id }}/downloads"><input type="hidden" name="enabled" value="{% if downloads %}0{% else %}1{% endif %}"><button type="submit">{% if downloads %}Disable downloads{% else %}Enable downloads{% endif %}</button></form>
+  </section>
+
+  <div class="grid-2">
+    <section class="panel">
+      <div class="panel-head"><div><h2>Top artists</h2><p>All time, by plays</p></div></div>
+      {% if stats.top_artists.is_empty() %}<div class="empty-state bare ppl-sm"><p class="empty-text">No plays yet.</p></div>{% else %}
+      <ol class="ppl-rank">{% for t in stats.top_artists %}<li><span class="ppl-rank-n">{{ loop.index }}</span><span class="ppl-rank-main"><span class="ppl-rank-name">{{ t.name }}</span><span class="meter" data-value="{{ t.pct }}" aria-label="{{ t.plays }} plays"></span></span><span class="ppl-rank-v">{{ t.plays }}</span></li>{% endfor %}</ol>
+      {% endif %}
+    </section>
+    <section class="panel">
+      <div class="panel-head"><div><h2>Top tracks</h2><p>All time, by plays</p></div></div>
+      {% if stats.top_tracks.is_empty() %}<div class="empty-state bare ppl-sm"><p class="empty-text">No plays yet.</p></div>{% else %}
+      <ol class="ppl-rank">{% for t in stats.top_tracks %}<li><span class="ppl-rank-n">{{ loop.index }}</span><span class="ppl-rank-main"><span class="ppl-rank-name">{{ t.name }}</span><span class="meter" data-value="{{ t.pct }}" aria-label="{{ t.plays }} plays"></span></span><span class="ppl-rank-v">{{ t.plays }}</span></li>{% endfor %}</ol>
+      {% endif %}
+    </section>
   </div>
+
+  <section class="panel">
+    <div class="panel-head"><div><h2>Playlists</h2><p>{{ playlist_count }} playlist{% if playlist_count != 1 %}s{% endif %} owned by {{ username }}</p></div>{% if playlist_count > 0 %}<a class="btn sm ghost" href="/admin/playlists?q={{ username|urlencode }}">View all<span class="i i-arrow-right" aria-hidden="true"></span></a>{% endif %}</div>
+    {% if playlists.is_empty() %}<div class="empty-state bare ppl-sm"><p class="empty-text">No playlists yet.</p></div>{% else %}
+    <ul class="ppl-list">{% for p in playlists %}<li><span class="ppl-list-icon"><span class="i i-playlists" aria-hidden="true"></span></span><span class="ppl-list-name truncate">{{ p.name }}</span><span class="badge plain kind-{{ p.kind }}">{{ p.kind }}</span><span class="muted small num">{{ p.tracks }} track{% if p.tracks != 1 %}s{% endif %}</span></li>{% endfor %}</ul>
+    {% endif %}
+  </section>
+</section>
+
+<section class="ppl-tabpanel{% if tab == "devices" %} on{% endif %}" id="devices" role="tabpanel" aria-labelledby="t-devices" tabindex="-1">
+  <div class="callout"><span class="callout-icon" aria-hidden="true"></span><div><p>Offline downloads lock when a device hasn't checked in for {{ checkin_days }} days, or at its next check-in after it is revoked. Revoking signs the device out.</p></div></div>
+  {% if devices.is_empty() %}
+  <div class="empty-state"><div class="empty-icon"><span class="i i-device" aria-hidden="true"></span></div><p class="empty-title">No devices yet</p><p class="empty-text">Devices appear when {{ username }} signs in to a Mesic app.</p></div>
+  {% else %}
+  <table class="responsive ppl-table">
+  <thead><tr><th scope="col">Device</th><th scope="col">Status</th><th scope="col">Last seen</th><th scope="col">Last check-in</th><th scope="col">Registered</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead>
+  <tbody>
+  {% for d in devices %}<tr{% if d.revoked %} class="muted"{% endif %}>
+  <td><span class="ppl-device"><span class="ppl-list-icon"><span class="i i-{{ d.icon() }}" aria-hidden="true"></span></span><span class="ppl-user-text"><span class="ppl-name">{{ d.name }}</span><span class="ppl-meta">{% if d.platform.is_empty() %}unknown platform{% else %}{{ d.platform }}{% endif %}</span></span></span></td>
+  <td>{% if d.revoked %}<span class="badge bad">revoked</span>{% else if d.expired %}<span class="badge warn">check-in overdue</span>{% else %}<span class="badge ok">active</span>{% endif %}</td>
+  <td class="small"><span title="{{ d.last_seen }}">{{ d.seen_ago }}</span></td>
+  <td class="small"><span title="{{ d.last_checkin }}">{{ d.checkin_ago }}</span></td>
+  <td class="small muted"><span title="{{ d.created }}">{{ d.created_day }}</span></td>
+  <td class="actions">{% if !d.revoked %}<form method="post" action="/admin/devices/{{ d.id }}/revoke" data-confirm="Revoke {{ d.name }}? It is signed out and its downloads lock." data-confirm-title="Revoke device"><button class="sm danger" type="submit">Revoke</button></form>{% endif %}</td>
+  </tr>
+  {% endfor %}
+  </tbody>
+  </table>
+  {% endif %}
+</section>
+
+<section class="ppl-tabpanel{% if tab == "access" %} on{% endif %}" id="access" role="tabpanel" aria-labelledby="t-access" tabindex="-1">
+  <div class="grid-2 ppl-access">
+    <section class="panel">
+      <div class="panel-head"><div><h2>Subsonic app password</h2><p>For Subsonic apps (Feishin, Symfonium, …) using token login as <b>{{ username }}</b>.</p></div>{% if has_subsonic %}<span class="badge ok">set</span>{% else %}<span class="badge plain">not set</span>{% endif %}</div>
+      <div class="panel-body stack">
+        {% if let Some(pw) = new_subsonic %}
+        <div class="secret ppl-secret" role="status">
+          <div class="small"><strong>Copy it now; it is not shown again.</strong></div>
+          <div class="copy-row"><code class="mono" id="new-subsonic">{{ pw }}</code><button class="btn sm" type="button" data-copy="new-subsonic"><span class="i i-copy" aria-hidden="true"></span>Copy</button></div>
+        </div>
+        {% endif %}
+        <form method="post" action="/admin/users/{{ id }}/subsonic"><input type="hidden" name="action" value="generate"><button type="submit"{% if !has_subsonic %} class="primary"{% endif %}><span class="i i-bolt" aria-hidden="true"></span>{% if has_subsonic %}Generate new{% else %}Generate{% endif %}</button></form>
+        <form method="post" action="/admin/users/{{ id }}/subsonic">
+          <input type="hidden" name="action" value="set">
+          <label for="sp">Or choose one</label>
+          <div class="input-group"><input id="sp" type="password" name="password" minlength="8" maxlength="128" placeholder="8 to 128 characters" autocomplete="new-password" required><button type="submit">Set</button></div>
+        </form>
+        {% if has_subsonic %}<form method="post" action="/admin/users/{{ id }}/subsonic" data-confirm="Clear the Subsonic app password? Apps using token login stop working." data-confirm-title="Clear app password"><input type="hidden" name="action" value="clear"><button class="sm danger" type="submit">Clear app password</button></form>{% endif %}
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="panel-head"><div><h2>Password</h2><p>Set a new sign-in password for {{ username }}.</p></div></div>
+      <form method="post" action="/admin/users/{{ id }}/password">
+        <div class="panel-body">
+          <div class="field mb-0">
+            <label for="pw">New password</label>
+            <div class="input-group">
+              <input id="pw" type="password" name="password" required minlength="4" autocomplete="new-password" aria-describedby="pw-hint">
+              <button class="btn icon" type="button" data-toggle-password="pw" aria-pressed="false" aria-label="Show password"><span class="i i-eye" aria-hidden="true"></span></button>
+            </div>
+            <p class="field-hint" id="pw-hint">At least 4 characters. Signs {% if me %}you{% else %}them{% endif %} out of all apps and sessions.</p>
+          </div>
+        </div>
+        <div class="panel-foot"><button class="btn link small" type="button" data-gen-password="pw">Generate one</button><span class="spacer"></span><button type="submit"{% if me %} data-confirm="Change your own password? You will be signed out and need to log in again." data-confirm-title="Change your password"{% endif %}>Reset password</button></div>
+      </form>
+    </section>
+  </div>
+
+  <section class="panel">
+    <div class="panel-head"><div><h2>Permissions &amp; sessions</h2><p>What {{ username }} can do and where they are signed in.</p></div></div>
+    <div class="panel-body">
+      <div class="setting">
+        <div class="setting-text"><p class="setting-title">Role</p><p class="setting-desc">{% if admin %}Admin: can open this panel and manage users and the library.{% else %}Listener: plays music, makes playlists and shares.{% endif %}</p></div>
+        {% if me %}<span class="muted small">You can't change your own role.</span>{% else %}
+        <form method="post" action="/admin/users/{{ id }}/role"><input type="hidden" name="back" value="user"><input type="hidden" name="role" value="{% if admin %}user{% else %}admin{% endif %}"><button class="sm" type="submit">{% if admin %}Make user{% else %}Make admin{% endif %}</button></form>
+        {% endif %}
+      </div>
+      <div class="setting">
+        <div class="setting-text"><p class="setting-title">Offline downloads</p><p class="setting-desc">{% if downloads %}Allowed. Turning this off locks downloaded files at the next check-in.{% else %}Off: apps can only stream.{% endif %}</p></div>
+        <form method="post" action="/admin/users/{{ id }}/downloads"><input type="hidden" name="back" value="user"><input type="hidden" name="enabled" value="{% if downloads %}0{% else %}1{% endif %}"><button class="sm" type="submit">{% if downloads %}Disable downloads{% else %}Enable downloads{% endif %}</button></form>
+      </div>
+      <div class="setting">
+        <div class="setting-text"><p class="setting-title">Signed in</p><p class="setting-desc">{{ logins.apps }} app login{% if logins.apps != 1 %}s{% endif %} · {{ logins.player }} web player session{% if logins.player != 1 %}s{% endif %}{% if admin %} · {{ logins.admin }} admin panel session{% if logins.admin != 1 %}s{% endif %}{% endif %}.{% if has_subsonic %} Subsonic apps keep working while the app password is set.{% endif %}</p></div>
+        <form method="post" action="/admin/users/{{ id }}/signout" data-confirm="{% if me %}Sign yourself out of every app and browser, including this one?{% else %}Sign {{ username }} out of every app and browser? Their devices stay registered.{% endif %}" data-confirm-title="Sign out everywhere"><button class="sm" type="submit"><span class="i i-logout" aria-hidden="true"></span>Sign out everywhere</button></form>
+      </div>
+    </div>
+  </section>
+
+  {% if !me %}
+  <section class="panel ppl-danger">
+    <div class="panel-head"><div><h2>Danger zone</h2><p>These actions affect {{ username }}'s access and data.</p></div></div>
+    <div class="panel-body">
+      <div class="setting">
+        <div class="setting-text"><p class="setting-title">{% if disabled %}Restore account{% else %}Suspend account{% endif %}</p><p class="setting-desc">{% if disabled %}Let {{ username }} sign in again.{% else %}Blocks every sign-in and ends current sessions. Nothing is deleted.{% endif %}</p></div>
+        <form method="post" action="/admin/users/{{ id }}/status"{% if !disabled %} data-confirm="Suspend {{ username }}? They are signed out everywhere and can't sign in until you restore the account." data-confirm-title="Suspend account" data-confirm-danger{% endif %}><input type="hidden" name="back" value="user"><input type="hidden" name="enabled" value="{% if disabled %}1{% else %}0{% endif %}"><button class="sm{% if !disabled %} danger{% endif %}" type="submit">{% if disabled %}Restore{% else %}Suspend{% endif %}</button></form>
+      </div>
+      <div class="setting">
+        <div class="setting-text"><p class="setting-title">Delete user</p><p class="setting-desc">Removes the account with all playlists, likes, history and devices. This can't be undone.</p></div>
+        <form method="post" action="/admin/users/{{ id }}/delete" data-confirm="Delete {{ username }} and all their playlists, likes and history?" data-confirm-title="Delete user" data-confirm-ok="Delete user"><button class="sm danger" type="submit"><span class="i i-trash" aria-hidden="true"></span>Delete</button></form>
+      </div>
+    </div>
+  </section>
+  {% endif %}
+</section>
 </div>
 {% endblock %}

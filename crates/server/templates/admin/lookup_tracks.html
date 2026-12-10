@@ -1,28 +1,52 @@
 {% extends "admin/base.html" %}
 {% block title %}Look up tracks{% endblock %}
 {% block content %}
-<div class="crumbs"><a href="/admin/library">Library</a> / <a href="/admin/library?missing=1">Missing metadata</a> /</div>
-<h1>Look up selected tracks</h1>
-{% if skipped > 0 %}<div class="flash err" role="status"><span class="flash-icon" aria-hidden="true"></span><span>Only the first 10 tracks were looked up ({{ skipped }} skipped); MusicBrainz allows one request per second.</span></div>{% endif %}
-<form method="post" action="/admin/meta/tracks/apply">
-<table class="diff">
-<thead><tr><th class="cb">Apply</th><th>Current</th><th></th><th>Best match</th><th class="num">Year</th><th class="num">Score</th><th></th></tr></thead>
+<ol class="breadcrumbs"><li><a href="/admin/library">Library</a></li><li><a href="/admin/library?missing=1">Missing metadata</a></li><li><span aria-current="page">Look up selected</span></li></ol>
+<div class="page-header">
+  <div>
+    <p class="eyebrow">Online lookup</p>
+    <h1>Look up selected tracks</h1>
+    <p class="page-desc">The best match for each track. Good matches are ticked; check the rest, or open a track to compare all candidates.</p>
+  </div>
+  <div class="page-actions"><a class="btn" href="/admin/library?missing=1"><span class="i i-arrow-left" aria-hidden="true"></span>Missing metadata</a></div>
+</div>
+{% if skipped > 0 %}<div class="callout warn" role="alert"><span class="callout-icon" aria-hidden="true"></span><div><strong class="callout-title">Only 10 tracks at a time</strong><p>Only the first 10 tracks were looked up ({{ skipped }} skipped); MusicBrainz allows one request per second.</p></div></div>{% endif %}
+{% if rows.is_empty() %}
+<div class="empty-state">
+  <div class="empty-icon"><span class="i i-search" aria-hidden="true"></span></div>
+  <p class="empty-title">No tracks selected</p>
+  <p class="empty-text">Tick some tracks in the missing metadata list, then choose “Look up selected online”.</p>
+  <div class="cluster"><a class="btn primary" href="/admin/library?missing=1">Choose tracks</a></div>
+</div>
+{% else %}
+<form class="panel lib-changes" method="post" action="/admin/meta/tracks/apply">
+<div class="panel-head">
+  <div><h2>Matches <span class="count">{{ rows.len() }}</span></h2><p>Current tags on the left, the best online match on the right.</p></div>
+</div>
+<table class="responsive lib-diff lib-bulkdiff">
+<thead><tr><th class="cb" scope="col"><input type="checkbox" class="select-all" data-group="pick" aria-label="Select all matches"></th><th scope="col">Current</th><th scope="col" data-label=""><span class="sr-only">becomes</span></th><th scope="col">Best match</th><th class="num" scope="col">Score</th><th scope="col" data-label=""><span class="sr-only">Actions</span></th></tr></thead>
 <tbody>
-{% for r in rows %}<tr>
-<td class="cb">{% if !r.pick.is_empty() %}<input type="checkbox" name="pick" value="{{ r.pick }}"{% if r.good %} checked{% endif %} aria-label="Apply to {{ r.title }}">{% endif %}</td>
-<td>{{ r.title }}<div class="muted small">{{ r.artist }} · {{ r.album }}</div></td>
-<td class="muted">→</td>
-<td>{% if r.pick.is_empty() %}<span class="muted">no match</span>{% else %}{{ r.new_title }}<div class="muted small">{{ r.new_artist }} · {{ r.new_album }} · {{ r.source }}</div>{% endif %}</td>
-<td class="num">{{ r.new_year }}</td><td class="num">{{ r.score }}</td>
-<td class="actions"><a class="btn sm" href="/admin/meta/track/{{ r.track_id }}">Details</a></td>
+{% for r in rows %}<tr{% if r.pick.is_empty() %} class="muted"{% endif %}>
+<td class="cb" data-label="">{% if !r.pick.is_empty() %}<input type="checkbox" name="pick" value="{{ r.pick }}"{% if r.good %} checked{% endif %} aria-label="Apply to {{ r.title }}">{% endif %}</td>
+<td class="lib-old" data-label=""><div class="lib-track">{% if let Some(cv) = r.cover %}<img class="thumb" src="/api/v1/covers/{{ cv }}?size=64" alt="" loading="lazy">{% else %}<span class="thumb lib-ph" aria-hidden="true"></span>{% endif %}<div class="lib-track-text"><b>{{ r.title }}</b><div class="muted small">{{ r.artist }} · {{ r.album }}</div></div></div></td>
+<td class="lib-arrow" data-label="" aria-hidden="true">→</td>
+<td class="lib-new" data-label="">{% if r.pick.is_empty() %}<span class="pill warn">no match</span>{% else %}<b>{{ r.new_title }}</b><div class="muted small">{{ r.new_artist }} · {{ r.new_album }}{% if !r.new_year.is_empty() %} · {{ r.new_year }}{% endif %}</div><div class="lib-cand-meta"><span class="badge plain info">{{ r.source }}</span>{% if r.good %}<span class="pill ok">good match</span>{% else %}<span class="pill warn">check this</span>{% endif %}</div>{% endif %}</td>
+<td class="num" data-label="Score">{% if !r.score.is_empty() %}<div class="lib-score"><span class="num">{{ r.score }}%</span><div class="meter {{ r.level }}" data-value="{{ r.score }}" aria-label="Match score"></div></div>{% endif %}</td>
+<td class="actions"><a class="btn sm" href="/admin/meta/track/{{ r.track_id }}" data-lib-slow>Details</a></td>
 </tr>
-{% else %}<tr><td colspan="7" class="empty">No tracks selected.</td></tr>
 {% endfor %}
 </tbody>
 </table>
-<div class="box mt"><span class="muted small">Fields to apply:</span>
-{% for f in fields %}<label class="check inl"><input type="checkbox" name="field" value="{{ f.0 }}" checked> {{ f.1 }}</label>{% endfor %}
+<div class="panel-body lib-fields">
+  <p class="lib-fields-title">Fields to apply</p>
+  <div class="lib-chips">
+  {% for f in fields %}<label class="lib-chip"><input type="checkbox" name="field" value="{{ f.0 }}" checked> {{ f.1 }}</label>{% endfor %}
+  </div>
 </div>
-<button class="primary" type="submit">Apply to checked tracks</button>
+<div class="panel-foot">
+  <span class="muted small">Only ticked tracks are changed.</span>
+  <button class="primary" type="submit"><span class="i i-check" aria-hidden="true"></span>Apply to checked tracks</button>
+</div>
 </form>
+{% endif %}
 {% endblock %}

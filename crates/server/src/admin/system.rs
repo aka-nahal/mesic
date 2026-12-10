@@ -1,165 +1,19 @@
-//! Dashboard, scan (SSE progress), settings, transcode cache and logs pages.
+//! Settings, updates, transcode cache and logs pages.
+use super::overview::UpdateView;
 use super::{fmt_bytes, fmt_time, render, Admin, Ctx, FlashQ, OrFail, PageResult};
 use crate::db::{set_setting, setting, setting_bool};
 use crate::state::AppState;
-use crate::{integrations, scanner, transcode, update};
+use crate::{integrations, transcode, update};
 use askama::Template;
 use axum::extract::{Path, Query, State};
-use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
 use axum::Form;
-use mesic_core::{ScanStatus, Tier};
+use mesic_core::Tier;
 use serde::Deserialize;
-use std::convert::Infallible;
 use std::sync::atomic::Ordering;
-use std::time::Duration;
 
-// ---------- dashboard ----------
-
-pub(crate) struct Stat {
-    pub label: &'static str,
-    pub value: String,
-    pub sub: String,
-}
-
-#[derive(Template)]
-#[template(path = "admin/dashboard.html")]
-struct Dashboard {
-    c: Ctx,
-    checklist: Option<Vec<super::setup::CheckItem>>,
-    stats: Vec<Stat>,
-    scan: ScanView,
-    update: UpdateView,
-}
-
-/// Update banner / last deploy result on the dashboard.
-pub(crate) struct UpdateView {
-    pub current: &'static str,
-    /// (version, release page URL) when a newer release exists.
-    pub available: Option<(String, String)>,
-    pub webhook: bool,
-    /// (when, version, ok, message) of the last deploy trigger.
-    pub last: Option<(String, String, bool, String)>,
-}
-
-impl UpdateView {
-    pub(crate) async fn load(st: &AppState) -> Self {
-        UpdateView {
-            current: update::VERSION,
-            available: update::available(st).await.map(|r| (r.version, r.url)),
-            webhook: update::webhook_configured(st).await,
-            last: update::last_deploy(st)
-                .await
-                .map(|d| (fmt_time(Some(d.at)), d.version, d.ok, d.message)),
-        }
-    }
-}
-
-/// Free/total bytes of the filesystem holding `path`.
-fn disk_space(path: &std::path::Path) -> Option<(u64, u64)> {
-    use std::os::unix::ffi::OsStrExt;
-    let c = std::ffi::CString::new(path.as_os_str().as_bytes()).ok()?;
-    let mut s: libc::statvfs = unsafe { std::mem::zeroed() };
-    // SAFETY: valid NUL-terminated path and a properly sized out struct.
-    if unsafe { libc::statvfs(c.as_ptr(), &mut s) } != 0 {
-        return None;
-    }
-    let f = s.f_frsize as u64;
-    Some((s.f_bavail as u64 * f, s.f_blocks as u64 * f))
-}
-
-pub(crate) async fn dashboard(
-    State(st): State<AppState>,
-    a: Admin,
-    Query(f): Query<FlashQ>,
-) -> PageResult {
-    let db = &st.db;
-    let (tracks, albums, artists, users, playlists): (i64, i64, i64, i64, i64) = sqlx::query_as(
-        "SELECT (SELECT COUNT(*) FROM tracks), (SELECT COUNT(*) FROM albums), (SELECT COUNT(*) FROM artists), \
-         (SELECT COUNT(*) FROM users), (SELECT COUNT(*) FROM playlists)",
-    )
-    .fetch_one(db)
-    .await
-    .or_fail()?;
-    let uploads = format!("{}%", st.config.uploads_dir().to_string_lossy());
-    let (lib_bytes, up_bytes, dur_ms): (i64, i64, i64) = sqlx::query_as(
-        "SELECT COALESCE(SUM(size), 0), COALESCE(SUM(CASE WHEN path LIKE ? THEN size END), 0), \
-         COALESCE(SUM(duration_ms), 0) FROM tracks",
-    )
-    .bind(uploads)
-    .fetch_one(db)
-    .await
-    .or_fail()?;
-    let cache = transcode::cache_size(&st)
-        .await
-        .map_err(|e| super::fail(format!("{e:?}")))?;
-    let pending = transcode::pending(&st).await.unwrap_or(0);
-    let plays_24h: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM plays WHERE played_at > ?")
-        .bind(crate::db::now() - 86400)
-        .fetch_one(db)
-        .await
-        .or_fail()?;
-    let disk = disk_space(&st.config.data_dir)
-        .map(|(free, total)| {
-            format!(
-                "{} free of {}",
-                fmt_bytes(free as i64),
-                fmt_bytes(total as i64)
-            )
-        })
-        .unwrap_or_else(|| "unknown".into());
-    let streams = st.active_streams.load(Ordering::Relaxed);
-    let paused = st.transcode.paused.load(Ordering::Relaxed);
-    let stats = vec![
-        Stat {
-            label: "Tracks",
-            value: tracks.to_string(),
-            sub: format!("{} hours of music", dur_ms / 3_600_000),
-        },
-        Stat {
-            label: "Albums",
-            value: albums.to_string(),
-            sub: format!("{artists} artists"),
-        },
-        Stat {
-            label: "Artists",
-            value: artists.to_string(),
-            sub: String::new(),
-        },
-        Stat {
-            label: "Users",
-            value: users.to_string(),
-            sub: format!("{playlists} playlists"),
-        },
-        Stat {
-            label: "Active streams",
-            value: streams.to_string(),
-            sub: format!("{plays_24h} plays in 24 h"),
-        },
-        Stat {
-            label: "Library size",
-            value: fmt_bytes(lib_bytes),
-            sub: format!("{} uploaded", fmt_bytes(up_bytes)),
-        },
-        Stat {
-            label: "Transcode cache",
-            value: fmt_bytes(cache),
-            sub: format!("{pending} pending{}", if paused { ", paused" } else { "" }),
-        },
-        Stat {
-            label: "Data disk",
-            value: disk,
-            sub: st.config.data_dir.to_string_lossy().into_owned(),
-        },
-    ];
-    Ok(render(&Dashboard {
-        c: Ctx::new(&st, &a, "dashboard", &f),
-        checklist: super::setup::checklist(&st, &a).await?,
-        stats,
-        scan: ScanView::from(st.scan_status()),
-        update: UpdateView::load(&st).await,
-    }))
-}
+// Dashboard, scan page and their live fragments live in `overview.rs`.
+pub(crate) use super::overview::ScanView;
 
 // ---------- updates ----------
 
@@ -184,7 +38,7 @@ pub(crate) async fn update_now(State(st): State<AppState>, a: Admin) -> Response
 
 /// "Check now" on the settings page.
 pub(crate) async fn update_check(State(st): State<AppState>, _a: Admin) -> Response {
-    let back = |m: &str| super::flash(&st, "/admin/settings", m);
+    let back = |m: &str| super::flash(&st, "/admin/settings?tab=updates", m);
     match update::check(&st).await {
         Some(r) if update::is_newer(&r.version, update::VERSION) => {
             back(&format!("Mesic v{} is available.", r.version))
@@ -197,106 +51,72 @@ pub(crate) async fn update_check(State(st): State<AppState>, _a: Admin) -> Respo
     }
 }
 
-// ---------- scan ----------
-
-pub(crate) struct ScanView {
-    pub running: bool,
-    pub scanned: u64,
-    pub total: u64,
-    pub added: u64,
-    pub updated: u64,
-    pub removed: u64,
-    pub percent: u64,
-    pub last: String,
-}
-
-impl From<ScanStatus> for ScanView {
-    fn from(s: ScanStatus) -> Self {
-        ScanView {
-            running: s.running,
-            scanned: s.scanned,
-            total: s.total,
-            added: s.added,
-            updated: s.updated,
-            removed: s.removed,
-            percent: (s.scanned * 100)
-                .checked_div(s.total)
-                .map_or(if s.running { 0 } else { 100 }, |p| p.min(100)),
-            last: fmt_time(s.last_finished),
-        }
-    }
-}
-
-#[derive(Template)]
-#[template(path = "admin/scan_status.html")]
-struct ScanFragment {
-    scan: ScanView,
-}
-
-#[derive(Template)]
-#[template(path = "admin/scan.html")]
-struct ScanPage {
-    c: Ctx,
-    scan: ScanView,
-    roots: Vec<(String, bool)>,
-}
-
-pub(crate) async fn scan_page(
-    State(st): State<AppState>,
-    a: Admin,
-    Query(f): Query<FlashQ>,
-) -> Response {
-    let roots = st
-        .config
-        .scan_roots()
-        .into_iter()
-        .map(|r| {
-            let ok = r.is_dir();
-            (r.to_string_lossy().into_owned(), ok)
-        })
-        .collect();
-    render(&ScanPage {
-        c: Ctx::new(&st, &a, "scan", &f),
-        scan: ScanView::from(st.scan_status()),
-        roots,
-    })
-}
-
-pub(crate) async fn start_scan(State(st): State<AppState>, a: Admin) -> Response {
-    tracing::info!("scan started by {}", a.0.username);
-    scanner::trigger_scan(&st).await;
-    super::flash(&st, "/admin/scan", "Scan started.")
-}
-
-/// Server-sent events: the rendered progress fragment, re-sent whenever it changes (polled every 500 ms).
-pub(crate) async fn scan_events(State(st): State<AppState>, _a: Admin) -> Response {
-    let stream = futures_util::stream::unfold((st, None::<String>), |(st, last)| async move {
-        loop {
-            let html = ScanFragment {
-                scan: ScanView::from(st.scan_status()),
-            }
-            .render()
-            .unwrap_or_default()
-            .replace('\r', "");
-            if last.as_deref() != Some(html.as_str()) {
-                let ev = Event::default().event("status").data(html.clone());
-                return Some((Ok::<_, Infallible>(ev), (st, Some(html))));
-            }
-            tokio::time::sleep(Duration::from_millis(500)).await;
-        }
-    });
-    Sse::new(stream)
-        .keep_alive(KeepAlive::default())
-        .into_response()
-}
-
 // ---------- settings ----------
+
+/// Settings tabs: (key, label, icon, description).
+const SETTINGS_TABS: [(&str, &str, &str, &str); 4] = [
+    (
+        "general",
+        "General",
+        "settings",
+        "Downloads, lyrics, metadata, groups",
+    ),
+    (
+        "streaming",
+        "Streaming",
+        "transcodes",
+        "Quality tiers and pre-builds",
+    ),
+    (
+        "integrations",
+        "Integrations",
+        "globe",
+        "Last.fm and Coolify",
+    ),
+    (
+        "updates",
+        "Updates",
+        "download",
+        "Release checks and auto-update",
+    ),
+];
+
+/// A known settings tab key (`general` for anything else).
+fn settings_tab(t: Option<&str>) -> &'static str {
+    SETTINGS_TABS
+        .iter()
+        .find(|s| Some(s.0) == t)
+        .map_or("general", |s| s.0)
+}
+
+/// One quality tier card on the streaming tab.
+pub(crate) struct TierCard {
+    pub tier: &'static str,
+    pub label: &'static str,
+    pub kbps: u32,
+    pub use_for: &'static str,
+    pub prebuilt: bool,
+    pub files: i64,
+    pub size: String,
+    /// Built share of the library, 0-100.
+    pub coverage: i64,
+    /// Roughly how much one hour of audio takes.
+    pub per_hour: String,
+    /// Roughly how much the whole library takes in this tier.
+    pub full: String,
+}
 
 #[derive(Template)]
 #[template(path = "admin/settings.html")]
 struct SettingsPage {
     c: Ctx,
-    tiers: Vec<(&'static str, String, bool)>,
+    tab: &'static str,
+    tabs: &'static [(&'static str, &'static str, &'static str, &'static str)],
+    tiers: Vec<TierCard>,
+    tracks: i64,
+    /// Total playing time of the library ("12 h", "40 min").
+    library_len: String,
+    cache: String,
     allow_original: bool,
     download_checkin_days: i64,
     lyrics_online: bool,
@@ -306,10 +126,11 @@ struct SettingsPage {
     group_max_session_minutes: i64,
     update_check: bool,
     auto_update: bool,
-    webhook: bool,
-    version: &'static str,
-    last_check: String,
+    update: UpdateView,
+    /// (when, latest release) of the last successful release check.
+    last_check: Option<(String, String)>,
     lastfm: Vec<SecretField>,
+    lastfm_ready: bool,
     webhook_url: String,
     webhook_token: SecretField,
     webhook_get: bool,
@@ -319,20 +140,45 @@ struct SettingsPage {
 pub(crate) struct SecretField {
     pub name: &'static str,
     pub label: &'static str,
+    pub hint: &'static str,
     pub set: bool,
 }
 
 impl SecretField {
-    async fn load(st: &AppState, name: &'static str, label: &'static str) -> Self {
+    async fn load(
+        st: &AppState,
+        name: &'static str,
+        label: &'static str,
+        hint: &'static str,
+    ) -> Self {
         SecretField {
             name,
             label,
+            hint,
             set: integrations::get(&st.db, name).await.is_some(),
         }
     }
 }
 
 const TIERS: [Tier; 3] = [Tier::Low, Tier::Normal, Tier::High];
+
+/// Approximate size of `ms` of audio at `kbps` (AAC is constant bitrate here).
+fn audio_bytes(kbps: u32, ms: i64) -> i64 {
+    i64::from(kbps) * 1000 / 8 * ms.max(0) / 1000
+}
+
+/// Per-tier (files, bytes) of the transcode cache.
+async fn tier_usage(st: &AppState) -> Result<Vec<(String, i64, i64)>, Response> {
+    sqlx::query_as("SELECT tier, COUNT(*), COALESCE(SUM(size), 0) FROM transcodes GROUP BY tier")
+        .fetch_all(&st.db)
+        .await
+        .or_fail()
+}
+
+#[derive(Deserialize, Default)]
+pub(crate) struct TabQ {
+    tab: Option<String>,
+}
 
 pub(crate) async fn int_setting(st: &AppState, key: &str, default: i64) -> i64 {
     setting(&st.db, key)
@@ -345,50 +191,97 @@ pub(crate) async fn settings(
     State(st): State<AppState>,
     a: Admin,
     Query(f): Query<FlashQ>,
-) -> Response {
+    Query(q): Query<TabQ>,
+) -> PageResult {
     let pre = transcode::prebuild_tiers(&st).await;
+    let per = tier_usage(&st).await?;
+    let (tracks, dur_ms): (i64, i64) =
+        sqlx::query_as("SELECT COUNT(*), COALESCE(SUM(duration_ms), 0) FROM tracks")
+            .fetch_one(&st.db)
+            .await
+            .or_fail()?;
     let tiers = TIERS
         .iter()
         .map(|t| {
-            (
-                t.as_str(),
-                format!("{} kbps AAC", t.kbps().unwrap_or(0)),
-                pre.contains(t),
-            )
+            let kbps = t.kbps().unwrap_or(0);
+            let (files, size) = per
+                .iter()
+                .find(|r| r.0 == t.as_str())
+                .map_or((0, 0), |r| (r.1, r.2));
+            let (label, use_for) = match t {
+                Tier::Low => ("Low", "Mobile data and weak connections"),
+                Tier::Normal => ("Normal", "Everyday listening, the app default"),
+                _ => ("High", "Good headphones on fast networks"),
+            };
+            TierCard {
+                tier: t.as_str(),
+                label,
+                kbps,
+                use_for,
+                prebuilt: pre.contains(t),
+                files,
+                size: fmt_bytes(size),
+                coverage: (files * 100).checked_div(tracks).unwrap_or(0).min(100),
+                per_hour: fmt_bytes(audio_bytes(kbps, 3_600_000)),
+                full: fmt_bytes(audio_bytes(kbps, dur_ms)),
+            }
         })
         .collect();
-    render(&SettingsPage {
+    let lastfm = vec![
+        SecretField::load(
+            &st,
+            integrations::KEY_LASTFM_KEY,
+            "API key",
+            "32 characters, shown as “API key” on your Last.fm API account.",
+        )
+        .await,
+        SecretField::load(
+            &st,
+            integrations::KEY_LASTFM_SECRET,
+            "Shared secret",
+            "Shown next to the API key. Keep it private.",
+        )
+        .await,
+    ];
+    Ok(render(&SettingsPage {
         c: Ctx::new(&st, &a, "settings", &f),
+        tab: settings_tab(q.tab.as_deref()),
+        tabs: &SETTINGS_TABS,
         tiers,
+        tracks,
+        library_len: if dur_ms >= 3_600_000 {
+            format!("{} h", dur_ms / 3_600_000)
+        } else {
+            format!("{} min", dur_ms / 60_000)
+        },
+        cache: fmt_bytes(per.iter().map(|r| r.2).sum()),
         allow_original: setting_bool(&st.db, "allow_original", false).await,
         download_checkin_days: int_setting(&st, "download_checkin_days", 30).await,
         lyrics_online: setting_bool(&st.db, "lyrics_online", true).await,
         metadata_online: setting_bool(&st.db, super::meta::KEY_ONLINE, true).await,
         guest_join_enabled: setting_bool(&st.db, "guest_join_enabled", false).await,
         group_max_members: crate::ws::max_members(&st.db).await,
-        group_max_session_minutes: int_setting(&st, "group_max_session_minutes", 240).await,
+        group_max_session_minutes: int_setting(&st, "group_max_session_minutes", 480).await,
         update_check: setting_bool(&st.db, update::KEY_CHECK, true).await,
         auto_update: setting_bool(&st.db, update::KEY_AUTO, false).await,
-        webhook: update::webhook_configured(&st).await,
-        version: update::VERSION,
-        last_check: match update::latest(&st).await {
-            Some(r) => format!(
-                "{} (latest release v{})",
-                fmt_time(Some(r.checked_at)),
-                r.version
-            ),
-            None => "never".into(),
-        },
-        lastfm: vec![
-            SecretField::load(&st, integrations::KEY_LASTFM_KEY, "API key").await,
-            SecretField::load(&st, integrations::KEY_LASTFM_SECRET, "Shared secret").await,
-        ],
+        update: UpdateView::load(&st).await,
+        last_check: update::latest(&st)
+            .await
+            .map(|r| (fmt_time(Some(r.checked_at)), r.version)),
+        lastfm_ready: lastfm.iter().all(|s| s.set),
+        lastfm,
         webhook_url: integrations::get(&st.db, integrations::KEY_WEBHOOK_URL)
             .await
             .unwrap_or_default(),
-        webhook_token: SecretField::load(&st, integrations::KEY_WEBHOOK_TOKEN, "API token").await,
+        webhook_token: SecretField::load(
+            &st,
+            integrations::KEY_WEBHOOK_TOKEN,
+            "API token",
+            "Sent as a Bearer token with the webhook call.",
+        )
+        .await,
         webhook_get: integrations::webhook_method(&st.db).await == reqwest::Method::GET,
-    })
+    }))
 }
 
 #[derive(Deserialize)]
@@ -422,6 +315,9 @@ pub(crate) struct SettingsForm {
     update_check: Option<String>,
     #[serde(default)]
     auto_update: Option<String>,
+    /// Tab the form was saved from, to come back to it.
+    #[serde(default)]
+    tab: Option<String>,
 }
 
 pub(crate) async fn save_settings(
@@ -429,7 +325,15 @@ pub(crate) async fn save_settings(
     a: Admin,
     Form(f): Form<SettingsForm>,
 ) -> PageResult {
-    let back = |m: &str| super::flash(&st, "/admin/settings", m);
+    // Every checked field is on the general tab: errors go there, success back to the tab.
+    let back = |m: &str| {
+        let tab = if m.starts_with('!') {
+            "general"
+        } else {
+            settings_tab(f.tab.as_deref())
+        };
+        super::flash(&st, &format!("/admin/settings?tab={tab}"), m)
+    };
     let Some(days) = f
         .download_checkin_days
         .trim()
@@ -532,7 +436,7 @@ pub(crate) async fn save_integrations(
     Form(f): Form<IntegrationsForm>,
 ) -> PageResult {
     use integrations::*;
-    let back = |m: &str| super::flash(&st, "/admin/settings", m);
+    let back = |m: &str| super::flash(&st, "/admin/settings?tab=integrations", m);
     let on = |v: &Option<String>| v.as_deref().is_some_and(|s| !s.is_empty());
     // New value per key: None = keep, Some("") = clear.
     let secret = |v: &str, clear: &Option<String>| match v.trim() {
@@ -597,12 +501,67 @@ pub(crate) async fn save_integrations(
 
 // ---------- transcodes ----------
 
+/// Free/total bytes of the filesystem holding `path`.
+fn data_disk(path: &std::path::Path) -> Option<(u64, u64)> {
+    use std::os::unix::ffi::OsStrExt;
+    let c = std::ffi::CString::new(path.as_os_str().as_bytes()).ok()?;
+    let mut s: libc::statvfs = unsafe { std::mem::zeroed() };
+    // SAFETY: valid NUL-terminated path and a properly sized out struct.
+    if unsafe { libc::statvfs(c.as_ptr(), &mut s) } != 0 {
+        return None;
+    }
+    let f = s.f_frsize as u64;
+    Some((s.f_bavail as u64 * f, s.f_blocks as u64 * f))
+}
+
 pub(crate) struct TierRow {
     pub tier: &'static str,
     pub kbps: u32,
     pub files: i64,
     pub size: String,
     pub prebuilt: bool,
+    /// Built share of the library, 0-100.
+    pub coverage: i64,
+    /// Share of the whole cache, 0-100.
+    pub share: i64,
+    /// Rough size of the whole library in this tier.
+    pub full: String,
+    /// Segment of the cache bar: start and width in percent of the cache.
+    pub x: f64,
+    pub w: f64,
+}
+
+/// One recently finished build.
+pub(crate) struct RecentBuild {
+    pub title: String,
+    pub artist: String,
+    pub tier: String,
+    pub size: String,
+    pub ago: String,
+}
+
+/// "12 s ago", "5 min ago", "3 h ago", else the date.
+fn ago(at: i64) -> String {
+    let d = (crate::db::now() - at).max(0);
+    match d {
+        0..60 => format!("{d} s ago"),
+        60..3600 => format!("{} min ago", d / 60),
+        3600..86400 => format!("{} h ago", d / 3600),
+        _ => fmt_time(Some(at)),
+    }
+}
+
+/// Rough time left for `pending` builds when `done` finished in the last `secs` seconds.
+pub(crate) fn eta(pending: i64, done: i64, secs: i64) -> Option<String> {
+    if pending == 0 || done == 0 {
+        return None;
+    }
+    let mins = (pending * secs.max(60) / done + 59) / 60;
+    Some(match mins {
+        0..2 => "about a minute".into(),
+        2..90 => format!("about {mins} min"),
+        _ => format!("about {} h", (mins + 59) / 60),
+    })
 }
 
 #[derive(Template)]
@@ -614,6 +573,19 @@ struct TranscodesPage {
     pending: i64,
     paused: bool,
     tracks: i64,
+    /// Pre-built (track, tier) pairs wanted and done, and done in percent.
+    target: i64,
+    built: i64,
+    progress: i64,
+    prebuilt_tiers: usize,
+    /// Builds finished in the last hour.
+    per_hour: i64,
+    eta: Option<String>,
+    /// Work is waiting but nothing finished for 10 minutes (builds may be failing).
+    stalled: bool,
+    recent: Vec<RecentBuild>,
+    /// (free, total, cache share of the disk in percent) of the data disk.
+    disk: Option<(String, String, i64)>,
 }
 
 pub(crate) async fn transcodes(
@@ -621,42 +593,103 @@ pub(crate) async fn transcodes(
     a: Admin,
     Query(f): Query<FlashQ>,
 ) -> PageResult {
-    let per: Vec<(String, i64, i64)> = sqlx::query_as(
-        "SELECT tier, COUNT(*), COALESCE(SUM(size), 0) FROM transcodes GROUP BY tier",
-    )
-    .fetch_all(&st.db)
-    .await
-    .or_fail()?;
+    let per = tier_usage(&st).await?;
     let pre = transcode::prebuild_tiers(&st).await;
-    let rows = TIERS
+    let (tracks, dur_ms): (i64, i64) =
+        sqlx::query_as("SELECT COUNT(*), COALESCE(SUM(duration_ms), 0) FROM tracks")
+            .fetch_one(&st.db)
+            .await
+            .or_fail()?;
+    let total: i64 = per.iter().map(|r| r.2).sum();
+    let mut x = 0.0;
+    let rows: Vec<TierRow> = TIERS
         .iter()
         .map(|t| {
             let (files, size) = per
                 .iter()
                 .find(|r| r.0 == t.as_str())
-                .map(|r| (r.1, r.2))
-                .unwrap_or((0, 0));
-            TierRow {
+                .map_or((0, 0), |r| (r.1, r.2));
+            let w = if total > 0 {
+                size as f64 * 100.0 / total as f64
+            } else {
+                0.0
+            };
+            let row = TierRow {
                 tier: t.as_str(),
                 kbps: t.kbps().unwrap_or(0),
                 files,
                 size: fmt_bytes(size),
                 prebuilt: pre.contains(t),
-            }
+                coverage: (files * 100).checked_div(tracks).unwrap_or(0).min(100),
+                share: w.round() as i64,
+                full: fmt_bytes(audio_bytes(t.kbps().unwrap_or(0), dur_ms)),
+                x,
+                w,
+            };
+            x += w;
+            row
         })
         .collect();
-    let total: i64 = per.iter().map(|r| r.2).sum();
-    let tracks: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM tracks")
-        .fetch_one(&st.db)
-        .await
-        .or_fail()?;
+    let target = tracks * pre.len() as i64;
+    let built: i64 = rows.iter().filter(|r| r.prebuilt).map(|r| r.files).sum();
+    let pending = transcode::pending(&st).await.unwrap_or(0);
+    let paused = st.transcode.paused.load(Ordering::Relaxed);
+    let now = crate::db::now();
+    // Rate from the builds of the last 10 minutes (since the first of them, so a worker that
+    // just started isn't underestimated).
+    let (per_hour, last_10min, first_10min): (i64, i64, Option<i64>) = sqlx::query_as(
+        "SELECT COUNT(*), COALESCE(SUM(built_at > ?), 0), MIN(CASE WHEN built_at > ? THEN built_at END) \
+         FROM transcodes WHERE built_at > ?",
+    )
+    .bind(now - 600)
+    .bind(now - 600)
+    .bind(now - 3600)
+    .fetch_one(&st.db)
+    .await
+    .or_fail()?;
+    let recent: Vec<(String, String, String, i64, i64)> = sqlx::query_as(
+        "SELECT t.title, a.name, x.tier, x.size, x.built_at FROM transcodes x \
+         JOIN tracks t ON t.id = x.track_id JOIN artists a ON a.id = t.artist_id \
+         ORDER BY x.built_at DESC, x.track_id DESC LIMIT 8",
+    )
+    .fetch_all(&st.db)
+    .await
+    .or_fail()?;
+    let disk = data_disk(&st.config.data_dir).map(|(free, size)| {
+        (
+            fmt_bytes(free as i64),
+            fmt_bytes(size as i64),
+            (total * 100)
+                .checked_div(size as i64)
+                .unwrap_or(0)
+                .clamp(i64::from(total > 0), 100),
+        )
+    });
     Ok(render(&TranscodesPage {
         c: Ctx::new(&st, &a, "transcodes", &f),
         rows,
         total: fmt_bytes(total),
-        pending: transcode::pending(&st).await.unwrap_or(0),
-        paused: st.transcode.paused.load(Ordering::Relaxed),
+        pending,
+        paused,
         tracks,
+        target,
+        built: built.min(target),
+        progress: (built * 100).checked_div(target).unwrap_or(100).min(100),
+        prebuilt_tiers: pre.len(),
+        per_hour,
+        eta: eta(pending, last_10min, now - first_10min.unwrap_or(now)),
+        stalled: !paused && pending > 0 && last_10min == 0 && tracks > 0,
+        recent: recent
+            .into_iter()
+            .map(|(title, artist, tier, size, at)| RecentBuild {
+                title,
+                artist,
+                tier,
+                size: fmt_bytes(size),
+                ago: ago(at),
+            })
+            .collect(),
+        disk,
     }))
 }
 
@@ -681,6 +714,10 @@ pub(crate) async fn transcode_action(
         "resume" => {
             transcode::resume(&st);
             back("Background transcoding resumed.")
+        }
+        "retry" => {
+            transcode::wake(&st);
+            back("Failed builds will be tried again.")
         }
         "rebuild" => match transcode::rebuild_all(&st).await {
             Ok(()) => back("All transcodes deleted; pre-build tiers will be rebuilt."),
@@ -707,37 +744,127 @@ pub(crate) struct LogView {
     pub level: String,
     pub class: &'static str,
     pub target: String,
-    pub message: String,
+    /// The message split around search matches: (text, is a match).
+    pub parts: Vec<(String, bool)>,
 }
 
 #[derive(Deserialize, Default)]
 pub(crate) struct LogQ {
     level: Option<String>,
+    /// Text search in the message and target (case-insensitive).
+    q: Option<String>,
 }
 
-fn log_views(q: &LogQ) -> Vec<LogView> {
-    let min = match q.level.as_deref() {
-        Some("error") => Some(tracing::Level::ERROR),
-        Some("warn") => Some(tracing::Level::WARN),
-        Some("info") => Some(tracing::Level::INFO),
+/// Lines per level in the whole buffer (unfiltered), for the level filter.
+#[derive(Default)]
+pub(crate) struct LogCounts {
+    pub all: usize,
+    pub error: usize,
+    pub warn: usize,
+    pub info: usize,
+}
+
+/// Splits `s` around case-insensitive (ASCII) matches of `needle`.
+pub(crate) fn highlight(s: &str, needle: &str) -> Vec<(String, bool)> {
+    if needle.is_empty() {
+        return vec![(s.to_string(), false)];
+    }
+    let hay = s.to_ascii_lowercase();
+    let needle = needle.to_ascii_lowercase();
+    let mut out = Vec::new();
+    let mut at = 0;
+    while let Some(i) = hay[at..].find(&needle) {
+        let (start, end) = (at + i, at + i + needle.len());
+        if start > at {
+            out.push((s[at..start].to_string(), false));
+        }
+        out.push((s[start..end].to_string(), true));
+        at = end;
+    }
+    if at < s.len() {
+        out.push((s[at..].to_string(), false));
+    }
+    out
+}
+
+fn log_level(class: &str) -> Option<tracing::Level> {
+    match class {
+        "error" => Some(tracing::Level::ERROR),
+        "warn" => Some(tracing::Level::WARN),
+        "info" => Some(tracing::Level::INFO),
         _ => None,
+    }
+}
+
+fn log_class(l: tracing::Level) -> &'static str {
+    match l {
+        tracing::Level::ERROR => "error",
+        tracing::Level::WARN => "warn",
+        tracing::Level::INFO => "info",
+        _ => "debug",
+    }
+}
+
+/// "2026-12-10 14:03:27" for a log time.
+fn log_time(at: i64) -> String {
+    fmt_time(Some(at)).trim_end_matches(" UTC").to_string() + &format!(":{:02}", at.rem_euclid(60))
+}
+
+/// The level and text filters as given (unknown level = all, search trimmed).
+fn log_filters(q: &LogQ) -> (&'static str, String) {
+    let level = q
+        .level
+        .as_deref()
+        .and_then(|l| ["error", "warn", "info"].into_iter().find(|k| *k == l))
+        .unwrap_or("");
+    let text =
+        q.q.as_deref()
+            .unwrap_or("")
+            .trim()
+            .chars()
+            .take(200)
+            .collect();
+    (level, text)
+}
+
+/// Lines matching the filters (newest first) and the per-level counts of the whole buffer.
+fn log_views(q: &LogQ) -> (Vec<LogView>, LogCounts) {
+    let (level, text) = log_filters(q);
+    let min = log_level(level);
+    let needle = text.to_ascii_lowercase();
+    let all = super::logs::recent(None);
+    let mut counts = LogCounts {
+        all: all.len(),
+        ..LogCounts::default()
     };
-    super::logs::recent(min)
+    for l in &all {
+        match l.level {
+            tracing::Level::ERROR => counts.error += 1,
+            tracing::Level::WARN => counts.warn += 1,
+            tracing::Level::INFO => counts.info += 1,
+            _ => {}
+        }
+    }
+    let lines = all
         .into_iter()
-        .map(|l| LogView {
-            time: fmt_time(Some(l.at)).trim_end_matches(" UTC").to_string()
-                + &format!(":{:02}", l.at.rem_euclid(60)),
-            class: match l.level {
-                tracing::Level::ERROR => "error",
-                tracing::Level::WARN => "warn",
-                tracing::Level::INFO => "info",
-                _ => "debug",
-            },
-            level: l.level.to_string(),
-            target: l.target,
-            message: l.message,
+        .filter(|l| min.is_none_or(|m| l.level <= m))
+        .filter(|l| {
+            needle.is_empty()
+                || l.message.to_ascii_lowercase().contains(&needle)
+                || l.target.to_ascii_lowercase().contains(&needle)
         })
-        .collect()
+        .map(|l| LogView {
+            time: log_time(l.at),
+            class: log_class(l.level),
+            level: l.level.to_string(),
+            parts: highlight(&l.message, &text),
+            target: l
+                .target
+                .strip_prefix("mesic_server::")
+                .map_or(l.target.clone(), String::from),
+        })
+        .collect();
+    (lines, counts)
 }
 
 #[derive(Template)]
@@ -745,13 +872,21 @@ fn log_views(q: &LogQ) -> Vec<LogView> {
 struct LogsPage {
     c: Ctx,
     lines: Vec<LogView>,
-    level: String,
+    counts: LogCounts,
+    level: &'static str,
+    q: String,
+    /// The fragment's out-of-band counters are only sent with htmx swaps.
+    oob: bool,
 }
 
 #[derive(Template)]
 #[template(path = "admin/log_lines.html")]
 struct LogLines {
     lines: Vec<LogView>,
+    counts: LogCounts,
+    level: &'static str,
+    q: String,
+    oob: bool,
 }
 
 pub(crate) async fn logs_page(
@@ -759,15 +894,56 @@ pub(crate) async fn logs_page(
     a: Admin,
     Query(q): Query<LogQ>,
 ) -> Response {
+    let (lines, counts) = log_views(&q);
+    let (level, q) = log_filters(&q);
     render(&LogsPage {
         c: Ctx::new(&st, &a, "logs", &FlashQ::default()),
-        lines: log_views(&q),
-        level: q.level.clone().unwrap_or_default(),
+        lines,
+        counts,
+        level,
+        q,
+        oob: false,
     })
 }
 
 pub(crate) async fn log_lines(_a: Admin, Query(q): Query<LogQ>) -> Response {
+    let (lines, counts) = log_views(&q);
+    let (level, q) = log_filters(&q);
     render(&LogLines {
-        lines: log_views(&q),
+        lines,
+        counts,
+        level,
+        q,
+        oob: true,
     })
+}
+
+/// The whole buffer as a text file, oldest first.
+pub(crate) async fn log_download(_a: Admin) -> Response {
+    let mut out = String::new();
+    for l in super::logs::recent(None).into_iter().rev() {
+        out.push_str(&format!(
+            "{} {:5} {} {}\n",
+            log_time(l.at),
+            l.level,
+            l.target,
+            l.message
+        ));
+    }
+    let name = format!(
+        "attachment; filename=\"mesic-log-{}.txt\"",
+        crate::db::now()
+    );
+    (
+        [
+            (
+                axum::http::header::CONTENT_TYPE,
+                "text/plain; charset=utf-8".to_string(),
+            ),
+            (axum::http::header::CONTENT_DISPOSITION, name),
+            (axum::http::header::CACHE_CONTROL, "no-store".to_string()),
+        ],
+        out,
+    )
+        .into_response()
 }

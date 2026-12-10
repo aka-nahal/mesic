@@ -1,32 +1,140 @@
 {% extends "admin/base.html" %}
 {% block title %}Transcodes{% endblock %}
 {% block content %}
-<h1>Transcode cache</h1>
-<div class="cards">
-  <div class="card"><div class="label">Cache size</div><div class="value">{{ total }}</div><div class="sub">{{ tracks }} tracks in library</div></div>
-  <div class="card"><div class="label">Pending pre-builds</div><div class="value">{{ pending }}</div><div class="sub">{% if paused %}worker paused{% else %}worker running{% endif %}</div></div>
-  <div class="card"><div class="label">Background worker</div><div class="value">{% if paused %}<span class="badge warn">paused</span>{% else %}<span class="badge ok">running</span>{% endif %}</div>
-    <div class="sub">
-    {% if paused %}<form method="post" action="/admin/transcodes/resume"><button class="sm primary" type="submit">Resume</button></form>
-    {% else %}<form method="post" action="/admin/transcodes/pause"><button class="sm" type="submit">Pause</button></form>{% endif %}
-    </div></div>
+<div class="page-header">
+  <div>
+    <p class="eyebrow">System</p>
+    <h1>Transcodes</h1>
+    <p class="page-desc">Smaller AAC copies of your music for streaming. Pre-built tiers are encoded in the background at low priority; the rest are built the first time someone plays them, then kept.</p>
+  </div>
+  <div class="page-actions">
+    <a class="btn ghost" href="/admin/settings?tab=streaming"><span class="i i-settings" aria-hidden="true"></span>Choose tiers</a>
+    {% if paused %}<form method="post" action="/admin/transcodes/resume"><button class="primary" type="submit"><span class="i i-play" aria-hidden="true"></span>Resume</button></form>
+    {% else %}<form method="post" action="/admin/transcodes/pause"><button type="submit"><span class="i i-pause" aria-hidden="true"></span>Pause</button></form>{% endif %}
+    <div class="menu">
+      <button class="btn icon" type="button" data-menu-button aria-haspopup="menu" aria-expanded="false" aria-controls="tc-more" aria-label="More cache actions" title="More actions"><span class="i i-more" aria-hidden="true"></span></button>
+      <div class="menu-list" id="tc-more" role="menu" hidden>
+        <form method="post" action="/admin/transcodes/retry" data-confirm="Try again every build that failed since the last scan or settings change?" data-confirm-title="Retry failed builds" data-confirm-ok="Retry"><button class="menu-item" role="menuitem" type="submit"><span class="i i-scan" aria-hidden="true"></span>Retry failed builds</button></form>
+        <div class="menu-sep"></div>
+        <form method="post" action="/admin/transcodes/rebuild" data-confirm="Delete every transcode and rebuild the pre-build tiers in the background? Streams of other tiers are re-encoded on the next play." data-confirm-title="Rebuild the whole cache" data-confirm-ok="Delete and rebuild" data-confirm-danger><button class="menu-item danger" role="menuitem" type="submit"><span class="i i-trash" aria-hidden="true"></span>Rebuild everything…</button></form>
+      </div>
+    </div>
+  </div>
 </div>
-<h2>Tiers</h2>
-<table>
-<thead><tr><th>Tier</th><th class="num">Bitrate</th><th>Pre-built</th><th class="num">Files</th><th class="num">Size</th><th></th></tr></thead>
-<tbody>
-{% for r in rows %}<tr>
-<td><b>{{ r.tier }}</b></td><td class="num">{{ r.kbps }} kbps</td>
-<td>{% if r.prebuilt %}<span class="badge ok">yes</span>{% else %}<span class="badge">on demand</span>{% endif %}</td>
-<td class="num">{{ r.files }}</td><td class="num">{{ r.size }}</td>
-<td class="actions"><form method="post" action="/admin/transcodes/clear" data-confirm="Delete all {{ r.tier }} transcodes?"><input type="hidden" name="tier" value="{{ r.tier }}"><button class="sm danger" type="submit"{% if r.files == 0 %} disabled{% endif %}>Clear tier</button></form></td>
-</tr>
-{% else %}<tr><td colspan="6" class="empty">No transcode tiers.</td></tr>
-{% endfor %}
-</tbody>
-</table>
-<div class="mt">
-<form method="post" action="/admin/transcodes/rebuild" data-confirm="Delete every transcode and rebuild the pre-build tiers in the background?"><button type="submit">Rebuild all</button></form>
+
+<div id="tc-live" class="tc-live" hx-get="/admin/transcodes" hx-select="#tc-live" hx-swap="outerHTML" hx-trigger="every 3s, mesic:visible from:body" data-poll-guard>
+  <div class="stats">
+    <div class="stat accent">
+      <div class="stat-label"><span class="stat-icon"><span class="i i-transcodes" aria-hidden="true"></span></span>Worker</div>
+      <div class="stat-value tc-state">{% if paused %}<span class="badge warn lg">Paused</span>{% else if pending > 0 %}<span class="badge ok live lg">Working</span>{% else %}<span class="badge plain lg">Idle</span>{% endif %}</div>
+      <div class="stat-sub">{% if paused %}On-demand builds still run{% else if pending > 0 %}Low priority, in the background{% else %}Nothing left to pre-build{% endif %}</div>
+    </div>
+    <div class="stat">
+      <div class="stat-label"><span class="stat-icon"><span class="i i-clock" aria-hidden="true"></span></span>Queue</div>
+      <div class="stat-value num">{{ pending }}</div>
+      <div class="stat-sub">{% if let Some(e) = eta %}{% if !paused %}{{ e }} left{% else %}waiting{% endif %}{% else if pending > 0 %}pre-builds waiting{% else %}all caught up{% endif %}</div>
+    </div>
+    <div class="stat">
+      <div class="stat-label"><span class="stat-icon"><span class="i i-bolt" aria-hidden="true"></span></span>Last hour</div>
+      <div class="stat-value num">{{ per_hour }}</div>
+      <div class="stat-sub">{% if per_hour == 1 %}file{% else %}files{% endif %} encoded</div>
+    </div>
+    <div class="stat">
+      <div class="stat-label"><span class="stat-icon"><span class="i i-disk" aria-hidden="true"></span></span>Cache size</div>
+      <div class="stat-value num">{{ total }}</div>
+      <div class="stat-sub">{% if let Some(d) = disk %}{{ d.0 }} free on the data disk{% else %}{{ tracks }} tracks in library{% endif %}</div>
+    </div>
+  </div>
+
+  {% if stalled %}
+  <div class="callout warn" role="status">
+    <span class="callout-icon" aria-hidden="true"></span>
+    <div><strong class="callout-title">Nothing finished in the last 10 minutes</strong><p>{{ pending }} pre-builds are waiting. A build that fails is skipped until the next scan or settings change: check the <a href="/admin/logs?level=warn&amp;q=transcode">logs</a> for ffmpeg errors, then use <b>Retry failed builds</b>.</p></div>
+  </div>
+  {% endif %}
+
+  {% if tracks == 0 %}
+  <div class="empty-state">
+    <div class="empty-icon"><span class="i i-transcodes" aria-hidden="true"></span></div>
+    <p class="empty-title">No music to transcode yet</p>
+    <p class="empty-text">Transcodes are made from tracks in the library. Add music and run a scan; pre-built tiers start encoding right after.</p>
+    <div class="cluster"><a class="btn primary" href="/admin/scan">Scan the library</a><a class="btn" href="/admin/upload">Upload music</a></div>
+  </div>
+  {% else %}
+  <div class="grid-2 tc-top">
+    <section class="panel">
+      <div class="panel-head"><div><h2>Pre-build progress</h2><p>{% if prebuilt_tiers == 0 %}No tier is pre-built: every file is encoded on first play.{% else %}{{ built }} of {{ target }} files across {{ prebuilt_tiers }} {% if prebuilt_tiers == 1 %}tier{% else %}tiers{% endif %}.{% endif %}</p></div><span class="tc-pct num">{{ progress }}%</span></div>
+      <div class="panel-body stack sm">
+        <progress class="pbar lg{% if progress >= 100 || paused %} done{% endif %}{% if progress >= 100 %} ok{% endif %}" max="100" value="{{ progress }}" aria-label="Pre-build progress">{{ progress }}%</progress>
+        <ul class="tc-tiers">
+          {% for r in rows %}<li{% if !r.prebuilt %} class="off"{% endif %}>
+            <span class="tc-tier-name"><span class="tc-swatch {{ r.tier }}" aria-hidden="true"></span>{{ r.tier }}<span class="muted"> · {{ r.kbps }}k</span></span>
+            <div class="meter{% if r.coverage >= 100 %} ok{% endif %}" data-value="{{ r.coverage }}" aria-label="{{ r.tier }}: {{ r.files }} of {{ tracks }} built"></div>
+            <span class="num small">{{ r.files }}/{{ tracks }}</span>
+          </li>
+          {% endfor %}
+        </ul>
+        {% if prebuilt_tiers == 0 %}<p class="small muted mb-0">Turn on pre-building in <a href="/admin/settings?tab=streaming">Settings, Streaming</a> so plays start instantly.</p>{% endif %}
+      </div>
+    </section>
+    <section class="panel">
+      <div class="panel-head"><div><h2>Cache usage</h2><p>{{ total }} in total{% if let Some(d) = disk %}, {{ d.2 }}% of the {{ d.1 }} data disk{% endif %}.</p></div></div>
+      <div class="panel-body stack sm">
+        <svg class="tc-stack" viewBox="0 0 100 10" preserveAspectRatio="none" role="img" aria-label="Cache split by tier">
+          <rect class="tc-stack-bg" x="0" y="0" width="100" height="10"/>
+          {% for r in rows %}{% if r.w > 0.0 %}<rect class="seg {{ r.tier }}" x="{{ r.x }}" y="0" width="{{ r.w }}" height="10"><title>{{ r.tier }}: {{ r.size }}</title></rect>{% endif %}
+          {% endfor %}
+        </svg>
+        <ul class="tc-legend">
+          {% for r in rows %}<li><span class="tc-tier-name"><span class="tc-swatch {{ r.tier }}" aria-hidden="true"></span>{{ r.tier }}</span> <b class="num">{{ r.size }}</b> <span class="muted">{{ r.share }}%</span></li>
+          {% endfor %}
+        </ul>
+        {% if let Some(d) = disk %}
+        <div class="tc-disk">
+          <div class="cluster between small"><span class="muted">Data disk</span><span class="num">{{ d.0 }} free of {{ d.1 }}</span></div>
+          <div class="meter{% if d.2 > 50 %} warn{% endif %}" data-value="{{ d.2 }}" aria-label="Cache uses {{ d.2 }}% of the data disk"></div>
+        </div>
+        {% endif %}
+      </div>
+    </section>
+  </div>
+
+  <div class="section-head"><h2>Tiers</h2><span class="small muted">Clearing a pre-built tier queues it to be built again.</span></div>
+  <table class="responsive tc-table">
+    <thead><tr><th scope="col">Tier</th><th scope="col">Mode</th><th scope="col" class="num">Files</th><th scope="col">Built</th><th scope="col" class="num">Size</th><th scope="col" class="num">Full library ≈</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead>
+    <tbody>
+    {% for r in rows %}<tr>
+      <td><span class="tc-tier-name"><span class="tc-swatch {{ r.tier }}" aria-hidden="true"></span><b>{{ r.tier }}</b></span> <span class="muted small">{{ r.kbps }} kbps</span></td>
+      <td>{% if r.prebuilt %}<span class="badge ok">Pre-built</span>{% else %}<span class="badge plain">On demand</span>{% endif %}</td>
+      <td class="num">{{ r.files }}</td>
+      <td><div class="tc-cov"><div class="meter{% if r.coverage >= 100 %} ok{% endif %}" data-value="{{ r.coverage }}" aria-label="{{ r.coverage }}% built"></div><span class="num xsmall muted">{{ r.coverage }}%</span></div></td>
+      <td class="num">{{ r.size }}</td>
+      <td class="num muted">{{ r.full }}</td>
+      <td class="actions" data-label=""><form method="post" action="/admin/transcodes/clear" data-confirm="Delete all {{ r.files }} {{ r.tier }} transcodes ({{ r.size }})?{% if r.prebuilt %} They are rebuilt in the background.{% endif %}" data-confirm-title="Clear the {{ r.tier }} tier"><input type="hidden" name="tier" value="{{ r.tier }}"><button class="sm danger" type="submit"{% if r.files == 0 %} disabled{% endif %}><span class="i i-trash sm" aria-hidden="true"></span>Clear tier</button></form></td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+
+  <div class="section-head"><h2>Recently built</h2>{% if !recent.is_empty() %}<span class="badge plain live">Live</span>{% endif %}</div>
+  {% if recent.is_empty() %}
+  <div class="empty-state">
+    <div class="empty-icon"><span class="i i-clock" aria-hidden="true"></span></div>
+    <p class="empty-title">Nothing built yet</p>
+    <p class="empty-text">{% if prebuilt_tiers == 0 %}Files appear here after someone plays a track at a lower quality, or once you turn on pre-building.{% else %}The first files appear here within a few seconds of the worker starting.{% endif %}</p>
+  </div>
+  {% else %}
+  <ul class="tc-recent">
+    {% for b in recent %}<li>
+      <span class="tc-recent-icon" aria-hidden="true"><span class="i i-note sm"></span></span>
+      <span class="tc-recent-main"><span class="truncate tc-recent-title">{{ b.title }}</span><span class="truncate muted small">{{ b.artist }}</span></span>
+      <span class="badge plain">{{ b.tier }}</span>
+      <span class="num small muted tc-recent-size">{{ b.size }}</span>
+      <span class="small muted tc-recent-ago">{{ b.ago }}</span>
+    </li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+  {% endif %}
 </div>
-<p class="muted small mt">Pre-build tiers are chosen in <a href="/admin/settings">settings</a>. Cleared tiers that are still pre-built are rebuilt in the background at low priority.</p>
 {% endblock %}

@@ -364,6 +364,21 @@ pub(crate) struct CandRow {
     pub cover: String,
     pub href: String,
     pub on: bool,
+    /// The candidate's length is within 3 s of the file's.
+    pub len_ok: bool,
+    /// ok | warn | bad, for the score meter.
+    pub level: &'static str,
+}
+
+/// Meter colour for a match score (0-100).
+fn level(score: f64) -> &'static str {
+    if score >= metadata::GOOD_RANK {
+        "ok"
+    } else if score >= 50.0 {
+        "warn"
+    } else {
+        "bad"
+    }
 }
 
 pub(crate) struct FieldRow {
@@ -470,7 +485,7 @@ pub(crate) async fn track(
         c
     };
     if error.is_none() && cands.is_empty() {
-        error = Some("No matches found. Try editing the search below.".into());
+        error = Some("No matches found. Try editing the search above.".into());
     }
     // Chosen candidate: from the query, else the best one.
     let pick = cands
@@ -513,6 +528,10 @@ pub(crate) async fn track(
             on: pick
                 .as_ref()
                 .is_some_and(|p| p.recording_id == c.recording_id && p.release_id == c.release_id),
+            level: level(c.rank),
+            len_ok: c
+                .length_ms
+                .is_some_and(|l| t.duration_ms > 0 && (l - t.duration_ms).abs() <= 3000),
         })
         .collect();
     let rows = picked
@@ -591,6 +610,8 @@ pub(crate) struct MatchRow {
     pub new_no: String,
     pub new_title: String,
     pub new_length: String,
+    /// The title stays the same (ignoring case).
+    pub same: bool,
 }
 
 pub(crate) struct RelRow {
@@ -603,6 +624,7 @@ pub(crate) struct RelRow {
     pub score: i64,
     pub href: String,
     pub on: bool,
+    pub level: &'static str,
 }
 
 #[derive(Template)]
@@ -619,6 +641,10 @@ struct AlbumLookupPage {
     picked: Option<metadata::Release>,
     rows: Vec<MatchRow>,
     fields: Vec<(&'static str, &'static str)>,
+    /// Tracks of the local album, and how many the chosen release matches.
+    local: usize,
+    matched: usize,
+    cover: Option<String>,
 }
 
 async fn album_tracks(st: &AppState, album_id: Id) -> anyhow::Result<Vec<TrackInfo>> {
@@ -680,7 +706,7 @@ pub(crate) async fn album(
         },
     };
     if error.is_none() && hits.is_empty() {
-        error = Some("No releases found. Try editing the search below.".into());
+        error = Some("No releases found. Try editing the search above.".into());
     }
     let pick = hits
         .iter()
@@ -725,6 +751,7 @@ pub(crate) async fn album(
                         }
                     })
                     .unwrap_or_default(),
+                same: rt.is_some_and(|x| x.title.to_lowercase() == t.title.to_lowercase()),
                 new_title: rt.map(|x| x.title.clone()).unwrap_or_default(),
                 new_length: rt
                     .and_then(|x| x.length_ms)
@@ -752,10 +779,14 @@ pub(crate) async fn album(
                 country: h.country.clone(),
                 score: h.score,
                 href: format!("{base}&rel={}", h.id),
+                level: level(h.score as f64),
                 on: pick.as_ref().is_some_and(|p| p.id == h.id),
             })
             .collect(),
         picked,
+        local: tracks.len(),
+        matched: rows.iter().filter(|r| !r.rec.is_empty()).count(),
+        cover: first.cover.clone(),
         rows,
         fields: FIELDS.to_vec(),
     }))
@@ -851,6 +882,8 @@ pub(crate) struct BulkRow {
     pub new_year: String,
     pub score: String,
     pub source: &'static str,
+    pub level: &'static str,
+    pub cover: Option<String>,
 }
 
 #[derive(Template)]
@@ -898,6 +931,8 @@ pub(crate) async fn tracks(
         }
         let best = found.into_iter().next();
         rows.push(BulkRow {
+            level: best.as_ref().map_or("bad", |c| level(c.rank)),
+            cover: t.cover.clone(),
             track_id: t.id,
             title: t.title,
             artist: t.artist,

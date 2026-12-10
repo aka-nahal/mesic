@@ -1,23 +1,75 @@
 {% extends "admin/base.html" %}
 {% block title %}Group sessions{% endblock %}
 {% block content %}
-<h1>Group sessions</h1>
-<table>
-<thead><tr><th>Code</th><th>Host</th><th>Members</th><th>Now playing</th><th>Mode</th><th>Age</th><th>Ends</th><th></th></tr></thead>
-<tbody>
-{% for g in rows %}<tr>
-<td class="mono">{{ g.code }}{% if g.locked %} <span class="badge warn">locked</span>{% endif %}</td>
-<td>{{ g.host }}</td>
-<td><span class="num">{{ g.count }}/{{ max_members }}</span> <span class="muted small">{{ g.members }}</span></td>
-<td>{{ g.now_playing }} <span class="badge{% if g.state == "playing" %} ok{% endif %}">{{ g.state }}</span></td>
-<td>{{ g.mode }}</td>
-<td class="small">{{ g.age }}</td>
-<td class="muted small">{{ g.ends }}</td>
-<td class="actions"><form method="post" action="/admin/groups/{{ g.code }}/end" data-confirm="End session {{ g.code }} for everyone?"><button class="sm danger" type="submit">End session</button></form></td>
-</tr>
-{% else %}<tr><td colspan="8" class="empty">No group sessions running.</td></tr>
+<div class="page-header">
+  <div>
+    <p class="eyebrow">Listeners</p>
+    <h1>Group sessions</h1>
+    <p class="page-desc">Jams and listen-together sessions running right now. This page refreshes by itself.</p>
+  </div>
+  <div class="page-actions"><a class="btn" href="/admin/settings"><span class="i i-settings" aria-hidden="true"></span>Group settings</a></div>
+</div>
+
+<div id="groups-live" class="ppl-live" hx-get="/admin/groups" hx-trigger="every 5s, mesic:visible from:body" hx-select="#groups-live" hx-swap="outerHTML" aria-live="polite">
+<div class="stats ppl-4">
+  <div class="stat{% if !rows.is_empty() %} accent{% endif %}"><div class="stat-label"><span class="stat-icon"><span class="i i-groups" aria-hidden="true"></span></span>Live sessions</div><div class="stat-value">{{ rows.len() }}</div><div class="stat-sub">{% if rows.is_empty() %}nothing running{% else %}{{ playing }} playing now{% endif %}</div></div>
+  <div class="stat"><div class="stat-label"><span class="stat-icon"><span class="i i-users" aria-hidden="true"></span></span>Listeners</div><div class="stat-value">{{ listeners }}</div><div class="stat-sub">in sessions, hosts included</div></div>
+  <div class="stat"><div class="stat-label"><span class="stat-icon"><span class="i i-user" aria-hidden="true"></span></span>Seats per session</div><div class="stat-value">{{ max_members }}</div><div class="stat-sub">up to {{ max_minutes }} min long</div></div>
+  <div class="stat"><div class="stat-label"><span class="stat-icon"><span class="i i-globe" aria-hidden="true"></span></span>Guest join</div><div class="stat-value">{% if guest_join %}On{% else %}Off{% endif %}</div><div class="stat-sub">{% if guest_join %}people without an account can join{% else %}only signed-in users can join{% endif %}</div></div>
+</div>
+
+{% if rows.is_empty() %}
+<div class="empty-state">
+  <div class="empty-icon"><span class="i i-groups" aria-hidden="true"></span></div>
+  <p class="empty-title">No group sessions running.</p>
+  <p class="empty-text">Listeners start a Jam or a listen-together session from the Mesic app and share its code. Live sessions appear here within a few seconds.</p>
+</div>
+{% else %}
+<div class="ppl-sessions">
+{% for g in rows %}
+<article class="panel ppl-session{% if g.state == "playing" %} playing{% endif %}" aria-labelledby="gs-{{ g.code }}">
+  <div class="panel-head">
+    <div class="ppl-session-id">
+      <h2 id="gs-{{ g.code }}"><span class="sr-only">Session </span><span class="mono ppl-code">{{ g.code }}</span></h2>
+      <div class="cluster">
+        <span class="badge {% if g.jam %}acc{% else %}info{% endif %} plain">{{ g.mode }}</span>
+        {% if g.locked %}<span class="badge warn plain"><span class="i i-lock sm" aria-hidden="true"></span>locked</span>{% endif %}
+      </div>
+    </div>
+    {% if g.state == "playing" %}<span class="badge ok live">playing</span>{% else if g.state == "paused" %}<span class="badge warn">paused</span>{% else %}<span class="badge">{{ g.state }}</span>{% endif %}
+  </div>
+  <div class="panel-body stack">
+    <div class="ppl-np">
+      <span class="ppl-np-art{% if g.state == "playing" %} on{% endif %}" aria-hidden="true">{% if g.state == "playing" %}<span></span><span></span><span></span>{% else %}<span class="i i-note"></span>{% endif %}</span>
+      <div class="ppl-np-text">
+        <span class="ppl-np-label">Now playing</span>
+        {% if g.track.is_empty() %}<span class="muted">Nothing queued</span>{% else %}<span class="ppl-np-title truncate" title="{{ g.now_playing }}">{{ g.track }}{% if !g.artist.is_empty() %}<span class="sr-only"> — {{ g.artist }}</span>{% endif %}</span>{% if !g.artist.is_empty() %}<span class="ppl-np-artist truncate" aria-hidden="true">{{ g.artist }}</span>{% endif %}{% endif %}
+      </div>
+    </div>
+    <div>
+      <div class="cluster between ppl-row-head"><span class="small strong">Members</span><span class="small muted num">{{ g.count }}/{{ max_members }}</span></div>
+      <ul class="ppl-members">
+        {% for m in g.members %}<li{% if m.host %} class="host"{% endif %}><span class="avatar sm h{{ m.hue }}" aria-hidden="true">{{ m.initial }}</span>{{ m.name }}{% if m.host %} <span class="badge acc plain">host</span>{% endif %}</li>{% endfor %}
+      </ul>
+      <div class="meter{% if g.fill >= 100 %} warn{% endif %}" data-value="{{ g.fill }}" aria-label="{{ g.count }} of {{ max_members }} seats taken"></div>
+    </div>
+    <div>
+      <div class="cluster between ppl-row-head"><span class="small strong">Running for {{ g.age }}</span><span class="small muted" title="Ends {{ g.ends }}">ends in {{ g.ends_in }}</span></div>
+      <div class="meter{% if g.elapsed >= 90 %} warn{% endif %}" data-value="{{ g.elapsed }}" aria-label="{{ g.elapsed }}% of the maximum session length used"></div>
+    </div>
+  </div>
+  <div class="panel-foot">
+    <span class="muted small">Host: {{ g.host }}</span>
+    <form method="post" action="/admin/groups/{{ g.code }}/end" data-confirm="End session {{ g.code }} for everyone?" data-confirm-title="End session"><button class="sm danger" type="submit">End session</button></form>
+  </div>
+</article>
 {% endfor %}
-</tbody>
-</table>
-<p class="muted small mt">Limits: {{ max_members }} people per session including the host, sessions end after {{ max_minutes }} minutes, guest join {% if guest_join %}<b>on</b>{% else %}<b>off</b>{% endif %}. Change these in <a href="/admin/settings">settings</a>.</p>
+</div>
+{% endif %}
+</div>
+
+<div class="callout mt">
+  <span class="callout-icon" aria-hidden="true"></span>
+  <div><p>Limits: {{ max_members }} people per session including the host, sessions end after {{ max_minutes }} minutes, guest join {% if guest_join %}<b>on</b>{% else %}<b>off</b>{% endif %}. Change these in <a href="/admin/settings">settings</a>.</p></div>
+</div>
 {% endblock %}

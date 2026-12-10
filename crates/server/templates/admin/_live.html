@@ -1,0 +1,14 @@
+<div class="ov-now">
+  <span class="ov-now-icon{% if p.streams > 0 %} on{% endif %}" aria-hidden="true"><span class="i i-play"></span></span>
+  <div>
+    <p class="ov-now-num">{{ p.streams }}</p>
+    <p class="ov-now-label">{% if p.streams == 1 %}stream{% else %}streams{% endif %} playing right now</p>
+  </div>
+  {% if p.streams > 0 %}<span class="badge live ov-now-badge">Live</span>{% else %}<span class="badge plain ov-now-badge">Quiet</span>{% endif %}
+</div>
+<dl class="ov-rows">
+  <div><dt><a href="/admin/groups">Group sessions</a></dt><dd>{% if p.groups == 0 %}<span class="muted">None running</span>{% else %}<span class="badge live">{{ p.groups }} live</span> <span class="muted small">{{ p.listeners }} {% if p.listeners == 1 %}person{% else %}people{% endif %}</span>{% endif %}</dd></div>
+  <div><dt><a href="/admin/analysis">Audio analysis</a></dt><dd><span class="badge {{ p.an.tone }}">{{ p.an.state }}</span>{% if p.an.total > 0 %} <span class="num small">{{ p.an.percent }}%</span>{% endif %}</dd></div>
+  {% if p.an.total > 0 %}<div class="ov-rows-bar"><progress class="pbar sm{% if p.an.remaining == 0 || p.an.paused %} done{% endif %}" max="100" value="{{ p.an.percent }}" aria-label="Audio analysis progress">{{ p.an.percent }}%</progress></div>{% endif %}
+  <div><dt><a href="/admin/transcodes">Transcoding</a></dt><dd>{% if p.transcode_paused %}<span class="badge warn">Paused</span>{% else %}<span class="badge ok">Running</span>{% endif %}</dd></div>
+</dl>

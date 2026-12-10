@@ -1,7 +1,35 @@
 {% extends "admin/base.html" %}
 {% block title %}{{ name }}{% endblock %}
 {% block content %}
-<div class="crumbs"><a href="/admin/library">Library</a> /</div>
-<h1>{{ name }}</h1>
-{% if albums.is_empty() %}<div class="box empty">No albums.</div>{% else %}{% include "admin/_albums.html" %}{% endif %}
+<ol class="breadcrumbs"><li><a href="/admin/library">Library</a></li><li><a href="/admin/library">Artists</a></li><li><span aria-current="page">{{ name }}</span></li></ol>
+<div class="lib-hero">
+  {% if let Some(cv) = cover %}<img class="lib-hero-art round" src="/api/v1/covers/{{ cv }}?size=256" alt="">{% else %}<span class="lib-hero-art round lib-ph" aria-hidden="true"></span>{% endif %}
+  <div class="lib-hero-text">
+    <p class="eyebrow">Artist</p>
+    <h1>{{ name }}</h1>
+    <div class="lib-meta">
+      <span><b>{{ albums.len() }}</b> {% if albums.len() == 1 %}album{% else %}albums{% endif %}</span>
+      <span><b>{{ n_tracks }}</b> {% if n_tracks == 1 %}track{% else %}tracks{% endif %}</span>
+      <span>{{ playtime }}</span>
+    </div>
+  </div>
+</div>
+
+<div class="section-head"><h2>Albums <span class="count">{{ albums.len() }}</span></h2></div>
+{% if albums.is_empty() %}
+<div class="empty-state">
+  <div class="empty-icon"><span class="i i-album" aria-hidden="true"></span></div>
+  <p class="empty-title">No albums</p>
+  <p class="empty-text">This artist has no albums in the library.</p>
+</div>
+{% else %}{% let grid = true %}{% include "admin/_albums.html" %}{% endif %}
+
+<div class="section-head"><h2>Tracks <span class="count">{{ n_tracks }}</span></h2>{% if (n_tracks as usize) > tracks.len() %}<span class="muted small">Showing the first {{ tracks.len() }}</span>{% endif %}</div>
+{% if tracks.is_empty() %}
+<div class="empty-state">
+  <div class="empty-icon"><span class="i i-note" aria-hidden="true"></span></div>
+  <p class="empty-title">No tracks by {{ name }}</p>
+  <p class="empty-text">The artist only appears as an album artist.</p>
+</div>
+{% else %}{% let show_album = true %}{% include "admin/_tracks.html" %}{% endif %}
 {% endblock %}

@@ -1,9 +1,9 @@
-<div class="scan-live">
+<div class="scan-live{% if scan.running %} is-running{% endif %}">
   <div class="scan-head">
-    <div>{% if scan.running %}<span class="dot live"></span>Scanning… {{ scan.scanned }} / {{ scan.total }} files{% else %}<span class="dot"></span>Idle{% endif %}</div>
+    <div class="scan-state">{% if scan.running %}<span class="badge live">Scanning</span><span class="scan-what">{% if scan.total == 0 %}Counting files…{% else %}{{ scan.scanned }} of {{ scan.total }} files{% endif %}</span>{% else %}<span class="badge">Idle</span><span class="scan-what">{% if scan.last == "never" %}No scan has finished yet{% else %}Last scan {{ scan.last_ago }}{% endif %}</span>{% endif %}</div>
     <div class="muted">{{ scan.percent }}%</div>
   </div>
-  <progress class="pbar{% if !scan.running %} done{% endif %}" max="100" value="{{ scan.percent }}">{{ scan.percent }}%</progress>
+  {% if scan.running && scan.total == 0 %}<progress class="pbar" aria-label="Library scan: counting files"></progress>{% else %}<progress class="pbar{% if !scan.running %} done{% endif %}" max="100" value="{{ scan.percent }}" aria-label="Library scan progress">{{ scan.percent }}%</progress>{% endif %}
   <div class="scan-stats">
     <div>Added <b>{{ scan.added }}</b></div>
     <div>Updated <b>{{ scan.updated }}</b></div>

@@ -1,46 +1,167 @@
 {% extends "admin/base.html" %}
 {% block title %}Library{% endblock %}
 {% block content %}
-<h1>Library</h1>
-<form class="toolbar" method="get" action="/admin/library">
-  <input type="search" name="q" value="{{ q }}" placeholder="Search titles, artists, albums…" aria-label="Search"
-    hx-get="/admin/library" hx-trigger="input changed delay:300ms, search" hx-target="#results" hx-select="#results" hx-swap="outerHTML" hx-push-url="true">
+<div class="page-header">
+  <div>
+    <p class="eyebrow">Library</p>
+    <h1>Library</h1>
+    <p class="page-desc">Browse artists, albums and tracks, fix tags and fill in missing metadata.</p>
+  </div>
+  <div class="page-actions">
+    <a class="btn" href="/admin/files"><span class="i i-files" aria-hidden="true"></span>Files</a>
+    <a class="btn primary" href="/admin/upload"><span class="i i-upload" aria-hidden="true"></span>Upload music</a>
+  </div>
+</div>
+
+<div class="stats lib-stats">
+  <a class="stat" href="/admin/library">
+    <div class="stat-label"><span class="stat-icon"><span class="i i-mic" aria-hidden="true"></span></span>Artists</div>
+    <div class="stat-value">{{ stats.artists }}</div>
+  </a>
+  <a class="stat" href="/admin/library?view=albums">
+    <div class="stat-label"><span class="stat-icon"><span class="i i-album" aria-hidden="true"></span></span>Albums</div>
+    <div class="stat-value">{{ stats.albums }}</div>
+  </a>
+  <a class="stat" href="/admin/library?view=tracks">
+    <div class="stat-label"><span class="stat-icon"><span class="i i-note" aria-hidden="true"></span></span>Tracks</div>
+    <div class="stat-value">{{ stats.tracks }}</div>
+    <div class="stat-sub">{{ stats.playtime }} of music</div>
+  </a>
+  <div class="stat">
+    <div class="stat-label"><span class="stat-icon"><span class="i i-disk" aria-hidden="true"></span></span>On disk</div>
+    <div class="stat-value">{{ stats.size }}</div>
+  </div>
+  <a class="stat{% if stats.missing > 0 %} lib-warn{% endif %}" href="/admin/library?missing=1">
+    <div class="stat-label"><span class="stat-icon"><span class="i i-alert" aria-hidden="true"></span></span>Missing metadata</div>
+    <div class="stat-value">{{ stats.missing }}</div>
+    <div class="stat-sub">{% if stats.missing == 0 %}Every track is complete{% else %}tracks need attention{% endif %}</div>
+  </a>
+</div>
+
+<form class="lib-search" method="get" action="/admin/library" role="search">
+  <label class="sr-only" for="lib-q">Search the library</label>
+  <input id="lib-q" class="with-icon" type="search" name="q" value="{{ q }}" placeholder="Search artists, albums and tracks…" autocomplete="off" spellcheck="false"
+    hx-get="/admin/library" hx-trigger="input changed delay:300ms, search" hx-target="#results" hx-select="#results" hx-swap="outerHTML" hx-push-url="true" hx-indicator="#lib-q, #results">
   <button type="submit">Search</button>
-  {% if missing %}<a class="btn on" href="/admin/library">Missing metadata ✕</a>{% else %}<a class="btn" href="/admin/library?missing=1">Missing metadata</a>{% endif %}
-  <span class="muted small">{{ total_artists }} artists</span>
 </form>
-<div id="results">
-{% if missing %}
-  <p class="muted small">Tracks with an unknown artist or album, or without year, genre or cover.{% if online %} Select some and look them up online, or open one to compare candidates.{% endif %}</p>
-  {% if tracks.is_empty() %}<div class="box empty">Every track has complete metadata.</div>{% else %}{% let show_album = true %}{% include "admin/_tracks.html" %}{% endif %}
-  <div class="pager">
-  {% if page > 0 %}<a class="btn" href="/admin/library?missing=1&amp;page={{ page - 1 }}">← Previous</a>{% endif %}
-  {% if has_more %}<a class="btn" href="/admin/library?missing=1&amp;page={{ page + 1 }}">Next →</a>{% endif %}
+
+<div id="results" class="lib-results">
+{% if !q.is_empty() %}
+  {% let n = artists.len() + albums.len() + tracks.len() %}
+  <div class="section-head lib-results-head">
+    <h2>{% if n == 0 %}No results{% else %}Results{% endif %} for “{{ q }}”</h2>
+    <a class="btn sm ghost" href="/admin/library"><span class="i i-x" aria-hidden="true"></span>Clear search</a>
   </div>
-{% else if q.is_empty() %}
-  <table>
-  <thead><tr><th>Artist</th><th class="num">Albums</th><th class="num">Tracks</th></tr></thead>
-  <tbody>
-  {% for ar in artists %}<tr><td><a href="/admin/library/artist/{{ ar.id }}">{{ ar.name }}</a></td><td class="num">{{ ar.albums }}</td><td class="num">{{ ar.tracks }}</td></tr>
-  {% else %}<tr><td colspan="3" class="empty">The library is empty. <a href="/admin/upload">Upload music</a> or check the <a href="/admin/scan">scan</a>.</td></tr>
-  {% endfor %}
-  </tbody>
-  </table>
-  <div class="pager">
-  {% if page > 0 %}<a class="btn" href="/admin/library?page={{ page - 1 }}">← Previous</a>{% endif %}
-  {% if has_more %}<a class="btn" href="/admin/library?page={{ page + 1 }}">Next →</a>{% endif %}
+  {% if n == 0 %}
+  <div class="empty-state">
+    <div class="empty-icon"><span class="i i-search" aria-hidden="true"></span></div>
+    <p class="empty-title">Nothing matches “{{ q }}”</p>
+    <p class="empty-text">Search looks at artist names, album titles and track titles. Check the spelling, or upload the music if it isn't in the library yet.</p>
+    <div class="cluster"><a class="btn" href="/admin/library">Browse the library</a><a class="btn primary" href="/admin/upload">Upload music</a></div>
   </div>
+  {% else %}
+  <nav class="lib-jump" aria-label="Result groups">
+    {% if !artists.is_empty() %}<a class="pill" href="#r-artists">Artists <span class="count">{{ artists.len() }}</span></a>{% endif %}
+    {% if !albums.is_empty() %}<a class="pill" href="#r-albums">Albums <span class="count">{{ albums.len() }}</span></a>{% endif %}
+    {% if !tracks.is_empty() %}<a class="pill" href="#r-tracks">Tracks <span class="count">{{ tracks.len() }}</span></a>{% endif %}
+  </nav>
+  {% if !artists.is_empty() %}<h3 class="lib-group" id="r-artists">Artists</h3>{% include "admin/_artists.html" %}{% endif %}
+  {% if !albums.is_empty() %}<h3 class="lib-group" id="r-albums">Albums</h3>{% let grid = true %}{% include "admin/_albums.html" %}{% endif %}
+  {% if !tracks.is_empty() %}<h3 class="lib-group" id="r-tracks">Tracks</h3>{% let show_album = true %}{% include "admin/_tracks.html" %}{% endif %}
+  {% endif %}
 {% else %}
-  {% if artists.is_empty() && albums.is_empty() && tracks.is_empty() %}<div class="box empty">Nothing matches “{{ q }}”.</div>{% endif %}
-  {% if !artists.is_empty() %}<h2>Artists</h2>
-  <table>
-  <thead><tr><th>Artist</th><th class="num">Albums and tracks</th></tr></thead>
-  <tbody>
-  {% for ar in artists %}<tr><td><a href="/admin/library/artist/{{ ar.id }}">{{ ar.name }}</a></td><td class="num muted">{{ ar.albums }} albums · {{ ar.tracks }} tracks</td></tr>
+  <nav class="tabs lib-tabs" aria-label="Library views">
+  {% for t in tabs %}<a href="{{ t.href }}"{% if t.on %} class="on" aria-current="page"{% endif %}>{{ t.label }}{% if let Some(n) = t.count %} <span class="count{% if loop.last && *n > 0 %} lib-count-warn{% endif %}">{{ n }}</span>{% endif %}</a>
   {% endfor %}
-  </tbody></table>{% endif %}
-  {% if !albums.is_empty() %}<h2>Albums</h2>{% include "admin/_albums.html" %}{% endif %}
-  {% if !tracks.is_empty() %}<h2>Tracks</h2>{% let show_album = true %}{% include "admin/_tracks.html" %}{% endif %}
+  </nav>
+
+  {% if view == "missing" %}
+  <div class="lib-toolbar">
+    <div class="segmented lib-kinds" role="group" aria-label="Missing field">
+    {% for k in kinds %}<a href="{{ k.href }}"{% if k.on %} class="on" aria-current="true"{% endif %}>{{ k.label }}{% if let Some(n) = k.count %} <span class="count">{{ n }}</span>{% endif %}</a>
+    {% endfor %}
+    </div>
+    <span class="spacer"></span>
+    {% if !pager.info.is_empty() %}<span class="muted small num">{{ pager.info }}</span>{% endif %}
+  </div>
+  <p class="muted small lib-note">Tracks with an unknown artist or album, or without year, genre or cover.{% if online %} Select tracks and look them up online, or open one to compare candidates side by side.{% else %} Online lookup is turned off in the <a href="/admin/settings">settings</a>; edit the tags by hand.{% endif %}</p>
+  {% if tracks.is_empty() %}
+  <div class="empty-state">
+    <div class="empty-icon"><span class="i i-check" aria-hidden="true"></span></div>
+    <p class="empty-title">Every track has complete metadata</p>
+    <p class="empty-text">No track in this list is missing an artist, album, year, genre or cover.</p>
+    <div class="cluster"><a class="btn" href="/admin/library?view=tracks">Browse tracks</a></div>
+  </div>
+  {% else %}{% let show_album = true %}{% include "admin/_tracks.html" %}{% endif %}
+
+  {% else %}
+  <form class="lib-toolbar" method="get" action="/admin/library" hx-get="/admin/library" hx-trigger="change" hx-target="#results" hx-select="#results" hx-swap="outerHTML" hx-push-url="true" hx-indicator="#results">
+    {% if view != "artists" %}<input type="hidden" name="view" value="{{ view }}">{% endif %}
+    {% if !grid %}<input type="hidden" name="layout" value="list">{% endif %}
+    <label class="lib-select"><span>Sort</span>
+      <select name="sort" class="sm">
+      {% for s in sorts %}<option value="{{ s.key }}"{% if s.on %} selected{% endif %}>{{ s.label }}</option>
+      {% endfor %}
+      </select>
+    </label>
+    {% if view == "tracks" && formats.len() > 2 %}
+    <label class="lib-select"><span>Format</span>
+      <select name="format" class="sm">
+      {% for f in formats %}<option value="{{ f.key }}"{% if f.on %} selected{% endif %}>{{ f.label }}</option>
+      {% endfor %}
+      </select>
+    </label>
+    {% endif %}
+    <noscript><button class="sm" type="submit">Apply</button></noscript>
+    <span class="spacer"></span>
+    {% if !pager.info.is_empty() %}<span class="muted small num">{{ pager.info }}</span>{% endif %}
+    {% if view == "albums" %}
+    <div class="segmented" role="group" aria-label="Layout">
+    {% for l in layouts %}<a href="{{ l.href }}"{% if l.on %} class="on" aria-current="true"{% endif %} title="{{ l.label }} view"><span class="i i-{% if loop.first %}dashboard{% else %}menu{% endif %}" aria-hidden="true"></span>{{ l.label }}</a>
+    {% endfor %}
+    </div>
+    {% endif %}
+  </form>
+
+  {% if view == "albums" %}
+    {% if albums.is_empty() %}
+    <div class="empty-state">
+      <div class="empty-icon"><span class="i i-album" aria-hidden="true"></span></div>
+      <p class="empty-title">No albums yet</p>
+      <p class="empty-text">Upload music or add files to the music folder, then run a library scan.</p>
+      <div class="cluster"><a class="btn" href="/admin/scan">Open scan</a><a class="btn primary" href="/admin/upload">Upload music</a></div>
+    </div>
+    {% else %}{% include "admin/_albums.html" %}{% endif %}
+  {% else if view == "tracks" %}
+    {% if tracks.is_empty() %}
+    <div class="empty-state">
+      <div class="empty-icon"><span class="i i-note" aria-hidden="true"></span></div>
+      <p class="empty-title">No tracks yet</p>
+      <p class="empty-text">Upload music or add files to the music folder, then run a library scan.</p>
+      <div class="cluster"><a class="btn" href="/admin/scan">Open scan</a><a class="btn primary" href="/admin/upload">Upload music</a></div>
+    </div>
+    {% else %}{% let show_album = true %}{% include "admin/_tracks.html" %}{% endif %}
+  {% else %}
+    {% if artists.is_empty() %}
+    <div class="empty-state">
+      <div class="empty-icon"><span class="i i-library" aria-hidden="true"></span></div>
+      <p class="empty-title">The library is empty</p>
+      <p class="empty-text">Upload music from your computer, or put files in the music folder and run a scan.</p>
+      <div class="cluster"><a class="btn" href="/admin/scan">Check the scan</a><a class="btn primary" href="/admin/upload">Upload music</a></div>
+    </div>
+    {% else %}{% include "admin/_artists.html" %}{% endif %}
+  {% endif %}
+  {% endif %}
+
+  {% if pager.prev.is_some() || pager.next.is_some() %}
+  <nav class="pagination" aria-label="Pages">
+    <span class="info">{{ pager.info }}</span>
+    {% if let Some(h) = pager.prev %}<a href="{{ h }}" aria-label="Previous page"><span class="i i-chevron-left" aria-hidden="true"></span></a>{% endif %}
+    {% for p in pager.pages %}{% if p.gap %}<span class="gap">…</span>{% else if p.on %}<span aria-current="page">{{ p.label }}</span>{% else %}<a href="{{ p.href }}">{{ p.label }}</a>{% endif %}
+    {% endfor %}
+    {% if let Some(h) = pager.next %}<a href="{{ h }}" aria-label="Next page"><span class="i i-chevron-right" aria-hidden="true"></span></a>{% endif %}
+  </nav>
+  {% endif %}
 {% endif %}
 </div>
 {% endblock %}

@@ -1,19 +1,28 @@
-{% if online %}<form method="get" action="/admin/meta/tracks">{% endif %}
-<table>
-<thead><tr>{% if online %}<th class="cb"><input type="checkbox" class="select-all" data-group="id" aria-label="Select all"></th>{% endif %}<th class="num">#</th><th>Title</th><th>Artist</th>{% if show_album %}<th>Album</th>{% endif %}<th class="num">Time</th><th>Format</th><th></th></tr></thead>
+{% if online %}<form class="lib-bulk" method="get" action="/admin/meta/tracks" data-lib-bulk>{% endif %}
+<table class="responsive lib-tracks{% if online %} has-cb{% endif %}{% if show_album %} with-art{% endif %}">
+<thead><tr>
+{% if online %}<th class="cb" scope="col" data-label=""><input type="checkbox" class="select-all" data-group="id" aria-label="Select all tracks"></th>{% endif %}
+{% if !show_album %}<th class="num" scope="col">#</th>{% endif %}
+<th scope="col">Title</th><th scope="col">Artist</th>{% if show_album %}<th scope="col">Album</th>{% endif %}
+<th scope="col">Format</th><th class="num" scope="col">Time</th><th scope="col" data-label=""><span class="sr-only">Actions</span></th>
+</tr></thead>
 <tbody>
 {% for t in tracks %}<tr>
 {% if online %}<td class="cb"><input type="checkbox" name="id" value="{{ t.id }}" aria-label="Select {{ t.title }}"></td>{% endif %}
-<td class="num muted">{{ t.no }}</td>
-<td>{{ t.title }}{% if t.uploaded %} <span class="badge acc">uploaded</span>{% endif %}{% if !t.missing.is_empty() %}<div class="small warn-text">missing: {{ t.missing }}</div>{% endif %}</td>
-<td>{{ t.artist }}</td>
-{% if show_album %}<td><a href="/admin/library/album/{{ t.album_id }}">{{ t.album }}</a></td>{% endif %}
-<td class="num muted">{{ t.duration }}</td>
-<td class="muted">{{ t.format }}</td>
-<td class="actions"><a class="btn sm" href="/admin/library/track/{{ t.id }}">Edit tags</a>{% if online %} <a class="btn sm" href="/admin/meta/track/{{ t.id }}">Look up</a>{% endif %}</td>
+{% if !show_album %}<td class="num muted lib-no">{{ t.no }}</td>{% endif %}
+<td data-label=""><div class="lib-track">{% if show_album %}{% if let Some(cv) = t.cover %}<img class="thumb" src="/api/v1/covers/{{ cv }}?size=64" alt="" loading="lazy">{% else %}<span class="thumb lib-ph" aria-hidden="true"></span>{% endif %}{% endif %}<div class="lib-track-text"><a href="/admin/library/track/{{ t.id }}">{{ t.title }}</a>{% if t.uploaded %} <span class="badge acc">uploaded</span>{% endif %}{% if !t.missing.is_empty() %}<div class="lib-miss"><span class="sr-only">Missing:</span>{% for m in t.missing %}<span class="pill warn">no {{ m }}</span>{% endfor %}</div>{% endif %}</div></div></td>
+<td class="lib-mc"><a href="/admin/library/artist/{{ t.artist_id }}">{{ t.artist }}</a></td>
+{% if show_album %}<td class="lib-mc"><a href="/admin/library/album/{{ t.album_id }}">{{ t.album }}</a></td>{% endif %}
+<td class="lib-fmt">{% if !t.format.is_empty() %}<span class="pill plain">{{ t.format }}</span>{% endif %}</td>
+<td class="num muted lib-mc">{{ t.duration }}</td>
+<td class="actions"><a class="btn sm ghost icon" href="/admin/library/track/{{ t.id }}" aria-label="Edit tags of {{ t.title }}" title="Edit tags"><span class="i i-edit" aria-hidden="true"></span></a>{% if online %}<a class="btn sm ghost icon" href="/admin/meta/track/{{ t.id }}" data-lib-slow aria-label="Look up {{ t.title }} online" title="Look up online"><span class="i i-globe" aria-hidden="true"></span></a>{% endif %}</td>
 </tr>
 {% endfor %}
 </tbody>
 </table>
-{% if online %}<div class="pager"><button type="submit">Look up selected online</button><span class="muted small">Up to 10 tracks at a time (MusicBrainz allows one request per second).</span></div>
+{% if online %}<div class="lib-bulkbar" data-lib-bulkbar>
+  <span class="lib-bulk-count" data-lib-count aria-live="polite">Select tracks to look them up online</span>
+  <span class="muted small lib-bulk-hint">Up to 10 tracks at a time (MusicBrainz allows one request per second).</span>
+  <button class="primary sm" type="submit" data-lib-slow><span class="i i-globe" aria-hidden="true"></span>Look up selected online</button>
+</div>
 </form>{% endif %}

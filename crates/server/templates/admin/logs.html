@@ -1,19 +1,43 @@
 {% extends "admin/base.html" %}
 {% block title %}Logs{% endblock %}
 {% block content %}
-<h1>Logs</h1>
-<form class="toolbar" method="get" action="/admin/logs">
-  <label class="inline" for="lv">Level
-  <select id="lv" name="level">
-    <option value=""{% if level.is_empty() %} selected{% endif %}>all</option>
-    <option value="info"{% if level == "info" %} selected{% endif %}>info and above</option>
-    <option value="warn"{% if level == "warn" %} selected{% endif %}>warnings and errors</option>
-    <option value="error"{% if level == "error" %} selected{% endif %}>errors</option>
-  </select></label>
-  <button type="submit">Filter</button>
-  <span class="muted small">Last 500 lines, newest first, refreshes every 3 s.</span>
+<div class="page-header">
+  <div>
+    <p class="eyebrow">System</p>
+    <h1>Logs</h1>
+    <p class="page-desc">The live server log: the last 500 lines kept in memory, newest first. The first stop when a scan, stream or update fails.</p>
+  </div>
+  <div class="page-actions">
+    <button class="btn" type="button" data-copy="log-lines"><span class="i i-copy" aria-hidden="true"></span>Copy</button>
+    <a class="btn" href="/admin/logs/download" download><span class="i i-download" aria-hidden="true"></span>Download</a>
+  </div>
+</div>
+
+<form id="log-filter" class="log-filter" method="get" action="/admin/logs" role="search" hx-get="/admin/logs/lines" hx-target="#log-lines" hx-trigger="input delay:300ms, submit" hx-indicator="#log-spin" data-log-filter>
+  <fieldset class="segmented log-levels" aria-label="Level">
+    <legend class="sr-only">Level</legend>
+    <label><input type="radio" name="level" value=""{% if level.is_empty() %} checked{% endif %}>All <span class="count" id="log-n-all">{{ counts.all }}</span></label>
+    <label><input type="radio" name="level" value="info"{% if level == "info" %} checked{% endif %}>Info+ <span class="count" id="log-n-info">{{ counts.info + counts.warn + counts.error }}</span></label>
+    <label><input type="radio" name="level" value="warn"{% if level == "warn" %} checked{% endif %}><span class="lvl-dot warn" aria-hidden="true"></span>Warnings <span class="count" id="log-n-warn">{{ counts.warn + counts.error }}</span></label>
+    <label><input type="radio" name="level" value="error"{% if level == "error" %} checked{% endif %}><span class="lvl-dot error" aria-hidden="true"></span>Errors <span class="count" id="log-n-error">{{ counts.error }}</span></label>
+  </fieldset>
+  <div class="input-icon log-search">
+    <span class="i i-search" aria-hidden="true"></span>
+    <input id="log-q" type="search" name="q" value="{{ q }}" placeholder="Search messages and targets" aria-label="Search the log" autocomplete="off" spellcheck="false">
+  </div>
+  <noscript><button type="submit">Filter</button></noscript>
 </form>
-<div class="logs" hx-get="/admin/logs/lines?level={{ level|urlencode }}" hx-trigger="every 3s" hx-swap="innerHTML">
+
+<div class="log-toolbar">
+  <span class="log-live" data-log-status><span class="dot live" aria-hidden="true"></span><span data-log-status-text>Following</span></span>
+  <span class="log-shown" id="log-shown">{{ lines.len() }} {% if lines.len() == 1 %}line{% else %}lines{% endif %}{% if !q.is_empty() %} matching “{{ q }}”{% endif %}</span>
+  <span id="log-spin" class="spinner sm htmx-indicator" aria-hidden="true"></span>
+  <span class="spacer"></span>
+  <button class="btn xs log-btn" type="button" data-log-follow aria-pressed="true" title="Pause to read without the list moving"><span class="i i-pause sm" aria-hidden="true"></span><span data-log-follow-text>Pause</span></button>
+  <button class="btn xs log-btn" type="button" data-log-wrap aria-pressed="true" title="Wrap long lines"><span class="i i-menu sm" aria-hidden="true"></span>Wrap</button>
+</div>
+<div class="logs" id="log-lines" role="log" aria-live="off" aria-label="Server log, newest first" tabindex="0" hx-get="/admin/logs/lines" hx-include="#log-filter" hx-trigger="every 3s, mesic:visible from:body, log:refresh" hx-swap="innerHTML" data-log-stream>
 {% include "admin/log_lines.html" %}
 </div>
+<p class="small muted mt">Lines are kept in memory only and are lost on restart; the full log is in the server's standard output (<code>docker logs</code>).</p>
 {% endblock %}

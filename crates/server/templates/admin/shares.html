@@ -1,19 +1,70 @@
 {% extends "admin/base.html" %}
 {% block title %}Share links{% endblock %}
 {% block content %}
-<h1>Share links</h1>
-<table>
-<thead><tr><th>Link</th><th>Shared by</th><th>What</th><th>Created</th><th>Expires</th><th class="num">Views</th><th></th></tr></thead>
+<div class="page-header">
+  <div>
+    <p class="eyebrow">Listeners</p>
+    <h1>Share links</h1>
+    <p class="page-desc">Public links to a track, album or playlist that anyone can open without an account. Revoke a link to stop it working at once.</p>
+  </div>
+  {% if expired > 0 %}
+  <div class="page-actions">
+    <form method="post" action="/admin/shares/revoke-expired" data-confirm="Remove {{ expired }} expired share link{% if expired != 1 %}s{% endif %}? They already stopped working." data-confirm-title="Remove expired links" data-confirm-ok="Remove"><button class="danger" type="submit"><span class="i i-trash" aria-hidden="true"></span>Remove expired ({{ expired }})</button></form>
+  </div>
+  {% endif %}
+</div>
+
+<div class="stats ppl-4">
+  <div class="stat"><div class="stat-label"><span class="stat-icon"><span class="i i-shares" aria-hidden="true"></span></span>Links</div><div class="stat-value">{{ rows.len() }}</div><div class="stat-sub">created by listeners</div></div>
+  <div class="stat"><div class="stat-label"><span class="stat-icon"><span class="i i-check" aria-hidden="true"></span></span>Working</div><div class="stat-value">{{ active }}</div><div class="stat-sub">open for anyone with the link</div></div>
+  <div class="stat"><div class="stat-label"><span class="stat-icon"><span class="i i-clock" aria-hidden="true"></span></span>Expired</div><div class="stat-value">{{ expired }}</div><div class="stat-sub">no longer open</div></div>
+  <div class="stat"><div class="stat-label"><span class="stat-icon"><span class="i i-eye" aria-hidden="true"></span></span>Views</div><div class="stat-value">{{ views }}</div><div class="stat-sub">across all links</div></div>
+</div>
+
+{% if rows.is_empty() %}
+<div class="empty-state">
+  <div class="empty-icon"><span class="i i-shares" aria-hidden="true"></span></div>
+  <p class="empty-title">No share links</p>
+  <p class="empty-text">When a listener shares a track, album or playlist from an app, the link shows up here so you can see who shared what and revoke it.</p>
+</div>
+{% else %}
+<div class="ppl-toolbar" role="search">
+  <div class="input-icon ppl-search"><span class="i i-search" aria-hidden="true"></span><input type="search" value="{{ q }}" placeholder="Search title or person" aria-label="Search share links" data-filter-for="sh-table" autocomplete="off"></div>
+  <div class="segmented" role="radiogroup" aria-label="Show">
+    <label><input type="radio" name="skind" value="" checked data-filter-kind-for="sh-table">All</label>
+    <label><input type="radio" name="skind" value="active" data-filter-kind-for="sh-table">Working</label>
+    <label><input type="radio" name="skind" value="expired" data-filter-kind-for="sh-table">Expired</label>
+  </div>
+  <span class="ppl-count muted small" data-filter-count="sh-table" aria-live="polite">{{ rows.len() }} link{% if rows.len() != 1 %}s{% endif %}</span>
+</div>
+
+<table class="responsive ppl-table ppl-shares" id="sh-table" data-sortable>
+<thead><tr>
+  <th scope="col" data-sort="text">Shared item</th>
+  <th scope="col" data-sort="text">Shared by</th>
+  <th scope="col">Link</th>
+  <th scope="col" data-sort="num">Created</th>
+  <th scope="col" data-sort="num">Expires</th>
+  <th scope="col" class="num" data-sort="num">Views</th>
+  <th scope="col"><span class="sr-only">Actions</span></th>
+</tr></thead>
 <tbody>
-{% for s in rows %}<tr>
-<td class="mono">{{ s.short }}</td><td>{{ s.owner }}</td><td><span class="badge">{{ s.kind }}</span> {{ s.target }}</td>
-<td class="muted small">{{ s.created }}</td>
-<td class="small">{% if s.expired %}<span class="badge warn">expired</span>{% else %}<span class="muted">{{ s.expires }}</span>{% endif %}</td>
-<td class="num">{{ s.views }}</td>
-<td class="actions"><form method="post" action="/admin/shares/{{ s.token }}/revoke" data-confirm="Revoke this share link? It stops working immediately."><button class="sm danger" type="submit">Revoke</button></form></td>
+{% for s in rows %}<tr data-row data-kind="{{ s.state() }}" data-search="{{ s.target|lower }} {{ s.owner|lower }} {{ s.kind }} {{ s.token }}"{% if s.expired %} class="ppl-off"{% endif %}>
+<td data-sort="{{ s.target|lower }}"><span class="ppl-device"><span class="ppl-list-icon"><span class="i i-{{ s.icon() }}" aria-hidden="true"></span></span><span class="ppl-user-text"><span class="ppl-name">{% if s.target_href.is_empty() %}{{ s.target }}{% else %}<a href="{{ s.target_href }}">{{ s.target }}</a>{% endif %}</span><span class="ppl-meta">{{ s.kind }}</span></span></span></td>
+<td data-sort="{{ s.owner|lower }}"><a class="ppl-owner" href="/admin/users/{{ s.owner_id }}"><span class="avatar sm h{{ s.owner_hue }}" aria-hidden="true">{{ s.owner_initial }}</span>{{ s.owner }}</a></td>
+<td class="c-link"><span class="ppl-link"><code class="mono" title="{{ s.url }}">{{ s.short }}</code><span class="sr-only" id="sl-{{ loop.index }}" data-abs-url>{{ s.url }}</span>{% if !s.expired %}<button class="btn ghost icon sm" type="button" data-copy="sl-{{ loop.index }}" aria-label="Copy link to {{ s.target }}" title="Copy link"><span class="i i-copy" aria-hidden="true"></span></button><a class="btn ghost icon sm" href="{{ s.url }}" target="_blank" rel="noopener noreferrer" aria-label="Open link to {{ s.target }} in a new tab" title="Open"><span class="i i-external" aria-hidden="true"></span></a>{% endif %}</span></td>
+<td class="small c-created" data-sort="{{ s.created_ts }}"><span title="{{ s.created }}">{{ s.created_ago }}</span></td>
+<td data-sort="{{ s.expires_ts }}">{% if s.expired %}<span class="badge warn" title="{{ s.expires }}">{{ s.expires_rel }}</span>{% else if s.never %}<span class="badge plain">never expires</span>{% else if s.soon %}<span class="badge warn plain" title="{{ s.expires }}">{{ s.expires_rel }}</span>{% else %}<span class="small" title="{{ s.expires }}">{{ s.expires_rel }}</span>{% endif %}</td>
+<td class="num" data-sort="{{ s.views }}">{{ s.views }}</td>
+<td class="actions">{% if !s.expired %}<button class="btn sm only-narrow" type="button" data-copy="sl-{{ loop.index }}"><span class="i i-copy" aria-hidden="true"></span>Copy link</button><a class="btn sm ghost icon only-narrow" href="{{ s.url }}" target="_blank" rel="noopener noreferrer" aria-label="Open link to {{ s.target }} in a new tab"><span class="i i-external" aria-hidden="true"></span></a>{% endif %}<form method="post" action="/admin/shares/{{ s.token }}/revoke" data-confirm="Revoke the link to {{ s.target }}? It stops working immediately." data-confirm-title="Revoke share link" data-confirm-ok="Revoke"><button class="sm danger" type="submit">Revoke</button></form></td>
 </tr>
-{% else %}<tr><td colspan="7" class="empty">No share links.</td></tr>
 {% endfor %}
 </tbody>
 </table>
+<div class="empty-state" data-filter-empty="sh-table" hidden>
+  <div class="empty-icon"><span class="i i-search" aria-hidden="true"></span></div>
+  <p class="empty-title">No links match</p>
+  <p class="empty-text">Try another title or person, or show all links.</p>
+</div>
+{% endif %}
 {% endblock %}

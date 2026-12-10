@@ -1,21 +1,19 @@
 {% extends "admin/base.html" %}
+{% import "admin/_chart.html" as ui %}
 {% block title %}Dashboard{% endblock %}
 {% block content %}
-<h1>Dashboard</h1>
-{% if let Some(items) = checklist %}
-<section class="dialog checklist" aria-labelledby="gs-title">
-  <div class="gs-body">
-  <h2 class="dlg-title" id="gs-title">Getting started</h2>
-  <ul class="checks">
-  {% for i in items %}<li{% if i.done %} class="done"{% endif %}><span class="chk" role="img" aria-label="{% if i.done %}done{% else %}to do{% endif %}"></span>{% if i.done %}<span>{{ i.label }}</span>{% else %}<a href="{{ i.href }}">{{ i.label }}</a>{% endif %}</li>
-  {% endfor %}</ul>
-  <div class="dialog-actions">
-    <a class="btn sm primary" href="/admin/setup">Open setup wizard</a>
-    <form method="post" action="/admin/setup/checklist/hide"><button class="sm ghost" type="submit">Hide</button></form>
+<div class="page-header">
+  <div>
+    <p class="eyebrow">Overview</p>
+    <h1>Dashboard</h1>
+    <p class="page-desc">Your library, listeners and background jobs at a glance. Live numbers update by themselves.</p>
   </div>
+  <div class="page-actions">
+    <a class="btn" href="/admin/stats"><span class="i i-stats" aria-hidden="true"></span>Listening stats</a>
+    <a class="btn" href="/admin/upload"><span class="i i-upload" aria-hidden="true"></span>Upload music</a>
   </div>
-</section>
-{% endif %}
+</div>
+
 {% if let Some((v, url)) = update.available %}
 <section class="dialog update-dlg" aria-labelledby="upd-title">
   <div class="dialog-body">
@@ -28,26 +26,170 @@
   </div>
   <div class="dialog-actions">
   {% if update.webhook %}
-    <form method="post" action="/admin/update"><button class="primary" type="submit">Update now</button></form>
+    <form method="post" action="/admin/update"><button class="primary" type="submit" data-confirm="Mesic restarts when the new version is running. Listeners may hear a short gap." data-confirm-title="Update to v{{ v }}?" data-confirm-ok="Update now">Update now</button></form>
   {% else %}
-    <details class="dlg-help"><summary class="btn primary">Update now</summary>
-      <p class="small">No deploy webhook is set. In Coolify: <b>Redeploy</b> the resource (image <code>ghcr.io/aka-nahal/mesic:stable</code>), or add the deploy webhook URL and API token under <a href="/admin/settings#integrations">Settings, Integrations</a> to enable this button. With Docker Compose: <code>docker compose pull &amp;&amp; docker compose up -d</code>.</p>
-    </details>
+    <a class="btn primary" href="/admin/settings#integrations">Set up one-click updates</a>
   {% endif %}
+  </div>
+  {% if !update.webhook %}
+  <details class="ov-help">
+    <summary><span class="i i-info" aria-hidden="true"></span>How to update by hand</summary>
+    <ul>
+      <li><b>Coolify:</b> open the resource and choose <b>Redeploy</b> (image <code>ghcr.io/aka-nahal/mesic:stable</code>).</li>
+      <li><b>Docker Compose:</b> run <code>docker compose pull &amp;&amp; docker compose up -d</code>.</li>
+      <li><b>One click:</b> add the deploy webhook URL and API token under <a href="/admin/settings#integrations">Settings, Integrations</a> to turn on <b>Update now</b>.</li>
+    </ul>
+  </details>
+  {% endif %}
+</section>
+{% endif %}
+
+{% if let Some(items) = checklist %}
+<section class="dialog checklist" aria-labelledby="gs-title">
+  <div class="gs-body">
+  <div class="ov-gs-head"><h2 class="dlg-title" id="gs-title">Getting started</h2><span class="pill">{{ checklist_done }} of {{ items.len() }} done</span></div>
+  <div class="meter ok ov-gs-meter" data-value="{{ checklist_pct }}" aria-label="Setup progress"></div>
+  <ul class="checks">
+  {% for i in items %}<li{% if i.done %} class="done"{% endif %}><span class="chk" role="img" aria-label="{% if i.done %}done{% else %}to do{% endif %}"></span>{% if i.done %}<span>{{ i.label }}</span>{% else %}<a href="{{ i.href }}">{{ i.label }}</a>{% endif %}</li>
+  {% endfor %}</ul>
+  <div class="dialog-actions">
+    <a class="btn sm primary" href="/admin/setup">Open setup wizard</a>
+    <form method="post" action="/admin/setup/checklist/hide"><button class="sm ghost" type="submit">Hide</button></form>
+  </div>
   </div>
 </section>
 {% endif %}
-<div class="cards">
-{% for s in stats %}
-  <div class="card"><div class="label">{{ s.label }}</div><div class="value">{{ s.value }}</div>{% if !s.sub.is_empty() %}<div class="sub">{{ s.sub }}</div>{% endif %}</div>
-{% endfor %}
+
+{% call ui::tiles(tiles) %}{% endcall %}
+
+<div hx-ext="sse" sse-connect="/admin/scan/events">
+<div class="split ov-split">
+  <div class="stack">
+    <section class="panel ov-o-act" aria-labelledby="act-title">
+      <div class="panel-head">
+        <div><h2 id="act-title">Listening activity</h2><p>Plays per day over the last 14 days (UTC).</p></div>
+        <a class="btn sm ghost" href="/admin/stats">Full stats<span class="i i-arrow-right" aria-hidden="true"></span></a>
+      </div>
+      <div class="panel-body">
+      {% if activity.total == 0 %}
+        <div class="empty-state bare">
+          <div class="empty-icon"><span class="i i-stats" aria-hidden="true"></span></div>
+          <p class="empty-title">No plays in the last two weeks</p>
+          <p class="empty-text">Plays show up here as soon as someone listens in the app, the web player or a Subsonic client.</p>
+          <div class="cluster"><a class="btn" href="/admin/users">Invite a listener</a></div>
+        </div>
+      {% else %}
+        <p class="ov-total"><span class="ov-total-num">{{ activity.total }}</span> plays in 14 days</p>
+        {% call ui::bars(activity, "Plays per day, last 14 days", "Day") %}{% endcall %}
+      {% endif %}
+      </div>
+    </section>
+
+    <div class="grid-2 ov-o-recent">
+      <section class="panel" aria-labelledby="rp-title">
+        <div class="panel-head"><div><h2 id="rp-title">Recent plays</h2><p>Latest listening across all accounts.</p></div></div>
+        {% if recent.is_empty() %}
+        <div class="empty-state bare"><div class="empty-icon"><span class="i i-play" aria-hidden="true"></span></div><p class="empty-title">Nothing played yet</p><p class="empty-text">The newest plays appear here.</p></div>
+        {% else %}
+        <ul class="ov-list">
+        {% for r in recent %}<li>
+          <span class="avatar sm" aria-hidden="true">{{ r.initial }}</span>
+          <div class="ov-li-main">
+            <a class="ov-li-title" href="/admin/library/track/{{ r.track_id }}">{{ r.title }}</a>
+            <span class="ov-li-sub">{{ r.artist }} · <a href="/admin/users/{{ r.user_id }}">{{ r.user }}</a></span>
+          </div>
+          <span class="ov-li-meta"><time title="{{ r.when_full }}">{{ r.when }}</time>{% if r.skipped %}<span class="badge plain warn">skipped</span>{% endif %}</span>
+        </li>{% endfor %}
+        </ul>
+        {% endif %}
+      </section>
+
+      <section class="panel" aria-labelledby="ra-title">
+        <div class="panel-head"><div><h2 id="ra-title">Recently added</h2><p>The newest albums in the library.</p></div><a class="btn sm ghost" href="/admin/library">Library<span class="i i-arrow-right" aria-hidden="true"></span></a></div>
+        {% if albums.is_empty() %}
+        <div class="empty-state bare"><div class="empty-icon"><span class="i i-album" aria-hidden="true"></span></div><p class="empty-title">The library is empty</p><p class="empty-text">Upload files or put them in the music folder, then scan.</p><div class="cluster"><a class="btn primary" href="/admin/upload">Upload music</a></div></div>
+        {% else %}
+        <ul class="ov-list">
+        {% for al in albums %}<li>
+          {% if let Some(cv) = al.cover %}<img class="ov-cover" src="/api/v1/covers/{{ cv }}?size=128" alt="" loading="lazy">{% else %}<span class="ov-cover ph" aria-hidden="true"><span class="i i-album"></span></span>{% endif %}
+          <div class="ov-li-main">
+            <a class="ov-li-title" href="/admin/library/album/{{ al.id }}">{{ al.title }}</a>
+            <span class="ov-li-sub">{{ al.artist }} · {{ al.tracks }} {% if al.tracks == 1 %}track{% else %}tracks{% endif %}</span>
+          </div>
+          <span class="ov-li-meta">{{ al.when }}</span>
+        </li>{% endfor %}
+        </ul>
+        {% endif %}
+      </section>
+    </div>
+
+    <section class="panel ov-o-break" aria-labelledby="lb-title">
+      <div class="panel-head"><div><h2 id="lb-title">Library breakdown</h2><p>What the collection is made of.</p></div></div>
+      <div class="panel-body grid-2 ov-breakdown">
+        <div>
+          <h3 class="ov-sub">Formats</h3>
+          {% if formats.is_empty() %}<p class="ov-none">No tracks yet.</p>{% else %}
+          <ul class="ov-bars">
+          {% for s in formats %}<li><div class="ov-bar-main"><div class="ov-bar-text"><span class="ov-bar-name">{{ s.name }}</span><span class="ov-bar-sub">{{ s.sub }}</span></div><div class="meter" data-value="{{ s.pct }}" aria-label="{{ s.name }}: {{ s.count }}"></div></div><span class="ov-bar-val">{{ s.count }}</span></li>{% endfor %}
+          </ul>{% endif %}
+        </div>
+        <div>
+          <h3 class="ov-sub">Top genres</h3>
+          {% if genres.is_empty() %}<p class="ov-none">No genre tags yet.</p>{% else %}
+          <ul class="ov-bars">
+          {% for s in genres %}<li><div class="ov-bar-main"><div class="ov-bar-text"><span class="ov-bar-name">{{ s.name }}</span></div><div class="meter" data-value="{{ s.pct }}" aria-label="{{ s.name }}: {{ s.count }} tracks"></div></div><span class="ov-bar-val">{{ s.count }}</span></li>{% endfor %}
+          </ul>{% endif %}
+          {% if untagged > 0 %}<p class="ov-note"><a href="/admin/library?missing=1">{{ untagged }} {% if untagged == 1 %}track has{% else %}tracks have{% endif %} no genre</a></p>{% endif %}
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <aside class="stack" aria-label="Live status">
+    <section class="panel ov-live ov-o-live" aria-labelledby="live-title">
+      <div class="panel-head"><div><h2 id="live-title">Right now</h2><p>Updates live.</p></div><span class="dot live" aria-hidden="true"></span></div>
+      <div class="panel-body" sse-swap="pulse">{% include "admin/_live.html" %}</div>
+    </section>
+
+    <section class="panel ov-o-scan" aria-labelledby="scan-title">
+      <div class="panel-head"><div><h2 id="scan-title">Library scan</h2></div><a class="btn sm ghost" href="/admin/scan">Details<span class="i i-arrow-right" aria-hidden="true"></span></a></div>
+      <div class="panel-body" sse-swap="status">{% include "admin/scan_status.html" %}</div>
+    </section>
+
+    <section class="panel ov-o-store" aria-labelledby="st-title">
+      <div class="panel-head"><div><h2 id="st-title">Storage</h2>{% if let Some((_, free)) = disk %}<p>Data disk: {{ free }}</p>{% else %}<p>Disk size unknown.</p>{% endif %}</div>{% if let Some((used, _)) = disk %}{% if *used >= 90 %}<span class="badge bad">{{ used }}% full</span>{% else %}<span class="pill">{{ used }}% used</span>{% endif %}{% endif %}</div>
+      <div class="panel-body">
+        {% if let Some((used, free)) = disk %}<div class="ov-disk" role="img" aria-label="Data disk {{ used }}% used, {{ free }}">{% for s in storage %}{% if !s.w.is_empty() %}<span class="seg {{ s.tone }}" data-w="{{ s.w }}"></span>{% endif %}{% endfor %}</div>{% endif %}
+        <ul class="ov-legend">
+        {% for s in storage %}<li><span class="sw {{ s.tone }}" aria-hidden="true"></span><span class="ov-legend-label">{{ s.label }}{% if !s.sub.is_empty() %}<span class="ov-legend-sub">{{ s.sub }}</span>{% endif %}</span><b>{{ s.value }}</b></li>{% endfor %}
+        </ul>
+        <label class="ov-sub" for="ov-datadir">Data folder</label>
+        <div class="copy-row"><input id="ov-datadir" class="sm" type="text" readonly value="{{ data_dir }}"><button class="btn sm icon" type="button" data-copy="ov-datadir" aria-label="Copy the data folder path" title="Copy"><span class="i i-copy" aria-hidden="true"></span></button></div>
+      </div>
+    </section>
+
+    <section class="panel ov-o-server" aria-labelledby="sv-title">
+      <div class="panel-head"><div><h2 id="sv-title">Server</h2></div><span class="pill">v{{ update.current }}</span></div>
+      <div class="panel-body">
+        <dl class="kv ov-kv">
+          <dt>Version</dt><dd>Mesic v{{ update.current }}{% if update.available.is_some() %} <span class="badge acc">update ready</span>{% else %} <span class="badge ok">current</span>{% endif %}</dd>
+          <dt>Last update</dt><dd>{% if let Some((at, v, ok, m)) = update.last %}<span class="badge {% if *ok %}ok{% else %}bad{% endif %}">{% if *ok %}started{% else %}failed{% endif %}</span> <span class="small">v{{ v }} · {{ at }}</span><span class="ov-kv-note">{{ m }}</span>{% else %}<span class="muted">never from this panel</span>{% endif %}</dd>
+        </dl>
+      </div>
+    </section>
+
+    <nav class="panel ov-actions ov-o-actions" aria-labelledby="qa-title">
+      <div class="panel-head"><div><h2 id="qa-title">Quick actions</h2></div></div>
+      <div class="ov-action-grid">
+        <a href="/admin/upload"><span class="i i-upload" aria-hidden="true"></span>Upload</a>
+        <a href="/admin/users"><span class="i i-users" aria-hidden="true"></span>Users</a>
+        <a href="/admin/shares"><span class="i i-shares" aria-hidden="true"></span>Share links</a>
+        <a href="/admin/transcodes"><span class="i i-transcodes" aria-hidden="true"></span>Transcodes</a>
+        <a href="/admin/settings"><span class="i i-settings" aria-hidden="true"></span>Settings</a>
+        <a href="/admin/logs"><span class="i i-logs" aria-hidden="true"></span>Logs</a>
+      </div>
+    </nav>
+  </aside>
 </div>
-<h2>Library scan</h2>
-<div class="box" hx-ext="sse" sse-connect="/admin/scan/events" sse-swap="status">
-{% include "admin/scan_status.html" %}
 </div>
-{% if let Some((at, v, ok, m)) = update.last %}
-<p class="small"><span class="badge {% if *ok %}ok{% else %}bad{% endif %}">Last update</span> {{ at }}: v{{ v }}, {{ m }}</p>
-{% endif %}
-<p class="muted small quick">Quick links: <a href="/admin/upload">upload music</a> · <a href="/admin/scan">scan controls</a> · <a href="/admin/transcodes">transcode cache</a> · <a href="/admin/logs">logs</a></p>
 {% endblock %}

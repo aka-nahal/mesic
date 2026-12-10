@@ -1,16 +1,67 @@
 {% extends "admin/base.html" %}
 {% block title %}Upload{% endblock %}
 {% block content %}
-<h1>Upload music</h1>
-<div id="drop" class="drop" tabindex="0" role="button" aria-label="Choose files to upload" data-exts="{{ exts_csv }}" data-max="{{ max_bytes }}">
-  <div class="big">Drop audio files here, or click to choose</div>
-  <div class="muted small">{{ exts }} · up to {{ max_mb }} MB each · files are sorted into folders by their artist and album tags</div>
-  <input id="files" type="file" multiple accept="{{ accept }}">
+<div class="page-header">
+  <div>
+    <p class="eyebrow">Library</p>
+    <h1>Upload music</h1>
+    <p class="page-desc">Add music from this device. Files are checked, sorted into folders by their artist and album tags and added to the library by a scan.</p>
+  </div>
+  <div class="page-actions">
+    <a class="btn" href="/admin/files?root=uploads"><span class="i i-folder" aria-hidden="true"></span>Uploaded files</a>
+    <a class="btn" href="/admin/library?view=albums"><span class="i i-library" aria-hidden="true"></span>Library</a>
+  </div>
 </div>
-<div id="uploads" class="uploads"></div>
-<div id="summary" class="summary"></div>
-<h2>Library scan</h2>
-<div class="box" hx-ext="sse" sse-connect="/admin/scan/events" sse-swap="status">
-  <div class="muted">Connecting…</div>
+
+<div class="split lib-upload">
+  <div class="stack">
+    <div id="drop" class="drop lib-drop" tabindex="0" role="button" aria-label="Choose audio files to upload, or drop them here" aria-describedby="drop-rules" data-exts="{{ exts_csv }}" data-max="{{ max_bytes }}">
+      <div class="big">Drop audio files here</div>
+      <div class="muted">or <span class="lib-drop-link">choose files</span> from this device</div>
+      <div class="lib-drop-rules" id="drop-rules">
+        <span class="lib-exts">{% for e in exts_list %}<span class="pill plain">{{ e }}</span>{% endfor %}</span>
+        <span class="muted small">Up to {{ max_mb }} MB per file · several files at once</span>
+      </div>
+      <input id="files" type="file" multiple accept="{{ accept }}" tabindex="-1" aria-hidden="true">
+    </div>
+
+    <section class="panel lib-queue" data-lib-queue hidden>
+      <div class="panel-head">
+        <div><h2>Uploads</h2><p data-up-line>Two files are sent at a time.</p></div>
+        <button class="btn sm ghost" type="button" data-up-clear disabled><span class="i i-x" aria-hidden="true"></span>Clear finished</button>
+      </div>
+      <div class="panel-body lib-queue-head">
+        <div class="lib-up-stats">
+          <div><span class="dot"></span>Waiting <b data-up-stat="queued">0</b></div>
+          <div><span class="dot acc"></span>Sending <b data-up-stat="active">0</b></div>
+          <div><span class="dot ok"></span>Done <b data-up-stat="done">0</b></div>
+          <div><span class="dot bad"></span>Failed <b data-up-stat="failed">0</b></div>
+        </div>
+        <progress class="pbar" max="100" value="0" data-up-total aria-label="Overall upload progress">0%</progress>
+      </div>
+      <div id="uploads" class="uploads"></div>
+    </section>
+    <div id="summary" class="summary" role="status"></div>
+  </div>
+
+  <aside class="stack">
+    <section class="panel">
+      <div class="panel-head"><h2>How uploads work</h2></div>
+      <div class="panel-body">
+        <ol class="lib-steps">
+          <li><b>Checked</b><span>Only {{ exts }} files up to {{ max_mb }} MB that can be read as audio are kept.</span></li>
+          <li><b>Sorted</b><span>Saved in Uploads under <code>Artist/Album/</code>, from the file's tags. Existing files are never overwritten.</span></li>
+          <li><b>Scanned</b><span>A library scan starts after each upload; new tracks show up in the library when it finishes.</span></li>
+        </ol>
+        <p class="small muted mb-0">Fix tags later in the <a href="/admin/library?missing=1">missing metadata</a> list.</p>
+      </div>
+    </section>
+    <section class="panel">
+      <div class="panel-head"><h2>Library scan</h2><a class="btn sm ghost" href="/admin/scan">Details</a></div>
+      <div class="panel-body lib-scan" hx-ext="sse" sse-connect="/admin/scan/events" sse-swap="status">
+        <span class="skeleton title"></span><span class="skeleton text"></span><span class="skeleton short"></span>
+      </div>
+    </section>
+  </aside>
 </div>
 {% endblock %}
