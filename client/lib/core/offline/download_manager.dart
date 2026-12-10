@@ -1,4 +1,4 @@
-// The download engine (port of app/src-tauri/src/downloads.rs): a persistent queue with a
+// The download engine (port of the old client's downloads.rs): a persistent queue with a
 // concurrency limit, pause/resume/cancel, retry with backoff, resumable fetches (HTTP Range
 // on a `.part` file, encrypted as it arrives), Wi-Fi-only gating, a storage limit, the
 // licence check-in and lock rules, and the offline queue for likes and plays.

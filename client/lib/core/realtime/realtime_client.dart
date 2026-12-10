@@ -1,5 +1,5 @@
 // The one WebSocket to the server (`/api/v1/ws`) shared by Connect and group play: port of the
-// old client's app/src-tauri/src/ws.rs. It authenticates with the bearer token in the URL,
+// old client's ws.rs. It authenticates with the bearer token in the URL,
 // says Hello, keeps a clock offset (bursts of NTP-style probes every 30 s), watches for a dead
 // link (no frames for 45 s; dart:io pings underneath) and reconnects with exponential backoff.
 // Messages are typed (protocol.dart); anything sent while offline is dropped (callers re-send

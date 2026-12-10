@@ -1,4 +1,4 @@
-// Download licence rules (port of app/src-tauri/src/downloads.rs). Pure functions, no I/O.
+// Download licence rules (port of the old client's downloads.rs). Pure functions, no I/O.
 //
 // Downloads (playback and new downloads) lock when:
 //  * there is no download key yet, or the last successful check-in is older than the server's

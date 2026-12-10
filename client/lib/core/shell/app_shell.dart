@@ -41,15 +41,15 @@ class AppShell extends ConsumerWidget {
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop) ref.read(nowPlayingPanelProvider.notifier).collapse();
       },
-      child: SocialHost(
-        child: _ShellShortcuts(
-          child: desktop
-              // Toasts (window-level overlays) keep clear of the desktop player bar.
-              ? ChromeInsets(
-                  bottom: PlayerBar.height,
-                  child: _DesktopShell(location: location, child: child),
-                )
-              : _PhoneShell(location: location, child: child),
+      // Toasts (window-level overlays, including SocialHost's) keep clear of the desktop player bar.
+      child: ChromeInsets(
+        bottom: desktop ? PlayerBar.height : 0,
+        child: SocialHost(
+          child: _ShellShortcuts(
+            child: desktop
+                ? _DesktopShell(location: location, child: child)
+                : _PhoneShell(location: location, child: child),
+          ),
         ),
       ),
     );

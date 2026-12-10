@@ -1,5 +1,5 @@
 // Serves downloaded tracks to the audio engine over loopback HTTP, decrypting on the fly
-// (port of app/src-tauri/src/localserver.rs). The server runs in its own isolate so AES never
+// (port of the old client's localserver.rs). The server runs in its own isolate so AES never
 // runs on the UI isolate. The URL carries a random per-process token, so other apps on the
 // device can't read the files through it. Supports HEAD and Range (platform players need
 // them for seeking).

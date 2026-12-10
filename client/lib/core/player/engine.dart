@@ -226,7 +226,7 @@ abstract interface class CrossfadeCapable {
 /// Two decks behind one [AudioEngine]: with [crossfade] off it is the primary deck (gapless
 /// through its own playlist); with it on, the next source is preloaded paused on the other
 /// deck, started [crossfade] before the end and blended with an equal-power curve (port of
-/// the desktop engine's crossfade, app/src-tauri/src/audio_deck.rs). Only the active deck's
+/// the desktop engine's crossfade, the old client's audio_deck.rs). Only the active deck's
 /// events reach the controller; the second deck is created on first use.
 class CrossfadeEngine implements AudioEngine, CrossfadeCapable {
   CrossfadeEngine(AudioEngine primary, {required this.createDeck, this.tick = const Duration(milliseconds: 40)}) {

@@ -188,7 +188,7 @@ class _Right extends ConsumerWidget {
     final lyrics = trackId == null ? null : ref.watch(lyricsProvider(trackId));
     final noLyrics = lyrics != null && lyrics.hasValue && !lyrics.isLoading && lyrics.value == null;
     // Narrow windows (900-1100 px) leave this section ~240 px: the volume slider goes first
-    // (the mute button stays), then the lyrics button.
+    // (the mute button stays), then the lyrics button, so the quality chip is never clipped.
     return LayoutBuilder(builder: (context, box) => _row(context, ref, box.maxWidth, q, volume, expanded, noLyrics));
   }
 
@@ -204,7 +204,7 @@ class _Right extends ConsumerWidget {
     final c = context.colors;
     final p = ref.read(playerProvider.notifier);
     final showSlider = width >= 300;
-    final showLyrics = width >= 200;
+    final showLyrics = width >= 290; // leaves the quality chip room for its label
     return Row(
       mainAxisAlignment: MainAxisAlignment.end,
       children: [

@@ -1,4 +1,4 @@
-// Where the per-device download key lives (port of app/src-tauri/src/keystore.rs).
+// Where the per-device download key lives (port of the old client's keystore.rs).
 //
 // The OS keystore first (Android Keystore-backed EncryptedSharedPreferences, Keychain, Secret
 // Service, DPAPI) through flutter_secure_storage. Without one (Linux with no keyring daemon),

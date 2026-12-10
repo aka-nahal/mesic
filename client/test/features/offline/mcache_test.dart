@@ -1,5 +1,5 @@
 // The .mcache format: round trips, random access, tamper detection, resume, and byte
-// compatibility with the old desktop client (fixture written by app/src-tauri/src/mcache.rs).
+// compatibility with the old desktop client (fixture written by the old client's mcache.rs).
 import 'dart:io';
 import 'dart:typed_data';
 

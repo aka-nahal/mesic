@@ -1,7 +1,7 @@
 // Local SQLite (sqflite; FFI on Linux/Windows): track metadata for downloads (never inside the
 // encrypted files), download state, downloaded collections, the licence/check-in state and the
 // offline sync queue (likes and plays made without a connection). Port of
-// app/src-tauri/src/store.rs plus collections and per-row tiers.
+// the old client's store.rs plus collections and per-row tiers.
 import 'dart:convert';
 
 import 'package:sqflite/sqflite.dart';

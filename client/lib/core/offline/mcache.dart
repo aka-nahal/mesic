@@ -1,5 +1,5 @@
 // `.mcache`: a downloaded track encrypted at rest, byte-compatible with the old desktop client
-// (app/src-tauri/src/mcache.rs).
+// (the old client's mcache.rs).
 //
 //   header  : "MCACHE" | version u8 (=1) | 0u8 | file_id [16]          (24 bytes)
 //   chunk i : nonce [12] (random) | ciphertext (<= 64 KiB) | tag [16]
