@@ -1,0 +1,63 @@
+name: mesic
+description: "Mesic: the music player for your self-hosted Mesic server."
+publish_to: 'none'
+version: 0.2.0+20
+
+environment:
+  sdk: ^3.14.2
+
+dependencies:
+  flutter:
+    sdk: flutter
+  material_ui: ^1.13.0
+
+  # State and navigation
+  flutter_riverpod: ^3.5.0
+  go_router: ^18.2.0
+
+  # Networking and storage
+  dbus: ^0.7.10 # Secret Service probe before using the Linux keyring
+  dio: ^5.11.1
+  flutter_secure_storage: ^11.2.0
+  shared_preferences: ^2.5.6
+  path_provider: ^2.1.6
+  connectivity_plus: ">=7.0.0 <7.3.2" # 7.3.2+ needs dbus 0.8, audio_service_mpris pins 0.7
+
+  # Audio
+  just_audio: ^0.10.6
+  logging: ^1.3.0 # MESIC_DEBUG_PLAYER tracing of the media_kit backend
+  media_kit: ^1.2.6 # MPVLogLevel only
+  just_audio_media_kit: ^2.1.0
+  media_kit_libs_linux: ^1.2.1
+  media_kit_libs_windows_audio: ^1.0.9
+  audio_service: ^0.18.19
+  audio_service_mpris: ^0.2.1
+  audio_session: ^0.2.4
+
+  # Design
+  material_color_utilities: ^0.13.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/brand/
+  fonts:
+    - family: Figtree
+      fonts:
+        - asset: assets/fonts/Figtree-Regular.ttf
+          weight: 400
+        - asset: assets/fonts/Figtree-Medium.ttf
+          weight: 500
+        - asset: assets/fonts/Figtree-SemiBold.ttf
+          weight: 600
+        - asset: assets/fonts/Figtree-Bold.ttf
+          weight: 700
+        - asset: assets/fonts/Figtree-ExtraBold.ttf
+          weight: 800
+        - asset: assets/fonts/Figtree-Black.ttf
+          weight: 900

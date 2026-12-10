@@ -1,0 +1,830 @@
+// The playback brain (port of app/src/lib/playback.svelte.ts): queue, gapless preloading of
+// the next track, signed-URL lifetime (re-sign on expiry, resume and failed loads), quality
+// tiers with seamless mid-track swaps, play reporting, and the persisted queue/position.
+// No Flutter widgets or Riverpod in here: everything external is injected, so it is testable.
+import 'dart:async';
+import 'dart:math' as math;
+
+import 'package:flutter/foundation.dart';
+
+import '../api/api_error.dart';
+import '../models/models.dart';
+import 'engine.dart';
+import 'quality.dart';
+import 'queue.dart';
+
+typedef StreamResolver = Future<StreamUrl> Function(Track track, Tier tier);
+typedef PlayReporter = Future<void> Function(PlayReport report);
+
+/// Content-Type and size of a stream (used to label originals: "FLAC ~ 910 kbps").
+typedef MediaProbe = Future<({String? mime, int? bytes})> Function(Uri url);
+typedef AutoplayResolver = Future<List<Track>> Function(List<Id> recent);
+
+/// Where the queue and position survive restarts (SharedPreferences in the app).
+abstract interface class QueueStore {
+  Map<String, dynamic>? load();
+  Future<void> save(Map<String, dynamic> data);
+}
+
+class MemoryQueueStore implements QueueStore {
+  Map<String, dynamic>? data;
+  @override
+  Map<String, dynamic>? load() => data;
+  @override
+  Future<void> save(Map<String, dynamic> d) async => data = d;
+}
+
+/// Everything the UI shows about playback except the fast-moving position.
+@immutable
+class PlayerSnapshot {
+  const PlayerSnapshot({
+    this.queue = const [],
+    this.index = -1,
+    this.playing = false,
+    this.buffering = false,
+    this.repeat = QueueRepeat.off,
+    this.shuffle = false,
+    this.volume = 1.0,
+    this.quality,
+    this.error,
+    this.originalAllowed = true,
+    this.ended = false,
+  });
+
+  final List<QueueEntry> queue;
+  final int index;
+  final bool playing;
+
+  /// Loading or buffering (show a spinner on the play button).
+  final bool buffering;
+  final QueueRepeat repeat;
+  final bool shuffle;
+  final double volume;
+
+  /// What is (or will be) streamed for the current track.
+  final StreamQuality? quality;
+  final String? error;
+
+  /// False once the server refused `original` (admin setting): disable it in selectors.
+  final bool originalAllowed;
+
+  /// The queue ran out; Play restarts the current track.
+  final bool ended;
+
+  QueueEntry? get currentEntry => index >= 0 && index < queue.length ? queue[index] : null;
+  Track? get track => currentEntry?.track;
+  bool get hasTrack => track != null;
+  List<QueueEntry> get nextUp => index < 0 || index + 1 > queue.length ? const [] : queue.sublist(index + 1);
+  bool get hasNext => index + 1 < queue.length || repeat != QueueRepeat.off;
+}
+
+/// Position, buffered position and duration (ticks ~5x per second while playing).
+@immutable
+class PositionState {
+  const PositionState(this.position, this.buffered, this.duration);
+  static const zero = PositionState(Duration.zero, Duration.zero, Duration.zero);
+
+  final Duration position;
+  final Duration buffered;
+  final Duration duration;
+
+  double get progress =>
+      duration.inMilliseconds <= 0 ? 0 : (position.inMilliseconds / duration.inMilliseconds).clamp(0.0, 1.0);
+}
+
+class _Resolved {
+  _Resolved({required this.key, required this.track, required this.url, required this.tier, required this.quality});
+  final int key;
+  final Track track;
+  final StreamUrl url;
+  final Tier tier;
+  StreamQuality quality;
+
+  Uri get uri => Uri.parse(url.url);
+}
+
+class PlayerController {
+  PlayerController({
+    required AudioEngine engine,
+    required this.resolveStreamUrl,
+    required this.reportPlay,
+    required this._store,
+    this.probe,
+    this.autoplayResolver,
+    QualityPrefs quality = const QualityPrefs(),
+    this._network = NetworkKind.wifi,
+    DateTime Function()? clock,
+  }) : _engine = engine,
+       _prefs = quality,
+       _now = clock ?? DateTime.now {
+    _subs.addAll([
+      engine.positionStream.listen(_onTick),
+      engine.bufferedStream.listen((b) => _buffered = b),
+      engine.advancedStream.listen(_onAdvanced),
+      engine.completedStream.listen((_) => _onCompleted()),
+      engine.errorStream.listen(_onEngineError),
+      engine.playingStream.listen(_onEnginePlaying),
+      engine.stateStream.listen(_onEngineState),
+    ]);
+    _restore();
+  }
+
+  /// Fetches a signed stream URL. Replaceable (a group session hands out its own URLs).
+  StreamResolver resolveStreamUrl;
+  final PlayReporter reportPlay;
+  final MediaProbe? probe;
+  final AutoplayResolver? autoplayResolver;
+
+  final AudioEngine _engine;
+  final QueueStore _store;
+  final DateTime Function() _now;
+  final List<StreamSubscription<Object?>> _subs = [];
+  final _states = StreamController<PlayerSnapshot>.broadcast();
+  final _positions = StreamController<PositionState>.broadcast();
+
+  static const _skipThreshold = Duration(seconds: 30);
+  static const _preloadWindow = Duration(seconds: 45);
+  static const _restartThreshold = Duration(seconds: 3);
+
+  PlayQueue _q = PlayQueue();
+  QualityPrefs _prefs;
+  NetworkKind _network;
+  bool _originalAllowed = true;
+  double _volume = 1.0;
+
+  /// Apply ReplayGain / R128 track gain (attenuation only).
+  bool normalize = true;
+
+  /// Keep playing similar tracks when the queue runs out.
+  bool autoplay = true;
+
+  _Resolved? _loaded;
+  _Resolved? _preloaded;
+  bool _preloading = false;
+  bool _engineLoaded = false;
+  bool _playing = false;
+  bool _buffering = false;
+  bool _stopped = false;
+  bool _autoplayBusy = false;
+  String? _error;
+  int _loadSeq = 0;
+  int _recoveries = 0;
+  Duration _restorePos = Duration.zero;
+  Duration _position = Duration.zero;
+  Duration _buffered = Duration.zero;
+  int _listenedMs = 0;
+  int _lastPosMs = 0;
+  DateTime _startedAt = DateTime.now();
+  DateTime _lastSave = DateTime.fromMillisecondsSinceEpoch(0);
+  PlayerSnapshot _snapshot = const PlayerSnapshot();
+  bool _disposed = false;
+
+  // ---------- reading ----------
+
+  PlayerSnapshot get state => _snapshot;
+  Stream<PlayerSnapshot> get states => _states.stream;
+  Stream<PositionState> get positions => _positions.stream;
+  Duration get position => _engineLoaded ? _position : _restorePos;
+  PositionState get positionState => PositionState(position, _buffered, _duration);
+  QualityPrefs get qualityPrefs => _prefs;
+  NetworkKind get network => _network;
+
+  Duration get _duration {
+    final d = _engineLoaded ? _engine.duration : null;
+    if (d != null && d > Duration.zero) return d;
+    return _q.current?.duration ?? Duration.zero;
+  }
+
+  // ---------- queue actions ----------
+
+  /// Replaces the queue with [tracks] and plays from [start] (optionally shuffled).
+  Future<void> playTracks(List<Track> tracks, {int start = 0, bool shuffle = false}) async {
+    if (tracks.isEmpty) return;
+    _report(finished: false);
+    _q.setTracks(tracks, start: start, shuffle: shuffle);
+    await _loadCurrent(Duration.zero, autoplay: true);
+  }
+
+  /// Inserts right after the current track.
+  Future<void> playNext(List<Track> tracks) async {
+    final empty = _q.isEmpty;
+    _q.playNext(tracks);
+    await _afterAdd(empty);
+  }
+
+  /// Appends to the end of the queue.
+  Future<void> enqueue(List<Track> tracks) async {
+    final empty = _q.isEmpty;
+    _q.enqueue(tracks);
+    await _afterAdd(empty);
+  }
+
+  Future<void> _afterAdd(bool wasEmpty) async {
+    if (wasEmpty) return _loadCurrent(Duration.zero, autoplay: true);
+    if (_stopped && _q.index + 1 < _q.length) {
+      _q.jump(_q.index + 1);
+      return _loadCurrent(Duration.zero, autoplay: false);
+    }
+    _changed();
+  }
+
+  /// Plays queue slot [i].
+  Future<void> jump(int i) async {
+    if (i < 0 || i >= _q.length) return;
+    _report(finished: false);
+    _q.jump(i);
+    await _loadCurrent(Duration.zero, autoplay: true);
+  }
+
+  Future<void> remove(int i) async {
+    if (i < 0 || i >= _q.length) return;
+    if (i != _q.index) {
+      _q.remove(i);
+      return _changed();
+    }
+    // The current track goes: count what was heard of it, then move on (or stop).
+    _report(finished: false);
+    final wasLast = i == _q.length - 1;
+    final playing = _playing && !_stopped;
+    _q.remove(i);
+    if (_q.index < 0) {
+      await _engine.stop();
+      _engineLoaded = false;
+      _loaded = null;
+      _playing = false;
+      return _changed();
+    }
+    if (wasLast) {
+      if (_q.repeat != QueueRepeat.all) return _stop();
+      _q.jump(0);
+    }
+    await _loadCurrent(Duration.zero, autoplay: playing);
+  }
+
+  void move(int from, int to) {
+    _q.move(from, to);
+    _changed();
+  }
+
+  void clearUpcoming() {
+    for (var i = _q.length - 1; i > _q.index; i--) {
+      _q.remove(i);
+    }
+    _changed();
+  }
+
+  void setShuffle(bool on) {
+    _q.setShuffle(on);
+    _changed();
+  }
+
+  void toggleShuffle() => setShuffle(!_q.shuffled);
+
+  Future<void> setRepeat(QueueRepeat mode) async {
+    _q.repeat = mode;
+    if (_engineLoaded) await _engine.setLoopOne(mode == QueueRepeat.one);
+    _changed();
+  }
+
+  Future<void> cycleRepeat() => setRepeat(_q.repeat.next);
+
+  // ---------- transport ----------
+
+  Future<void> toggle() => _playing ? pause() : play();
+
+  Future<void> play() async {
+    if (_q.current == null || _playing) return;
+    if (!_engineLoaded || _stopped) {
+      return _loadCurrent(_stopped ? Duration.zero : _restorePos, autoplay: true);
+    }
+    if (_needsResign(_position)) {
+      return _reload(_position, play: true);
+    }
+    _playing = true;
+    _changed(persist: false);
+    await _engine.play();
+  }
+
+  Future<void> pause() async {
+    if (!_playing) return;
+    _playing = false;
+    _changed();
+    await _engine.pause();
+  }
+
+  Future<void> next() async {
+    _report(finished: false);
+    if (_q.advance(auto: false)) {
+      await _loadCurrent(Duration.zero, autoplay: true);
+    } else {
+      await _autoplayOrStop();
+    }
+  }
+
+  Future<void> previous() async {
+    if (position > _restartThreshold || (_q.index == 0 && _q.repeat != QueueRepeat.all)) {
+      return seek(Duration.zero);
+    }
+    _report(finished: false);
+    _q.back();
+    await _loadCurrent(Duration.zero, autoplay: true);
+  }
+
+  Future<void> seek(Duration to) async {
+    final d = _duration;
+    if (d > Duration.zero && to > d) to = d;
+    if (to < Duration.zero) to = Duration.zero;
+    _lastPosMs = to.inMilliseconds;
+    if (!_engineLoaded) {
+      _restorePos = to;
+      _emitPosition();
+      return _changed();
+    }
+    _position = to;
+    _emitPosition();
+    if (_needsResign(to)) return _reload(to, play: _playing);
+    await _engine.seek(to);
+  }
+
+  Future<void> setVolume(double v) async {
+    _volume = v.clamp(0.0, 1.0);
+    await _applyVolume();
+    _changed(persist: false);
+  }
+
+  // ---------- quality ----------
+
+  /// Sets the preference for the current network type and swaps the stream if needed.
+  Future<void> setTier(TierChoice choice) =>
+      setQualityPrefs(_network == NetworkKind.mobile ? _prefs.copyWith(mobile: choice) : _prefs.copyWith(wifi: choice));
+
+  Future<void> setQualityPrefs(QualityPrefs prefs) async {
+    _prefs = prefs;
+    await _applyQuality();
+  }
+
+  Future<void> setNetwork(NetworkKind network) async {
+    if (network == _network) return;
+    _network = network;
+    if (network != NetworkKind.offline) await _applyQuality();
+  }
+
+  /// The tier the current track would stream at right now.
+  Tier get effectiveTier => resolveStreamTier(_prefs, _network, originalAllowed: _originalAllowed);
+
+  Future<void> _applyQuality() async {
+    final entry = _q.currentEntry;
+    final loaded = _loaded;
+    if (entry == null) return _changed(persist: false);
+    final choice = _prefs.forNetwork(_network);
+    if (!_engineLoaded || loaded == null || loaded.key != entry.key) {
+      return _changed(persist: false);
+    }
+    // The preloaded next track was signed for the old tier.
+    _preloaded = null;
+    if (effectiveTier == loaded.tier) {
+      loaded.quality = StreamQuality(
+        tier: loaded.tier,
+        choice: choice,
+        network: _network,
+        codec: loaded.quality.codec,
+        kbps: loaded.quality.kbps,
+        estimated: loaded.quality.estimated,
+        fellBack: loaded.quality.fellBack,
+      );
+      await _engine.setNext(null);
+      return _changed(persist: false);
+    }
+    await _swapStream(entry);
+  }
+
+  /// Mid-track tier change: sign the new URL while the old stream keeps playing, then load it
+  /// at the position reached by then. Not a new play: listen time carries on.
+  Future<void> _swapStream(QueueEntry entry) async {
+    final seq = ++_loadSeq;
+    _buffering = true;
+    _changed(persist: false);
+    try {
+      final r = await _resolve(entry);
+      if (seq != _loadSeq || _disposed) return;
+      final wasPlaying = _playing;
+      final at = _engine.position;
+      _engineLoaded = false;
+      await _engine.load(
+        EngineSource(key: entry.key, url: r.uri),
+        position: at,
+      );
+      if (seq != _loadSeq) return;
+      _engineLoaded = true;
+      _loaded = r;
+      _preloaded = null;
+      _position = at;
+      _lastPosMs = at.inMilliseconds;
+      await _engine.setLoopOne(_q.repeat == QueueRepeat.one);
+      await _applyVolume();
+      if (wasPlaying) await _engine.play();
+      _probe(r);
+    } catch (e) {
+      if (seq == _loadSeq) _error = _message(e);
+    } finally {
+      if (seq == _loadSeq) _buffering = false;
+      _changed(persist: false);
+    }
+  }
+
+  // ---------- internals ----------
+
+  /// The signed URL is (about to be) expired and the engine may still need to fetch from it.
+  bool _needsResign(Duration at) {
+    final l = _loaded;
+    if (l == null || !l.url.expiresSoon(now: _now())) return false;
+    final d = _duration;
+    final fullyBuffered = d > Duration.zero && _buffered >= d - const Duration(seconds: 1);
+    return !fullyBuffered;
+  }
+
+  Future<_Resolved> _resolve(QueueEntry entry) async {
+    final choice = _prefs.forNetwork(_network);
+    var tier = resolveTier(choice, _network, originalAllowed: _originalAllowed);
+    var fellBack = !_originalAllowed && choice.tier == Tier.original;
+    StreamUrl url;
+    try {
+      url = await resolveStreamUrl(entry.track, tier);
+    } on ForbiddenException {
+      if (tier != Tier.original) rethrow;
+      // The server doesn't allow originals: remember and stream High instead.
+      _originalAllowed = false;
+      fellBack = true;
+      tier = Tier.high;
+      url = await resolveStreamUrl(entry.track, tier);
+    }
+    return _Resolved(
+      key: entry.key,
+      track: entry.track,
+      url: url,
+      tier: tier,
+      quality: StreamQuality.forTier(tier, choice, _network, fellBack: fellBack),
+    );
+  }
+
+  Future<void> _loadCurrent(Duration start, {required bool autoplay}) async {
+    playerTrace(() => 'load ${_q.current?.title} at $start (autoplay $autoplay, tier $effectiveTier)');
+    final entry = _q.currentEntry;
+    if (entry == null) return;
+    final seq = ++_loadSeq;
+    _stopped = false;
+    _error = null;
+    _recoveries = 0;
+    _listenedMs = 0;
+    _lastPosMs = start.inMilliseconds;
+    _position = start;
+    _buffered = Duration.zero;
+    _startedAt = _now();
+    _buffering = true;
+    _playing = autoplay;
+    _engineLoaded = false;
+    _changed();
+    _emitPosition();
+    try {
+      final pre = _preloaded;
+      final r = pre != null && pre.key == entry.key && pre.tier == effectiveTier && !pre.url.expiresSoon(now: _now())
+          ? pre
+          : await _resolve(entry);
+      _preloaded = null;
+      if (seq != _loadSeq || _disposed) return;
+      await _engine.load(
+        EngineSource(key: entry.key, url: r.uri),
+        position: start,
+      );
+      if (seq != _loadSeq || _disposed) return;
+      _loaded = r;
+      _engineLoaded = true;
+      await _engine.setLoopOne(_q.repeat == QueueRepeat.one);
+      await _applyVolume();
+      if (autoplay) {
+        await _engine.play();
+      } else {
+        await _engine.pause();
+      }
+      _probe(r);
+    } catch (e) {
+      if (seq != _loadSeq) return;
+      _error = _message(e);
+      _playing = false;
+    } finally {
+      if (seq == _loadSeq) _buffering = false;
+      _changed();
+    }
+    unawaited(_preloadNext());
+  }
+
+  /// Re-signs the current track's URL and reloads it at [at] (expired URL, failed load).
+  Future<void> _reload(Duration at, {required bool play}) async {
+    final entry = _q.currentEntry;
+    if (entry == null) return;
+    final seq = ++_loadSeq;
+    _buffering = true;
+    _playing = play;
+    _changed(persist: false);
+    try {
+      final r = await _resolve(entry);
+      if (seq != _loadSeq || _disposed) return;
+      _engineLoaded = false;
+      await _engine.load(
+        EngineSource(key: entry.key, url: r.uri),
+        position: at,
+      );
+      if (seq != _loadSeq) return;
+      _loaded = r;
+      _preloaded = null;
+      _engineLoaded = true;
+      _position = at;
+      _lastPosMs = at.inMilliseconds;
+      await _engine.setLoopOne(_q.repeat == QueueRepeat.one);
+      await _applyVolume();
+      if (play) await _engine.play();
+      _probe(r);
+    } catch (e) {
+      if (seq == _loadSeq) {
+        _error = _message(e);
+        _playing = false;
+      }
+    } finally {
+      if (seq == _loadSeq) _buffering = false;
+      _changed(persist: false);
+    }
+  }
+
+  /// Hands the next queue track to the engine ahead of time, for a gapless transition.
+  /// Only within [_preloadWindow] of the end, so its signed URL is still fresh when it starts.
+  Future<void> _preloadNext() async {
+    if (!_engineLoaded || _stopped || _preloading || _disposed) return;
+    final loaded = _loaded;
+    final upcoming = _q.repeat == QueueRepeat.one ? null : _q.upcomingEntry;
+    final want = upcoming == null || loaded == null || upcoming.key == loaded.key ? null : upcoming;
+    final pre = _preloaded;
+    if (want == null) {
+      if (pre != null) {
+        _preloaded = null;
+        await _engine.setNext(null);
+      }
+      return;
+    }
+    if (pre != null && pre.key == want.key && pre.tier == effectiveTier && !pre.url.expiresSoon(now: _now())) return;
+    final remaining = _duration - _position;
+    if (pre != null && pre.key != want.key) {
+      _preloaded = null;
+      await _engine.setNext(null);
+    }
+    if (_duration > Duration.zero && remaining > _preloadWindow) return;
+    _preloading = true;
+    try {
+      final r = await _resolve(want);
+      if (_disposed || _q.upcomingEntry?.key != want.key || _loaded?.key != loaded?.key) return;
+      await _engine.setNext(EngineSource(key: want.key, url: r.uri));
+      _preloaded = r;
+    } catch (_) {
+      // Not fatal: the next track loads normally when this one ends.
+    } finally {
+      _preloading = false;
+    }
+  }
+
+  void _onTick(Duration pos) {
+    if (!_engineLoaded) return;
+    _position = pos;
+    final ms = pos.inMilliseconds;
+    final d = ms - _lastPosMs;
+    if (_playing && d > 0 && d < 2000) _listenedMs += d;
+    _lastPosMs = ms;
+    _emitPosition();
+    unawaited(_preloadNext());
+    if (_now().difference(_lastSave) > const Duration(seconds: 5)) _persist();
+  }
+
+  void _onAdvanced(int key) {
+    playerTrace(() => 'advanced to $key at $_position/$_duration');
+    final pre = _preloaded;
+    _report(finished: true);
+    if (_q.upcomingEntry?.key == key) {
+      _q.advance(auto: true);
+    } else {
+      final i = _q.items.indexWhere((e) => e.key == key);
+      if (i >= 0) _q.jump(i);
+    }
+    _loaded = pre != null && pre.key == key ? pre : _loaded;
+    _preloaded = null;
+    _listenedMs = 0;
+    _lastPosMs = 0;
+    _position = Duration.zero;
+    _buffered = Duration.zero;
+    _startedAt = _now();
+    _recoveries = 0;
+    unawaited(_applyVolume());
+    if (_loaded != null) _probe(_loaded!);
+    _changed();
+  }
+
+  Future<void> _onCompleted() async {
+    playerTrace(() => 'completed at $_position/$_duration');
+    if (!_engineLoaded || _stopped) return;
+    _report(finished: true);
+    if (_q.advance(auto: true)) {
+      await _loadCurrent(Duration.zero, autoplay: true);
+    } else {
+      await _autoplayOrStop();
+    }
+  }
+
+  void _onEngineError(String message) {
+    playerTrace(() => 'error "$message" (recoveries $_recoveries)');
+    if (!_engineLoaded && !_buffering) return;
+    // Most failures mid-track are an expired signature (403) or a dropped connection:
+    // re-sign and resume where we were, twice at most per track.
+    if (_recoveries < 2 && _q.currentEntry != null) {
+      _recoveries++;
+      unawaited(_reload(_position, play: _playing));
+      return;
+    }
+    _error = message;
+    _playing = false;
+    _changed(persist: false);
+  }
+
+  void _onEnginePlaying(bool playing) {
+    // Paused from outside (audio focus loss, headset unplugged, OS media controls).
+    if (!_engineLoaded || _buffering || playing == _playing) return;
+    _playing = playing;
+    _changed(persist: false);
+  }
+
+  void _onEngineState(EngineState s) {
+    if (!_engineLoaded) return;
+    final b = s == EngineState.loading || s == EngineState.buffering;
+    if (b != _buffering) {
+      _buffering = b;
+      _changed(persist: false);
+    }
+  }
+
+  Future<void> _autoplayOrStop() async {
+    final resolver = autoplayResolver;
+    if (!autoplay || resolver == null || _q.isEmpty || _autoplayBusy) return _stop();
+    _autoplayBusy = true;
+    try {
+      final items = _q.items;
+      final recent = [for (final e in items.skip(math.max(0, items.length - 10))) e.track.id];
+      final known = {for (final e in items) e.track.id};
+      final more = (await resolver(recent)).where((t) => !known.contains(t.id)).toList();
+      if (more.isEmpty) return await _stop();
+      _q.enqueue(more);
+      _q.advance(auto: false);
+      await _loadCurrent(Duration.zero, autoplay: true);
+    } catch (_) {
+      await _stop();
+    } finally {
+      _autoplayBusy = false;
+    }
+  }
+
+  /// Stops on the current track, keeping the queue (Play restarts it).
+  Future<void> _stop() async {
+    _loadSeq++;
+    _stopped = true;
+    _listenedMs = 0;
+    _playing = false;
+    _changed();
+    await _engine.pause();
+  }
+
+  Future<void> _applyVolume() async {
+    final gain = _loaded?.track.gainDb;
+    final g = normalize && gain != null ? math.pow(10, gain / 20).toDouble() : 1.0;
+    await _engine.setVolume((_volume * g).clamp(0.0, 1.0));
+  }
+
+  /// Labels an original stream with its real codec and bitrate (HEAD request).
+  void _probe(_Resolved r) {
+    final p = probe;
+    if (r.tier != Tier.original || p == null) return;
+    unawaited(
+      p(r.uri)
+          .then((info) {
+            final codec = codecFromMime(info.mime);
+            final kbps = estimateKbps(info.bytes, r.track.duration);
+            r.quality = r.quality.copyWith(codec: codec, kbps: kbps, estimated: kbps != null);
+            if (identical(_loaded, r)) _changed(persist: false);
+          })
+          .catchError((_) {
+            r.quality = r.quality.copyWith(codec: 'Original');
+            if (identical(_loaded, r)) _changed(persist: false);
+          }),
+    );
+  }
+
+  /// Reports the current play; listens under 30 s that didn't finish count as skips.
+  void _report({required bool finished}) {
+    final t = _loaded?.track ?? _q.current;
+    final listened = _listenedMs;
+    _listenedMs = 0;
+    if (t == null || listened < 1000) return;
+    final report = PlayReport(
+      trackId: t.id,
+      listenedMs: listened,
+      skipped: !finished && listened < _skipThreshold.inMilliseconds,
+      playedAt: _startedAt.millisecondsSinceEpoch ~/ 1000,
+    );
+    unawaited(reportPlay(report).catchError((_) {}));
+  }
+
+  String _message(Object e) => switch (e) {
+    ApiException a => a.message,
+    EngineException x => "Couldn't play this track: ${x.message}",
+    _ => "Couldn't play this track.",
+  };
+
+  void _restore() {
+    final j = _store.load();
+    if (j == null) return;
+    try {
+      final q = j['queue'];
+      if (q is Map) _q = PlayQueue.fromJson(q.cast());
+      _restorePos = Duration(milliseconds: (j['position'] as num?)?.toInt() ?? 0);
+      final v = j['volume'];
+      if (v is num) _volume = v.toDouble().clamp(0.0, 1.0);
+    } catch (_) {
+      _q = PlayQueue();
+    }
+    _snapshot = _build();
+  }
+
+  void _persist() {
+    _lastSave = _now();
+    unawaited(
+      _store.save({'queue': _q.toJson(), 'position': position.inMilliseconds, 'volume': _volume}).catchError((_) {}),
+    );
+  }
+
+  PlayerSnapshot _build() {
+    final loaded = _loaded;
+    final entry = _q.currentEntry;
+    final quality = loaded != null && entry != null && loaded.key == entry.key
+        ? loaded.quality
+        : entry == null
+        ? null
+        : StreamQuality.forTier(effectiveTier, _prefs.forNetwork(_network), _network);
+    return PlayerSnapshot(
+      queue: _q.items,
+      index: _q.index,
+      playing: _playing,
+      buffering: _buffering,
+      repeat: _q.repeat,
+      shuffle: _q.shuffled,
+      volume: _volume,
+      quality: quality,
+      error: _error,
+      originalAllowed: _originalAllowed,
+      ended: _stopped,
+    );
+  }
+
+  void _changed({bool persist = true}) {
+    if (_disposed) return;
+    _snapshot = _build();
+    _states.add(_snapshot);
+    if (persist) _persist();
+    unawaited(_preloadNext());
+  }
+
+  void _emitPosition() {
+    if (!_disposed) _positions.add(positionState);
+  }
+
+  /// Signed out: stop, forget the queue and the saved position.
+  Future<void> reset() async {
+    _loadSeq++;
+    _report(finished: false);
+    _q = PlayQueue();
+    _loaded = null;
+    _preloaded = null;
+    _engineLoaded = false;
+    _playing = false;
+    _stopped = false;
+    _error = null;
+    _restorePos = Duration.zero;
+    _position = Duration.zero;
+    await _engine.stop();
+    _changed();
+    _emitPosition();
+  }
+
+  Future<void> dispose() async {
+    _persist();
+    _disposed = true;
+    for (final s in _subs) {
+      await s.cancel();
+    }
+    await _states.close();
+    await _positions.close();
+  }
+}

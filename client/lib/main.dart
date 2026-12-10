@@ -1,0 +1,70 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:audio_session/audio_session.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:just_audio_media_kit/just_audio_media_kit.dart';
+import 'package:logging/logging.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:media_kit/media_kit.dart' show MPVLogLevel;
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'app.dart';
+import 'core/auth/session.dart';
+import 'core/player/engine.dart';
+import 'core/player/media_session.dart';
+import 'core/player/player_providers.dart';
+import 'core/storage/prefs.dart';
+import 'core/storage/session_store.dart';
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+
+  // Linux and Windows play through libmpv (media_kit); Android and macOS use just_audio's
+  // native backends.
+  if (!kIsWeb && (Platform.isLinux || Platform.isWindows)) {
+    JustAudioMediaKit.ensureInitialized(linux: true, windows: true);
+    JustAudioMediaKit.title = 'Mesic';
+    JustAudioMediaKit.prefetchPlaylist = true;
+    if (playerTraceEnabled) {
+      JustAudioMediaKit.mpvLogLevel = MPVLogLevel.info;
+      Logger.root.level = Level.ALL;
+      Logger.root.onRecord.listen((r) => debugPrint('[${r.loggerName}] ${r.message}'));
+    }
+  }
+
+  final prefs = await SharedPreferences.getInstance();
+  final store = SecureSessionStore();
+  final stored = await store.read();
+
+  final container = ProviderContainer(
+    overrides: [
+      sharedPreferencesProvider.overrideWithValue(prefs),
+      sessionStoreProvider.overrideWithValue(store),
+      initialSessionProvider.overrideWithValue(stored),
+    ],
+    // Screens show errors with a retry button; no silent background retries.
+    retry: (count, error) => null,
+  );
+
+  // The player lives for the whole process (queue and position are restored lazily).
+  final controller = container.read(playerControllerProvider);
+  final handler = MesicAudioHandler(
+    controller,
+    coverUrl: (id) => container.read(sessionProvider).api?.coverUrl(id, size: 512),
+  );
+  unawaited(initMediaSession(handler));
+  unawaited(_configureAudioSession());
+
+  runApp(UncontrolledProviderScope(container: container, child: const MesicApp()));
+}
+
+Future<void> _configureAudioSession() async {
+  try {
+    final session = await AudioSession.instance;
+    await session.configure(const AudioSessionConfiguration.music());
+  } catch (e) {
+    debugPrint('Audio session: $e');
+  }
+}

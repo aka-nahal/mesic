@@ -1,0 +1,53 @@
+import 'package:flutter/gestures.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'core/router/router.dart';
+import 'core/theme/app_theme.dart';
+import 'core/theme/theme_settings.dart';
+
+class MesicApp extends ConsumerWidget {
+  const MesicApp({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final router = ref.watch(routerProvider);
+    final theme = ref.watch(themeSettingsProvider);
+    return MaterialApp.router(
+      title: 'Mesic',
+      debugShowCheckedModeBanner: false,
+      routerConfig: router,
+      themeMode: theme.mode,
+      theme: MesicTheme.light(),
+      darkTheme: MesicTheme.dark(trueBlack: theme.trueBlack),
+      themeAnimationDuration: const Duration(milliseconds: 280),
+      scrollBehavior: const MesicScrollBehavior(),
+    );
+  }
+}
+
+/// Mouse and trackpad can drag-scroll (shelves, carousels); scrollbars only on desktop, and
+/// no glow overscroll anywhere (stretch on Android, bounce elsewhere is the platform default).
+class MesicScrollBehavior extends MaterialScrollBehavior {
+  const MesicScrollBehavior();
+
+  @override
+  Set<PointerDeviceKind> get dragDevices => const {
+    PointerDeviceKind.touch,
+    PointerDeviceKind.mouse,
+    PointerDeviceKind.trackpad,
+    PointerDeviceKind.stylus,
+    PointerDeviceKind.invertedStylus,
+  };
+
+  @override
+  Widget buildScrollbar(BuildContext context, Widget child, ScrollableDetails details) {
+    switch (getPlatform(context)) {
+      case TargetPlatform.linux || TargetPlatform.windows || TargetPlatform.macOS:
+        if (details.direction == AxisDirection.left || details.direction == AxisDirection.right) return child;
+        return Scrollbar(controller: details.controller, child: child);
+      default:
+        return child;
+    }
+  }
+}
