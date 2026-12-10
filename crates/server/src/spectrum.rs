@@ -929,7 +929,12 @@ mod tests {
     }
 
     fn frames(b: &[u8]) -> Vec<&[u8]> {
-        b[HEADER_LEN..].chunks_exact(FRAME_LEN).collect()
+        b[HEADER_LEN..]
+            .as_chunks::<FRAME_LEN>()
+            .0
+            .iter()
+            .map(|f| f.as_slice())
+            .collect()
     }
 
     fn band_of(freq: f32, rate: u32) -> usize {
