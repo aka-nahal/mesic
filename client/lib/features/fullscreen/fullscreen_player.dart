@@ -278,7 +278,12 @@ class _StageState extends ConsumerState<_Stage> {
                       style: style,
                       focus: g.art,
                       avoid: g.meta,
-                      bounds: Rect.fromLTRB(0, g.topBar?.bottom ?? 0, size.width, size.height),
+                      bounds: Rect.fromLTRB(0, g.topBar?.bottom ?? 0, size.width, g.dock.top),
+                      text: [
+                        g.meta,
+                        if (g.side != null && track != null && panel != StagePanel.none) g.side!,
+                        if (g.side2 != null && track != null) g.side2!,
+                      ],
                       engine: _engine,
                       intensity: g.focus ? 0.55 : 1,
                     ),

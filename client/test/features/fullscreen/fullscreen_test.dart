@@ -3,6 +3,7 @@
 import 'dart:async';
 
 import 'package:flutter/gestures.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -23,6 +24,7 @@ import 'package:mesic/core/visualizer/visualizer_settings.dart';
 import 'package:mesic/features/fullscreen/fullscreen_controller.dart';
 import 'package:mesic/features/fullscreen/stage_dock.dart';
 import 'package:mesic/features/fullscreen/style_picker.dart';
+import 'package:mesic/features/now_playing/quality_chip.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../helpers.dart';
@@ -99,6 +101,13 @@ Future<void> _key(WidgetTester tester, LogicalKeyboardKey key, {bool shift = fal
   await tester.sendKeyEvent(key);
   if (shift) await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
   await _pumpFor(tester);
+}
+
+/// Answers "mesic/window" calls the way a runner does (the test binding never answers them).
+void _answerWindowCalls(WidgetTester tester) {
+  const channel = MethodChannel('mesic/window');
+  tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (_) async => null);
+  addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, null));
 }
 
 /// Leaves the stage so its timers and tickers are gone before the test ends.
@@ -208,10 +217,34 @@ void main() {
 
     await _key(tester, LogicalKeyboardKey.keyL);
     expect(c.read(fullscreenProvider).lyrics, isTrue);
+    // Lyrics focus: the lines are centred on the stage.
+    final line = find.text('First line of the song').last;
+    expect(tester.widget<Text>(line).textAlign, TextAlign.center);
+    expect(tester.getCenter(line).dx, closeTo(1440 / 2, 24));
     await _key(tester, LogicalKeyboardKey.keyL);
     expect(c.read(fullscreenProvider).lyrics, isFalse);
     await _leave(tester, c);
   }, variant: _desktop);
+
+  for (final size in const [Size(700, 560), Size(760, 600), Size(900, 600), Size(1024, 640)]) {
+    testWidgets('desktop: the quality label in the dock is never cut ($size)', (tester) async {
+      final c = await _pump(tester, size);
+      await _play(tester, c);
+      await _key(tester, LogicalKeyboardKey.keyF);
+      _clean(tester);
+      final labels = find.descendant(
+        of: find.byType(StageDock),
+        matching: find.descendant(of: find.byType(LiveQualityChip), matching: find.byType(RichText)),
+      );
+      expect(labels, findsWidgets);
+      for (final e in labels.evaluate()) {
+        final p = e.renderObject! as RenderParagraph;
+        expect(p.size.width, greaterThanOrEqualTo(p.getMaxIntrinsicWidth(double.infinity) - 0.5), reason: '${p.text}');
+        expect(p.didExceedMaxLines, isFalse);
+      }
+      await _leave(tester, c);
+    }, variant: _desktop);
+  }
 
   testWidgets('every style paints on the stage, and the picker offers them all', (tester) async {
     final c = await _pump(tester, const Size(1920, 1080));
@@ -294,19 +327,50 @@ void main() {
   }, variant: _desktop);
 
   testWidgets('desktop: a late "entered full screen" after a quick exit is undone', (tester) async {
+    _answerWindowCalls(tester);
     final c = await _pump(tester, const Size(1440, 900));
     await _play(tester, c);
     final fs = c.read(fullscreenProvider.notifier);
     fs.enter();
     fs.exit(); // before the window manager answered
+    await tester.pump(); // both calls returned; the window manager answers later
     WindowMode.debugCalls.clear();
     fs.onOsFullscreenChanged(true);
     expect(WindowMode.debugCalls, ['setFullScreen(false)']);
     // A user's own full screen (nothing pending) is left alone.
+    await tester.pump();
     WindowMode.debugCalls.clear();
     fs.onOsFullscreenChanged(false);
     fs.onOsFullscreenChanged(true);
     expect(WindowMode.debugCalls, isEmpty);
+    await _leave(tester, c);
+  }, variant: _desktop);
+
+  testWidgets('desktop: F pressed quickly several times, then Esc, leaves OS full screen', (tester) async {
+    _answerWindowCalls(tester);
+    final c = await _pump(tester, const Size(1440, 900));
+    await _play(tester, c);
+    final fs = c.read(fullscreenProvider.notifier);
+    fs.enter();
+    fs.exit();
+    fs.enter();
+    // The emulated full screen answers each call in order: the reports for the first two
+    // arrive while the newest request is still on its way, and must not close the stage.
+    fs.onOsFullscreenChanged(true);
+    fs.onOsFullscreenChanged(false);
+    expect(c.read(fullscreenProvider).on, isTrue);
+    await tester.pump();
+    fs.onOsFullscreenChanged(true);
+    WindowMode.debugCalls.clear();
+    await _key(tester, LogicalKeyboardKey.escape);
+    expect(c.read(fullscreenProvider).on, isFalse);
+    expect(WindowMode.debugCalls, contains('setFullScreen(false)'));
+    // A leave through the window manager itself (nothing pending) still closes the stage.
+    fs.enter();
+    await tester.pump();
+    fs.onOsFullscreenChanged(true);
+    fs.onOsFullscreenChanged(false);
+    expect(c.read(fullscreenProvider).on, isFalse);
     await _leave(tester, c);
   }, variant: _desktop);
 

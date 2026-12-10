@@ -242,7 +242,7 @@ class _PhoneShellState extends ConsumerState<_PhoneShell> with SingleTickerProvi
     final safeBottom = MediaQuery.paddingOf(context).bottom;
     const navHeight = 62.0;
     final navTotal = navHeight + safeBottom;
-    final miniSpace = hasTrack ? MiniPlayer.height + Space.sm : 0.0;
+    final miniSpace = hasTrack ? MiniPlayer.heightOf(context) + Space.sm : 0.0;
     final inset = navTotal + miniSpace + Space.sm;
 
     return Material(

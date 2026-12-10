@@ -73,6 +73,12 @@ class FullscreenController extends Notifier<FullscreenState> {
 
   /// Left before the window manager confirmed entering: a late "entered" is undone.
   bool _osCancelled = false;
+
+  /// setFullScreen calls not yet answered, and the latest one's value. A change reported
+  /// meanwhile that disagrees with the latest request answers an earlier one (F pressed several
+  /// times quickly) and is stale: acting on it would close the stage the newest request opened.
+  int _osPending = 0;
+  bool _osLatest = false;
   bool _immersive = false;
   bool? _awake;
   bool _foreground = true;
@@ -115,7 +121,7 @@ class FullscreenController extends Notifier<FullscreenState> {
       _osRequested = true;
       _osConfirmed = false;
       _osCancelled = false;
-      unawaited(WindowMode.setFullScreen(true));
+      _setOs(true);
     }
     if (_isAndroid) {
       _immersive = true;
@@ -143,6 +149,7 @@ class FullscreenController extends Notifier<FullscreenState> {
 
   /// The window entered or left OS full screen (our own request, or the window manager).
   void onOsFullscreenChanged(bool full) {
+    if (_osPending > 0 && full != _osLatest) return;
     if (full) {
       if (_osRequested) {
         _osConfirmed = true;
@@ -150,7 +157,7 @@ class FullscreenController extends Notifier<FullscreenState> {
         // Our own request, answered after the stage had already closed again (F, Esc quickly):
         // don't leave the plain app stuck in full screen.
         _osCancelled = false;
-        unawaited(WindowMode.setFullScreen(false));
+        _setOs(false);
       }
       return;
     }
@@ -166,12 +173,18 @@ class FullscreenController extends Notifier<FullscreenState> {
     if (_osRequested) {
       _osCancelled = !_osConfirmed;
       _osRequested = _osConfirmed = false;
-      unawaited(WindowMode.setFullScreen(false));
+      _setOs(false);
     }
     if (_immersive) {
       _immersive = false;
       unawaited(SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge));
     }
+  }
+
+  void _setOs(bool on) {
+    _osPending++;
+    _osLatest = on;
+    unawaited(WindowMode.setFullScreen(on).whenComplete(() => _osPending--));
   }
 
   void _applyAwake() {

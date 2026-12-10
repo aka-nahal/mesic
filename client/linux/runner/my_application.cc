@@ -23,6 +23,11 @@ struct _MyApplication {
   // full screen is done by hand: the window is moved over the whole monitor and back.
   gboolean emulated;
   GdkRectangle saved;
+  // A hand-made leave asked the X server to put the window back at `saved`, and the window
+  // hasn't got there yet. Until it has, the window's size and position still read as full
+  // screen, so a quick re-enter keeps `saved` instead of reading them.
+  gboolean restoring;
+  guint restore_timeout;
 };
 
 G_DEFINE_TYPE(MyApplication, my_application, GTK_TYPE_APPLICATION)
@@ -66,6 +71,33 @@ static gboolean wm_supports_fullscreen(GtkWindow* window) {
   return TRUE;
 }
 
+static void stop_restoring(MyApplication* self) {
+  self->restoring = FALSE;
+  if (self->restore_timeout != 0) {
+    g_source_remove(self->restore_timeout);
+    self->restore_timeout = 0;
+  }
+}
+
+// The window never reported the restored geometry (a size hint or the server adjusted it):
+// stop waiting, so the next enter reads the window again.
+static gboolean restore_timeout_cb(gpointer user_data) {
+  MyApplication* self = MY_APPLICATION(user_data);
+  self->restore_timeout = 0;
+  self->restoring = FALSE;
+  return G_SOURCE_REMOVE;
+}
+
+static gboolean configure_cb(GtkWidget* widget, GdkEventConfigure* event,
+                             gpointer user_data) {
+  MyApplication* self = MY_APPLICATION(user_data);
+  if (self->restoring && event->width == self->saved.width &&
+      event->height == self->saved.height) {
+    stop_restoring(self);
+  }
+  return FALSE;
+}
+
 static void set_fullscreen(MyApplication* self, gboolean on) {
   GtkWindow* window = self->window;
   if (window == nullptr) return;
@@ -74,14 +106,24 @@ static void set_fullscreen(MyApplication* self, gboolean on) {
   // the window in full screen. gtk_window_(un)fullscreen are no-ops when already there.
   if (on && self->emulated) return;
   if (on && !self->fullscreen && !wm_supports_fullscreen(window)) {
-    gtk_window_get_position(window, &self->saved.x, &self->saved.y);
-    gtk_window_get_size(window, &self->saved.width, &self->saved.height);
     GdkDisplay* display = gtk_widget_get_display(GTK_WIDGET(window));
     GdkMonitor* monitor = gdk_display_get_monitor_at_window(
         display, gtk_widget_get_window(GTK_WIDGET(window)));
     GdkRectangle area = {0, 0, 0, 0};
     if (monitor != nullptr) gdk_monitor_get_geometry(monitor, &area);
     if (area.width <= 0 || area.height <= 0) return;
+    // The saved geometry is only ever read from a window that is neither in nor on its way
+    // out of full screen. While a leave is still settling (late configure events, slow frames
+    // on a bare X server), the window can still read as covering the monitor: that is never
+    // taken as the size to come back to once there is one.
+    if (!self->restoring) {
+      GdkRectangle now = {0, 0, 0, 0};
+      gtk_window_get_position(window, &now.x, &now.y);
+      gtk_window_get_size(window, &now.width, &now.height);
+      gboolean covers = now.width >= area.width && now.height >= area.height;
+      if (!covers || self->saved.width <= 0) self->saved = now;
+    }
+    stop_restoring(self);
     self->emulated = TRUE;
     self->fullscreen = TRUE;
     gtk_window_move(window, area.x, area.y);
@@ -92,6 +134,9 @@ static void set_fullscreen(MyApplication* self, gboolean on) {
   if (!on && self->emulated) {
     self->emulated = FALSE;
     self->fullscreen = FALSE;
+    stop_restoring(self);
+    self->restoring = TRUE;
+    self->restore_timeout = g_timeout_add(1500, restore_timeout_cb, self);
     gtk_window_resize(window, self->saved.width, self->saved.height);
     gtk_window_move(window, self->saved.x, self->saved.y);
     send_fullscreen_changed(self, FALSE);
@@ -210,6 +255,7 @@ static void my_application_activate(GApplication* application) {
 
   self->window = window;
   g_signal_connect(window, "window-state-event", G_CALLBACK(window_state_cb), self);
+  g_signal_connect(window, "configure-event", G_CALLBACK(configure_cb), self);
   g_autoptr(FlStandardMethodCodec) codec = fl_standard_method_codec_new();
   self->window_channel = fl_method_channel_new(
       fl_engine_get_binary_messenger(fl_view_get_engine(view)), "mesic/window",
@@ -257,6 +303,7 @@ static void my_application_shutdown(GApplication* application) {
 static void my_application_dispose(GObject* object) {
   MyApplication* self = MY_APPLICATION(object);
   g_clear_pointer(&self->dart_entrypoint_arguments, g_strfreev);
+  stop_restoring(self);
   if (self->inhibit_cookie != 0) {
     gtk_application_uninhibit(GTK_APPLICATION(self), self->inhibit_cookie);
     self->inhibit_cookie = 0;

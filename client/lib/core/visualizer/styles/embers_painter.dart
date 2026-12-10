@@ -7,6 +7,7 @@ import 'dart:ui' as ui;
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../theme/palette.dart';
 import 'styles.dart';
 
 class EmbersPainter extends VisualizerPainter {
@@ -46,6 +47,9 @@ class EmbersPainter extends VisualizerPainter {
     ..blendMode = BlendMode.plus
     ..filterQuality = FilterQuality.low;
   final _fallback = Paint()..isAntiAlias = true;
+  // RGB of the primary, secondary and spark colours (alpha goes on per particle, no Color objects).
+  final _rgb = Int32List(3);
+  VisualColors? _rgbFor;
   static ui.Image? _dot;
 
   /// A soft round dot: bright core, wide halo.
@@ -160,25 +164,32 @@ class EmbersPainter extends VisualizerPainter {
     }
     _step(size, f, dt);
     final c = colors.value;
+    if (_rgbFor != c) {
+      _rgbFor = c;
+      _rgb[0] = c.primary.toARGB32() & 0xFFFFFF;
+      _rgb[1] = c.secondary.toARGB32() & 0xFFFFFF;
+      _rgb[2] = c.spark.toARGB32() & 0xFFFFFF;
+    }
     final a = intensity.clamp(0.0, 1.0);
     final sprite = _spriteImage();
+    final anyText = text.isNotEmpty;
     for (var i = 0; i < _n; i++) {
       final age = _max[i] - _life[i];
       final env = math.min(1.0, math.min(age / 0.4, _life[i] / (_max[i] * 0.45)));
-      final base = switch (_kind[i]) {
-        0 => c.primary,
-        1 => c.secondary,
-        _ => c.spark,
-      };
-      final alpha = (env * 0.9 * a).clamp(0.0, 1.0);
-      _colors[i] = base.withValues(alpha: alpha).toARGB32();
+      final x = _x[i];
+      final y = _y[i];
+      // Sparks behind lyrics or the title fade right down.
+      final halo = _size[i] * 3;
+      final fade = anyText ? textFade(x - halo, y - halo, x + halo, y + halo) : 1.0;
+      final alpha = (env * 0.9 * a * fade).clamp(0.0, 1.0);
+      _colors[i] = ((alpha * 255).round() << 24) | _rgb[_kind[i]];
       // Halo about three times the core: the sprite's core is a sixth of its width.
       final scale = _size[i] * 6 / _sprite;
       final j = i * 4;
       _xform[j] = scale;
       _xform[j + 1] = 0;
-      _xform[j + 2] = _x[i] - _sprite / 2 * scale;
-      _xform[j + 3] = _y[i] - _sprite / 2 * scale;
+      _xform[j + 2] = x - _sprite / 2 * scale;
+      _xform[j + 3] = y - _sprite / 2 * scale;
       _rects[j] = 0;
       _rects[j + 1] = 0;
       _rects[j + 2] = _sprite;

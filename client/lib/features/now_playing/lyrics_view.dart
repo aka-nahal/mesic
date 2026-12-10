@@ -59,7 +59,8 @@ int activeLineIndex(List<LyricLine> lines, Duration position, {Duration lead = c
 }
 
 /// The lyrics of [track]. [size] sets the line size; [padding] the scroll padding. [stage]: the
-/// full-screen look (other lines at 40 %, a slow scroll, no coloured glow).
+/// full-screen look (other lines at 40 %, a slow scroll, no coloured glow). [centered]: lines
+/// centred in the view (the full-screen lyrics focus).
 class LyricsView extends ConsumerWidget {
   const LyricsView({
     super.key,
@@ -68,6 +69,7 @@ class LyricsView extends ConsumerWidget {
     this.padding = const EdgeInsets.symmetric(horizontal: Space.xxl, vertical: Space.x4),
     this.showSource = true,
     this.stage = false,
+    this.centered = false,
   });
 
   final Track track;
@@ -75,6 +77,7 @@ class LyricsView extends ConsumerWidget {
   final EdgeInsets padding;
   final bool showSource;
   final bool stage;
+  final bool centered;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -98,6 +101,7 @@ class LyricsView extends ConsumerWidget {
                 padding: padding,
                 showSource: showSource,
                 stage: stage,
+                centered: centered,
               )
             : _PlainLyrics(
                 key: ValueKey('plain${track.id}'),
@@ -105,6 +109,7 @@ class LyricsView extends ConsumerWidget {
                 fontSize: fontSize,
                 padding: padding,
                 showSource: showSource,
+                centered: centered,
               ),
       ),
     );
@@ -139,12 +144,14 @@ class _SyncedLyrics extends ConsumerStatefulWidget {
     required this.padding,
     required this.showSource,
     this.stage = false,
+    this.centered = false,
   });
   final Lyrics lyrics;
   final double fontSize;
   final EdgeInsets padding;
   final bool showSource;
   final bool stage;
+  final bool centered;
 
   @override
   ConsumerState<_SyncedLyrics> createState() => _SyncedLyricsState();
@@ -226,7 +233,7 @@ class _SyncedLyricsState extends ConsumerState<_SyncedLyrics> {
               controller: _scroll,
               padding: widget.padding.copyWith(bottom: widget.padding.bottom + 160),
               child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+                crossAxisAlignment: widget.centered ? CrossAxisAlignment.center : CrossAxisAlignment.start,
                 children: [
                   for (var i = 0; i < lines.length; i++)
                     _LyricLine(
@@ -235,6 +242,7 @@ class _SyncedLyricsState extends ConsumerState<_SyncedLyrics> {
                       state: i == active ? _LineState.active : (i < active ? _LineState.past : _LineState.future),
                       style: base,
                       stage: widget.stage,
+                      centered: widget.centered,
                       onTap: lines[i].timeMs == null
                           ? null
                           : () {
@@ -290,12 +298,14 @@ class _LyricLine extends StatelessWidget {
     required this.style,
     this.onTap,
     this.stage = false,
+    this.centered = false,
   });
   final String text;
   final _LineState state;
   final TextStyle style;
   final VoidCallback? onTap;
   final bool stage;
+  final bool centered;
 
   @override
   Widget build(BuildContext context) {
@@ -315,7 +325,7 @@ class _LyricLine extends StatelessWidget {
         padding: const EdgeInsets.symmetric(vertical: Space.sm, horizontal: Space.xs),
         child: AnimatedScale(
           scale: state == _LineState.active ? 1 : 0.94,
-          alignment: Alignment.centerLeft,
+          alignment: centered ? Alignment.center : Alignment.centerLeft,
           duration: Motion.medium,
           curve: Motion.emphasized,
           child: AnimatedDefaultTextStyle(
@@ -329,7 +339,7 @@ class _LyricLine extends StatelessWidget {
                   ? [Shadow(color: Colors.black.withValues(alpha: 0.5), blurRadius: 20)]
                   : [Shadow(color: c.accent.withValues(alpha: 0.45), blurRadius: 24)],
             ),
-            child: Text(text),
+            child: Text(text, textAlign: centered ? TextAlign.center : TextAlign.start),
           ),
         ),
       ),
@@ -344,11 +354,13 @@ class _PlainLyrics extends StatelessWidget {
     required this.fontSize,
     required this.padding,
     required this.showSource,
+    this.centered = false,
   });
   final Lyrics lyrics;
   final double fontSize;
   final EdgeInsets padding;
   final bool showSource;
+  final bool centered;
 
   @override
   Widget build(BuildContext context) {
@@ -358,9 +370,10 @@ class _PlainLyrics extends StatelessWidget {
       SingleChildScrollView(
         padding: padding.copyWith(bottom: padding.bottom + 80),
         child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+          crossAxisAlignment: centered ? CrossAxisAlignment.center : CrossAxisAlignment.start,
           children: [
             Row(
+              mainAxisSize: centered ? MainAxisSize.min : MainAxisSize.max,
               children: [
                 Icon(Icons.notes_rounded, size: 16, color: c.textTertiary),
                 const SizedBox(width: Space.sm),
@@ -373,6 +386,7 @@ class _PlainLyrics extends StatelessWidget {
                 padding: const EdgeInsets.symmetric(vertical: 3),
                 child: Text(
                   l.text.trim().isEmpty ? ' ' : l.text,
+                  textAlign: centered ? TextAlign.center : TextAlign.start,
                   style: t.titleLarge.copyWith(
                     fontSize: fontSize * 0.78,
                     fontWeight: FontWeight.w700,

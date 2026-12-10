@@ -104,6 +104,9 @@ class VisualizerEngine extends ChangeNotifier {
   /// Animation time in seconds (slows to a stop on pause; half speed when calm).
   double time = 0;
 
+  /// Real seconds ticked (never slows): for physics such as falling peak caps.
+  double clock = 0;
+
   /// The current song's analysis is in use (false: ambient).
   bool live = false;
 
@@ -194,6 +197,7 @@ class VisualizerEngine extends ChangeNotifier {
     if (!dt.isFinite || dt < 0) dt = 0;
     if (dt > 0.1) dt = 0.1;
     _sinceTrack += dt;
+    clock += dt;
     _lastPos = position;
     _gate = playing && _cur != null ? math.min(1.0, _gate + dt / 0.15) : math.max(0.0, _gate - dt / 0.6);
     time += dt * (calm ? 0.5 : 1.0) * (0.15 + 0.85 * _gate);

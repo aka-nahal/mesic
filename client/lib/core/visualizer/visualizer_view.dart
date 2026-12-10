@@ -40,6 +40,7 @@ class VisualizerView extends ConsumerStatefulWidget {
     this.focus,
     this.avoid,
     this.bounds,
+    this.text = const [],
     this.intensity = 1,
     this.accent = false,
     this.engine,
@@ -53,8 +54,11 @@ class VisualizerView extends ConsumerStatefulWidget {
   /// Text the Halo ring fades out above (the stage's title under the cover).
   final Rect? avoid;
 
-  /// Where the visuals may reach (the stage: below its top bar).
+  /// Where the visuals may reach (the stage: below its top bar, above its dock).
   final Rect? bounds;
+
+  /// Where text sits (title, lyrics, up next): the visuals keep out of it or fade behind it.
+  final List<Rect> text;
   final double intensity;
 
   /// The soft Now Playing halo: rays and glow only.
@@ -223,7 +227,11 @@ class _VisualizerViewState extends ConsumerState<VisualizerView>
 
   bool get _foreground => _life == null || _life == AppLifecycleState.resumed || _life == AppLifecycleState.inactive;
 
-  bool get _shouldTick => _on && _visible && _foreground && !_still && (_playing || !_engine.idle || _colorT < 1);
+  /// Something still moves: the music, the engine's decay after a pause, a colour change, or
+  /// the painter's own motion (peak caps still falling).
+  bool get _moving => _playing || !_engine.idle || _colorT < 1 || !(_painter?.settled ?? true);
+
+  bool get _shouldTick => _on && _visible && _foreground && !_still && _moving;
 
   void _sync({bool snap = false}) {
     if (!mounted) return;
@@ -279,6 +287,7 @@ class _VisualizerViewState extends ConsumerState<VisualizerView>
         focus: widget.focus,
         avoid: widget.avoid,
         bounds: widget.bounds,
+        text: widget.text,
         intensity: widget.intensity,
         accent: widget.accent,
         powerSave: _powerSave,
@@ -289,6 +298,7 @@ class _VisualizerViewState extends ConsumerState<VisualizerView>
         focus: widget.focus,
         avoid: widget.accent ? null : widget.avoid,
         bounds: widget.bounds,
+        text: widget.accent ? const [] : widget.text,
         intensity: widget.intensity,
       );
     }

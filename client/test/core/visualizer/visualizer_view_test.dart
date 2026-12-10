@@ -1,6 +1,7 @@
 // The painters draw at any size without throwing, and the view only ticks while there is
 // something to show.
 import 'dart:async';
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
@@ -20,6 +21,7 @@ import 'package:mesic/core/visualizer/spectrum.dart';
 import 'package:mesic/core/visualizer/spectrum_store.dart';
 import 'package:mesic/core/visualizer/styles/bars_painter.dart';
 import 'package:mesic/core/visualizer/styles/halo_painter.dart';
+import 'package:mesic/core/visualizer/styles/ribbons_painter.dart';
 import 'package:mesic/core/visualizer/styles/styles.dart';
 import 'package:mesic/core/visualizer/visualizer_providers.dart';
 import 'package:mesic/core/visualizer/visualizer_settings.dart';
@@ -259,6 +261,102 @@ void main() {
     ) as HaloPainter;
     paintOnce(p, size);
     expect(p.debugHighestTip, greaterThanOrEqualTo(56));
+    p.dispose();
+    engine.dispose();
+  });
+
+  testWidgets('after a pause the bar caps land on the floor before the frames stop', (tester) async {
+    final engine = VisualizerEngine();
+    addTearDown(engine.dispose);
+    final c = await _pump(
+      tester,
+      () => VisualizerView(style: VisualizerStyle.bars, engine: engine, focus: const Rect.fromLTWH(300, 200, 200, 200)),
+    );
+    BarsPainter painter() =>
+        tester
+                .widget<CustomPaint>(
+                  find.descendant(of: find.byType(VisualizerView), matching: find.byType(CustomPaint)),
+                )
+                .painter!
+            as BarsPainter;
+    unawaited(c.read(playerProvider.notifier).playTracks([track(1)]));
+    await _pumpFor(tester, const Duration(seconds: 1));
+    expect(painter().debugPeaks.reduce(math.max), greaterThan(0.05), reason: 'caps are up while playing');
+    unawaited(c.read(playerProvider.notifier).pause());
+    await _pumpFor(tester, const Duration(seconds: 4));
+    expect(painter().debugPeaks.reduce(math.max), lessThan(0.01), reason: 'no cap left in mid-air');
+    expect(painter().settled, isTrue);
+    expect(tester.binding.hasScheduledFrame, isFalse);
+  });
+
+  test('bars and ribbons dim behind text and stay bright beside it', () {
+    const size = Size(1920, 1080);
+    final engine = loud();
+    final colors = ValueNotifier(VisualColors.brand);
+    const art = Rect.fromLTWH(96, 200, 520, 520);
+    const lyrics = Rect.fromLTWH(760, 120, 1060, 780);
+    final bars = createVisualizerPainter(
+      VisualizerStyle.bars,
+      engine: engine,
+      colors: colors,
+      focus: art,
+      avoid: const Rect.fromLTWH(96, 744, 520, 120),
+      bounds: const Rect.fromLTWH(0, 64, 1920, 880),
+      text: const [lyrics],
+    ) as BarsPainter;
+    paintOnce(bars, size);
+    final lefts = bars.debugBarLefts;
+    final fades = bars.debugFades;
+    final bw = (lefts[1] - lefts[0]) * 0.78;
+    for (var i = 0; i < lefts.length; i++) {
+      if (lefts[i] >= lyrics.left && lefts[i] + bw <= lyrics.right) {
+        expect(fades[i], closeTo(VisualizerPainter.textDim, 0.01), reason: 'bar at ${lefts[i]} under the lyrics');
+      }
+      if (lefts[i] + bw <= lyrics.left - VisualizerPainter.textFeather) {
+        expect(fades[i], 1, reason: 'bar at ${lefts[i]} is clear of the lyrics');
+      }
+    }
+    expect(fades.where((f) => f == 1), isNotEmpty);
+    bars.dispose();
+
+    // A phone: the cover spans the width, so the ribbons run in the strip under the title.
+    const phone = Size(400, 860);
+    final ribbons = createVisualizerPainter(
+      VisualizerStyle.ribbons,
+      engine: engine,
+      colors: colors,
+      focus: const Rect.fromLTWH(24, 108, 352, 352),
+      avoid: const Rect.fromLTWH(24, 480, 352, 70),
+      bounds: const Rect.fromLTWH(0, 56, 400, 624),
+      text: const [Rect.fromLTWH(24, 480, 352, 70)],
+    ) as RibbonsPainter;
+    paintOnce(ribbons, phone);
+    final (top, bottom) = ribbons.debugLane!;
+    expect(top, greaterThanOrEqualTo(550), reason: 'below the title');
+    expect(bottom, lessThanOrEqualTo(680), reason: 'above the controls');
+    ribbons.dispose();
+    engine.dispose();
+  });
+
+  test('phone portrait: the bars stand in the free strip under the title, not behind the cover', () {
+    const size = Size(400, 860);
+    final engine = loud();
+    const art = Rect.fromLTWH(24, 108, 352, 352);
+    final p = createVisualizerPainter(
+      VisualizerStyle.bars,
+      engine: engine,
+      colors: ValueNotifier(VisualColors.brand),
+      focus: art,
+      avoid: const Rect.fromLTWH(24, 480, 352, 70),
+      bounds: const Rect.fromLTWH(0, 56, 400, 624),
+      text: const [Rect.fromLTWH(24, 480, 352, 70)],
+    ) as BarsPainter;
+    paintOnce(p, size);
+    final (baseline, top) = p.debugSpan;
+    expect(top, greaterThanOrEqualTo(550));
+    expect(baseline, lessThanOrEqualTo(680));
+    expect(baseline - top, greaterThan(56), reason: 'tall enough to read');
+    expect(p.debugFades.every((f) => f == 1), isTrue, reason: 'nothing to dim in the strip');
     p.dispose();
     engine.dispose();
   });

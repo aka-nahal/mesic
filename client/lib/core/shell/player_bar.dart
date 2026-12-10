@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../features/fullscreen/fullscreen_controller.dart';
 import '../../features/now_playing/lyrics_view.dart';
+import '../../features/now_playing/quality_chip.dart';
 import '../../features/now_playing/quality_sheet.dart';
 import '../../features/social/connect/device_picker.dart';
 import '../player/player_providers.dart';
@@ -189,8 +190,9 @@ class _Right extends ConsumerWidget {
     final trackId = ref.watch(currentTrackProvider)?.id;
     final lyrics = trackId == null ? null : ref.watch(lyricsProvider(trackId));
     final noLyrics = lyrics != null && lyrics.hasValue && !lyrics.isLoading && lyrics.value == null;
-    // Narrow windows (900-1100 px) leave this section ~240 px: the volume slider goes first
-    // (the mute button stays), then the lyrics button, so the quality chip is never clipped.
+    // Narrow windows (900-1100 px) leave this section ~240 px. Buttons go before the quality
+    // chip shortens its label (measured, so large text counts): the volume slider first (the
+    // mute button stays), then lyrics, full screen (F still works) and devices.
     return LayoutBuilder(builder: (context, box) => _row(context, ref, box.maxWidth, q, volume, expanded, noLyrics));
   }
 
@@ -205,8 +207,21 @@ class _Right extends ConsumerWidget {
   ) {
     final c = context.colors;
     final p = ref.read(playerProvider.notifier);
-    final showSlider = width >= 300;
-    final showLyrics = width >= 290; // leaves the quality chip room for its label
+    final switching = ref.watch(playerProvider.select((s) => s.switching));
+    final chip = q == null ? 0.0 : qualityChipWidth(context, qualityChipLabel(q, switching: switching), dense: true);
+    const button = 34.0;
+    // Queue, mute and expand always stay.
+    var rest = width - chip - Space.xs - 3 * button;
+    bool fits(double w) {
+      if (rest < w) return false;
+      rest -= w;
+      return true;
+    }
+
+    final showDevices = fits(button);
+    final showFullscreen = fits(button);
+    final showLyrics = fits(button);
+    final showSlider = fits(96);
     return Row(
       mainAxisAlignment: MainAxisAlignment.end,
       children: [
@@ -229,7 +244,7 @@ class _Right extends ConsumerWidget {
           tooltip: 'Queue',
           onPressed: () => context.open(AppRoutes.queue),
         ),
-        const DevicesButton(),
+        if (showDevices) const DevicesButton(),
         CircleIconButton(
           icon: volume == 0
               ? Icons.volume_off_rounded
@@ -249,16 +264,17 @@ class _Right extends ConsumerWidget {
               child: Slider(value: volume, onChanged: p.setVolume),
             ),
           ),
-        CircleIconButton(
-          icon: Icons.fullscreen_rounded,
-          size: 34,
-          iconSize: 21,
-          iconColor: c.textSecondary,
-          tooltip: 'Full screen (F)',
-          onPressed: ref.read(currentTrackProvider) == null
-              ? null
-              : () => ref.read(fullscreenProvider.notifier).enter(),
-        ),
+        if (showFullscreen)
+          CircleIconButton(
+            icon: Icons.fullscreen_rounded,
+            size: 34,
+            iconSize: 21,
+            iconColor: c.textSecondary,
+            tooltip: 'Full screen (F)',
+            onPressed: ref.read(currentTrackProvider) == null
+                ? null
+                : () => ref.read(fullscreenProvider.notifier).enter(),
+          ),
         CircleIconButton(
           icon: expanded ? Icons.close_fullscreen_rounded : Icons.open_in_full_rounded,
           size: 34,

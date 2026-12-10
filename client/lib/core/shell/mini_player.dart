@@ -1,5 +1,7 @@
 // Phone mini player: palette-tinted floating card; tap or drag up to expand, swipe sideways
 // to skip.
+import 'dart:math' as math;
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -19,7 +21,29 @@ class MiniPlayer extends ConsumerWidget {
   final void Function(double dy)? onDragUpdate;
   final void Function(double velocity)? onDragEnd;
 
+  /// The height at normal text size.
   static const height = 64.0;
+
+  /// The height for the context's text size: taller with large text, so the title and artist
+  /// lines always fit (padding 8 + 6, the 1 px gap, the 2 px progress line and 4 below it).
+  static double heightOf(BuildContext context) {
+    final scaler = MediaQuery.textScalerOf(context);
+    final t = context.text;
+    double line(TextStyle style) {
+      final tp = TextPainter(
+        text: TextSpan(text: 'Mg', style: style),
+        textDirection: TextDirection.ltr,
+        textScaler: scaler,
+        maxLines: 1,
+      )..layout();
+      final h = tp.height;
+      tp.dispose();
+      return h;
+    }
+
+    final text = line(t.bodyStrong.copyWith(fontSize: 14)) + 1 + line(t.bodySmall);
+    return math.max(height, (8 + 6 + text + 2 + 4).ceilToDouble());
+  }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -49,7 +73,7 @@ class MiniPlayer extends ConsumerWidget {
         tween: ColorTween(end: bg),
         duration: Motion.colour,
         builder: (context, color, child) => Container(
-          height: height,
+          height: heightOf(context),
           decoration: BoxDecoration(
             color: color,
             borderRadius: Radii.circular(Radii.md),

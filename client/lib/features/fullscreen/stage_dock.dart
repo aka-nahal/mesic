@@ -171,19 +171,37 @@ class StageDock extends ConsumerWidget {
       children: [
         const SizedBox(height: 28, child: SeekBar(timesInline: true, height: 28)),
         const SizedBox(height: Space.sm),
-        SizedBox(
-          height: 72,
-          child: Row(
-            children: [
-              Expanded(child: _Left(engine: engine)),
-              const _Transport(play: 64),
-              Expanded(
-                child: LayoutBuilder(
-                  builder: (context, box) =>
-                      _Right(width: box.maxWidth, onStyle: onStyle, hasLyrics: hasLyrics, engine: engine),
-                ),
-              ),
-            ],
+        SizedBox(height: 72, child: LayoutBuilder(builder: (context, box) => _row(context, ref, box.maxWidth))),
+      ],
+    );
+  }
+
+  /// One row: like and quality on the left, transport in the middle, the stage's buttons on the
+  /// right. Where the row is short of room, buttons go in order of least use (volume slider,
+  /// mute, shuffle and repeat, devices) before the quality chip would have to shorten its label.
+  Widget _row(BuildContext context, WidgetRef ref, double width) {
+    final q = ref.watch(currentQualityProvider);
+    final switching = ref.watch(playerProvider.select((s) => s.switching));
+    final chip = qualityChipWidth(context, qualityChipLabel(q, switching: switching));
+    final left = 44 + Space.md + chip;
+    var plan = _DockPlan.all;
+    for (final p in _DockPlan.fallbacks) {
+      plan = p;
+      final side = (width - p.transportWidth) / 2;
+      if (side >= left && side >= p.rightWidth) break;
+    }
+    final side = (width - plan.transportWidth) / 2;
+    return Row(
+      children: [
+        Expanded(child: _Left(engine: engine)),
+        _Transport(play: 64, extras: plan.extras),
+        Expanded(
+          child: _Right(
+            plan: plan,
+            badge: side - plan.rightWidth >= 110,
+            onStyle: onStyle,
+            hasLyrics: hasLyrics,
+            engine: engine,
           ),
         ),
       ],
@@ -399,9 +417,42 @@ class _Transport extends ConsumerWidget {
   }
 }
 
+/// Which optional controls the one-row dock shows, most first; [fallbacks] in the order the
+/// dock tries them.
+class _DockPlan {
+  const _DockPlan({required this.slider, required this.volume, required this.extras, required this.devices});
+  final bool slider;
+  final bool volume;
+  final bool extras;
+  final bool devices;
+
+  static const all = _DockPlan(slider: true, volume: true, extras: true, devices: true);
+  static const fallbacks = [
+    all,
+    _DockPlan(slider: false, volume: true, extras: true, devices: true),
+    _DockPlan(slider: false, volume: false, extras: true, devices: true),
+    _DockPlan(slider: false, volume: false, extras: false, devices: true),
+    _DockPlan(slider: false, volume: false, extras: false, devices: false),
+  ];
+
+  /// Shuffle, previous, play (64), next, repeat with their gaps.
+  double get transportWidth => extras ? 48 + 56 + 64 + 56 + 48 + 4 * Space.md : 56 + 64 + 56 + 2 * Space.md;
+
+  /// Lyrics, up next, style, [mute, slider,] [devices,] exit with their gaps.
+  double get rightWidth =>
+      40 * 4 + Space.xs * 3 + Space.sm + (volume ? 36 : 0) + (slider ? 120 : 0) + (devices ? 40 + Space.xs : 0);
+}
+
 class _Right extends ConsumerWidget {
-  const _Right({required this.width, required this.onStyle, required this.hasLyrics, required this.engine});
-  final double width;
+  const _Right({
+    required this.plan,
+    required this.badge,
+    required this.onStyle,
+    required this.hasLyrics,
+    required this.engine,
+  });
+  final _DockPlan plan;
+  final bool badge;
   final VoidCallback onStyle;
   final bool hasLyrics;
   final VisualizerEngine engine;
@@ -412,8 +463,7 @@ class _Right extends ConsumerWidget {
     final fs = ref.read(fullscreenProvider.notifier);
     final volume = ref.watch(playerProvider.select((s) => s.volume));
     final p = ref.read(playerProvider.notifier);
-    final slider = width >= 440;
-    // Scales down a hair rather than overflowing when the Ambient badge squeezes the row.
+    // A last resort only (very large text): scale down a hair rather than overflow.
     return FittedBox(
       fit: BoxFit.scaleDown,
       alignment: Alignment.centerRight,
@@ -436,20 +486,21 @@ class _Right extends ConsumerWidget {
             onPressed: fs.toggleUpNext,
           ),
           const SizedBox(width: Space.xs),
-          if (width >= 520) ...[AmbientBadge(engine: engine), const SizedBox(width: Space.xs)],
+          if (badge) ...[AmbientBadge(engine: engine), const SizedBox(width: Space.xs)],
           _StageButton(icon: Icons.auto_awesome_rounded, tooltip: 'Visualizer style (V)', size: 40, onPressed: onStyle),
           const SizedBox(width: Space.sm),
-          CircleIconButton(
-            icon: volume == 0
-                ? Icons.volume_off_rounded
-                : (volume < 0.5 ? Icons.volume_down_rounded : Icons.volume_up_rounded),
-            size: 36,
-            iconSize: 20,
-            iconColor: context.colors.textPrimary.withValues(alpha: 0.8),
-            tooltip: volume == 0 ? 'Unmute' : 'Mute',
-            onPressed: p.toggleMute,
-          ),
-          if (slider)
+          if (plan.volume)
+            CircleIconButton(
+              icon: volume == 0
+                  ? Icons.volume_off_rounded
+                  : (volume < 0.5 ? Icons.volume_down_rounded : Icons.volume_up_rounded),
+              size: 36,
+              iconSize: 20,
+              iconColor: context.colors.textPrimary.withValues(alpha: 0.8),
+              tooltip: volume == 0 ? 'Unmute' : 'Mute',
+              onPressed: p.toggleMute,
+            ),
+          if (plan.slider)
             SizedBox(
               width: 120,
               child: SliderTheme(
@@ -458,8 +509,7 @@ class _Right extends ConsumerWidget {
                 child: Slider(value: volume, onChanged: p.setVolume),
               ),
             ),
-          const DevicesButton(size: 40, iconSize: 20),
-          const SizedBox(width: Space.xs),
+          if (plan.devices) ...[const DevicesButton(size: 40, iconSize: 20), const SizedBox(width: Space.xs)],
           const ExitFullscreenButton(size: 40),
         ],
       ),

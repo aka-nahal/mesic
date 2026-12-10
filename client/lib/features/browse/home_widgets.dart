@@ -1,6 +1,7 @@
 // Home building blocks: time-of-day header, quick picks, the new-music hero carousel, the
 // monthly top songs chart, friend activity and the loading skeleton.
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -332,14 +333,13 @@ class _SpotlightState extends State<Spotlight> {
     final g = Space.gutter(context);
     final desktop = Breakpoints.isDesktop(context);
     final n = widget.albums.length;
-    final height = desktop ? 264.0 : 196.0;
     return Padding(
       padding: EdgeInsets.fromLTRB(g, Space.xxl, g, 0),
       child: MouseRegion(
         onEnter: (_) => setState(() => _hover = true),
         onExit: (_) => setState(() => _hover = false),
-        child: SizedBox(
-          height: height,
+        child: _SpotlightBox(
+          desktop: desktop,
           child: ClipRRect(
             borderRadius: Radii.circular(Radii.lg),
             child: Stack(
@@ -430,6 +430,69 @@ class _Dots extends StatelessWidget {
   }
 }
 
+/// The spotlight's height for a [width] wide card: 264 (desktop) or 196, taller when large text
+/// needs it (padding, the overline, the title, the details line, the gaps and the play button,
+/// laid out at the width the text column gets).
+double _spotlightHeight(BuildContext context, bool desktop, double width) {
+  final scaler = MediaQuery.textScalerOf(context);
+  final t = context.text;
+  final pad = desktop ? Space.x3 : Space.xl;
+  final textW = math.max(40.0, width - pad * 2 - (desktop ? 200.0 : 132.0) - (desktop ? Space.x3 : Space.xl));
+  double height(String text, TextStyle style, int lines) {
+    final tp = TextPainter(
+      text: TextSpan(text: text, style: style),
+      textDirection: TextDirection.ltr,
+      textScaler: scaler,
+      maxLines: lines,
+    )..layout(maxWidth: textW);
+    final h = tp.height;
+    tp.dispose();
+    return h;
+  }
+
+  // The title at its worst: two full lines.
+  final title = height('M\nM', (desktop ? t.headlineLarge : t.titleLarge).copyWith(fontWeight: FontWeight.w900), 2);
+  final column =
+      height(_spotlightOverline, t.overline, 3) +
+      Space.sm +
+      title +
+      Space.xs +
+      height('Mg', desktop ? t.body : t.bodySmall, 1) +
+      (desktop ? Space.xl : Space.md) +
+      (desktop ? 52 : 40);
+  return math.max(desktop ? 264.0 : 196.0, (column + pad * 2).ceilToDouble());
+}
+
+const _spotlightOverline = 'NEW IN YOUR LIBRARY';
+
+/// The spotlight's small ghost "Go to album" button: its label, padding and border.
+double _goToAlbumWidth(BuildContext context) {
+  final tp = TextPainter(
+    text: TextSpan(
+      text: 'Go to album',
+      style: context.text.label.copyWith(fontSize: 13, fontWeight: FontWeight.w700),
+    ),
+    textDirection: TextDirection.ltr,
+    textScaler: MediaQuery.textScalerOf(context),
+    maxLines: 1,
+  )..layout();
+  final w = tp.width;
+  tp.dispose();
+  return (w + 14 * 2 + 2).ceilToDouble();
+}
+
+/// Sizes the spotlight for its width and the text size.
+class _SpotlightBox extends StatelessWidget {
+  const _SpotlightBox({required this.desktop, required this.child});
+  final bool desktop;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, box) => SizedBox(height: _spotlightHeight(context, desktop, box.maxWidth), child: child),
+  );
+}
+
 class _SpotlightPage extends ConsumerWidget {
   const _SpotlightPage({required this.album});
   final Album album;
@@ -463,10 +526,7 @@ class _SpotlightPage extends ConsumerWidget {
                   mainAxisAlignment: MainAxisAlignment.center,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      'NEW IN YOUR LIBRARY',
-                      style: t.overline.copyWith(color: c.textPrimary.withValues(alpha: 0.75)),
-                    ),
+                    Text(_spotlightOverline, style: t.overline.copyWith(color: c.textPrimary.withValues(alpha: 0.75))),
                     const SizedBox(height: Space.sm),
                     Text(
                       album.title,
@@ -491,30 +551,34 @@ class _SpotlightPage extends ConsumerWidget {
                       style: (desktop ? t.body : t.bodySmall).copyWith(color: c.textPrimary.withValues(alpha: 0.8)),
                     ),
                     SizedBox(height: desktop ? Space.xl : Space.md),
-                    Row(
-                      children: [
-                        PlayButton(
-                          playing: playing,
-                          size: desktop ? 52 : 40,
-                          onPressed: () => isThis ? player.toggle() : playAlbum(context, ref, album.id),
-                        ),
-                        const SizedBox(width: Space.sm),
-                        CircleIconButton(
-                          icon: Icons.shuffle_rounded,
-                          tooltip: 'Shuffle',
-                          size: desktop ? 44 : 38,
-                          iconColor: c.textPrimary,
-                          onPressed: () => playAlbum(context, ref, album.id, shuffle: true),
-                        ),
-                        if (desktop) ...[
-                          const SizedBox(width: Space.sm),
-                          MesicButton.ghost(
-                            label: 'Go to album',
-                            size: ButtonSize.small,
-                            onPressed: () => context.openAlbum(album.id),
+                    // "Go to album" only where it fits whole (large text, narrow window): the
+                    // spotlight itself opens the album too.
+                    LayoutBuilder(
+                      builder: (context, box) => Row(
+                        children: [
+                          PlayButton(
+                            playing: playing,
+                            size: desktop ? 52 : 40,
+                            onPressed: () => isThis ? player.toggle() : playAlbum(context, ref, album.id),
                           ),
+                          const SizedBox(width: Space.sm),
+                          CircleIconButton(
+                            icon: Icons.shuffle_rounded,
+                            tooltip: 'Shuffle',
+                            size: desktop ? 44 : 38,
+                            iconColor: c.textPrimary,
+                            onPressed: () => playAlbum(context, ref, album.id, shuffle: true),
+                          ),
+                          if (desktop && box.maxWidth >= 52 + 44 + Space.sm * 2 + _goToAlbumWidth(context)) ...[
+                            const SizedBox(width: Space.sm),
+                            MesicButton.ghost(
+                              label: 'Go to album',
+                              size: ButtonSize.small,
+                              onPressed: () => context.openAlbum(album.id),
+                            ),
+                          ],
                         ],
-                      ],
+                      ),
                     ),
                   ],
                 ),

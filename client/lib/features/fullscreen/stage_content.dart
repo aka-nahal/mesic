@@ -71,6 +71,8 @@ class StageContent extends ConsumerWidget {
                       track: t,
                       fontSize: g.lyricSize,
                       stage: true,
+                      // Lyrics focus: the lines sit in the middle of the stage, not at its left.
+                      centered: g.focus && !g.phone,
                       showSource: false,
                       padding: EdgeInsets.symmetric(
                         horizontal: g.phone ? Space.lg : Space.sm,
