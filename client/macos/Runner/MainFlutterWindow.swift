@@ -29,6 +29,41 @@ class MainFlutterWindow: NSWindow {
 
   private var isFullScreen: Bool { styleMask.contains(.fullScreen) }
 
+  // Desktop extras (lib/core/platform/desktop_window.dart): the mini player window, keep it
+  // above other windows, and closing to the menu bar icon instead of quitting.
+  private var mini = false
+  private var beforeMini: NSRect?
+  var closeToTray = false
+
+  /// Mini player: a small window at the big one's top-left corner; leaving puts it back.
+  private func setMiniMode(_ on: Bool) {
+    if on == mini { return }
+    mini = on
+    if on {
+      if isFullScreen { wantFullScreen = false; applyFullScreen() }
+      beforeMini = frame
+      // The mini size must never be what the next launch restores.
+      setFrameAutosaveName("")
+      minSize = NSSize(width: 280, height: 96)
+      let top = frame.maxY
+      setContentSize(NSSize(width: 380, height: 132))
+      setFrameTopLeftPoint(NSPoint(x: frame.minX, y: top))
+    } else {
+      minSize = NSSize(width: 360, height: 560)
+      if let r = beforeMini { setFrame(r, display: true, animate: false) }
+      setFrameAutosaveName("MesicMainWindow")
+    }
+  }
+
+  /// The close button and Cmd-W: hide to the menu bar icon when the app asked for it.
+  override func performClose(_ sender: Any?) {
+    if closeToTray {
+      orderOut(nil)
+      return
+    }
+    super.performClose(sender)
+  }
+
   /// What Dart asked for last. During the ~0.5 s animation `isFullScreen` still shows the old
   /// state, so a request then is held and applied once the animation ends.
   private var wantFullScreen = false
@@ -58,6 +93,28 @@ class MainFlutterWindow: NSWindow {
         result(nil)
       case "isPowerSave":
         result(false)
+      case "setMiniMode":
+        self.setMiniMode(on)
+        result(nil)
+      case "setAlwaysOnTop":
+        self.level = on ? .floating : .normal
+        result(nil)
+      case "setCloseToTray":
+        self.closeToTray = on
+        result(nil)
+      case "showWindow":
+        NSApp.activate(ignoringOtherApps: true)
+        self.makeKeyAndOrderFront(nil)
+        result(nil)
+      case "hideWindow":
+        self.orderOut(nil)
+        result(nil)
+      case "isWindowVisible":
+        result(self.isVisible)
+      case "quit":
+        self.closeToTray = false
+        NSApp.terminate(nil)
+        result(nil)
       default:
         result(FlutterMethodNotImplemented)
       }

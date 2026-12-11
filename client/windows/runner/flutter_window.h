@@ -40,6 +40,13 @@ class FlutterWindow : public Win32Window {
 
   void SetFullScreen(bool on);
   void SetKeepScreenOn(bool on);
+
+  // Desktop extras (lib/core/platform/desktop_window.dart): the mini player window, keep it
+  // above other windows, and closing to the tray icon instead of quitting.
+  bool mini_ = false;
+  RECT before_mini_{};
+  bool close_to_tray_ = false;
+  void SetMiniMode(bool on);
 };
 
 #endif  // RUNNER_FLUTTER_WINDOW_H_

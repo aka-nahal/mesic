@@ -3,6 +3,7 @@
 #include <optional>
 
 #include <flutter/standard_method_codec.h>
+#include <flutter_windows.h>
 
 #include "flutter/generated_plugin_registrant.h"
 
@@ -47,6 +48,30 @@ bool FlutterWindow::OnCreate() {
           result->Success();
         } else if (call.method_name() == "isPowerSave") {
           result->Success(flutter::EncodableValue(false));
+        } else if (call.method_name() == "setMiniMode") {
+          SetMiniMode(on);
+          result->Success();
+        } else if (call.method_name() == "setAlwaysOnTop") {
+          SetWindowPos(GetHandle(), on ? HWND_TOPMOST : HWND_NOTOPMOST, 0, 0, 0, 0,
+                       SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+          result->Success();
+        } else if (call.method_name() == "setCloseToTray") {
+          close_to_tray_ = on;
+          result->Success();
+        } else if (call.method_name() == "showWindow") {
+          HWND hwnd = GetHandle();
+          ShowWindow(hwnd, IsIconic(hwnd) ? SW_RESTORE : SW_SHOW);
+          SetForegroundWindow(hwnd);
+          result->Success();
+        } else if (call.method_name() == "hideWindow") {
+          ShowWindow(GetHandle(), SW_HIDE);
+          result->Success();
+        } else if (call.method_name() == "isWindowVisible") {
+          result->Success(flutter::EncodableValue(IsWindowVisible(GetHandle()) != FALSE));
+        } else if (call.method_name() == "quit") {
+          close_to_tray_ = false;
+          PostMessage(GetHandle(), WM_CLOSE, 0, 0);
+          result->Success();
         } else {
           result->NotImplemented();
         }
@@ -90,6 +115,28 @@ void FlutterWindow::SetFullScreen(bool on) {
   }
 }
 
+// Mini player: a small window where the big one was; leaving puts the big one back.
+void FlutterWindow::SetMiniMode(bool on) {
+  HWND hwnd = GetHandle();
+  if (hwnd == nullptr || on == mini_) return;
+  if (on) {
+    if (fullscreen_) SetFullScreen(false);
+    if (IsZoomed(hwnd)) ShowWindow(hwnd, SW_RESTORE);
+    GetWindowRect(hwnd, &before_mini_);
+    mini_ = true;
+    double scale = FlutterDesktopGetDpiForMonitor(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST)) / 96.0;
+    SetWindowPos(hwnd, nullptr, 0, 0, static_cast<int>(380 * scale),
+                 static_cast<int>(132 * scale), SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+  } else {
+    mini_ = false;
+    const RECT& r = before_mini_;
+    if (r.right > r.left) {
+      SetWindowPos(hwnd, nullptr, r.left, r.top, r.right - r.left, r.bottom - r.top,
+                   SWP_NOZORDER | SWP_NOACTIVATE);
+    }
+  }
+}
+
 void FlutterWindow::SetKeepScreenOn(bool on) {
   SetThreadExecutionState(on ? (ES_CONTINUOUS | ES_DISPLAY_REQUIRED | ES_SYSTEM_REQUIRED)
                              : ES_CONTINUOUS);
@@ -122,6 +169,22 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
   switch (message) {
     case WM_FONTCHANGE:
       flutter_controller_->engine()->ReloadSystemFonts();
+      break;
+    case WM_CLOSE:
+      // The title bar's close button: hide to the tray when the app asked for it.
+      if (close_to_tray_) {
+        ShowWindow(hwnd, SW_HIDE);
+        return 0;
+      }
+      break;
+    case WM_GETMINMAXINFO:
+      if (mini_) {
+        auto info = reinterpret_cast<MINMAXINFO*>(lparam);
+        double scale = FlutterDesktopGetDpiForMonitor(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST)) / 96.0;
+        info->ptMinTrackSize.x = static_cast<LONG>(280 * scale);
+        info->ptMinTrackSize.y = static_cast<LONG>(96 * scale);
+        return 0;
+      }
       break;
   }
 

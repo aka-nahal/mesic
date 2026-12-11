@@ -58,6 +58,9 @@ abstract final class PrefKeys {
 
   /// Full screen & visualizer: `{on, style, accent, calm, osFullscreen}` (JSON).
   static const visualizer = 'mesic.visualizer.settings';
+
+  /// Desktop window: close to tray, mini player on top (core/platform/desktop_window.dart).
+  static const desktopWindow = 'mesic.desktop.window';
 }
 
 extension PrefsJson on SharedPreferences {

@@ -5,6 +5,7 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/platform/desktop_window.dart';
 import '../../../core/player/player_providers.dart';
 import '../../../core/realtime/sync_settings.dart';
 import '../../../core/router/routes.dart';
@@ -57,6 +58,7 @@ class PlaybackSection extends ConsumerWidget {
           title: 'Sleep timer',
           children: [SettingsBlock(icon: Icons.bedtime_rounded, title: 'Fade out and pause', child: SleepTimerPanel())],
         ),
+        if (isDesktopWindow) const _WindowGroup(),
         const SettingsGroup(
           title: 'Listen together',
           footer: 'Starts playback this much earlier so a group session stays in sync on this device.',
@@ -166,6 +168,38 @@ class _LatencyBlock extends ConsumerWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// Desktop: the tray and the mini player.
+class _WindowGroup extends ConsumerWidget {
+  const _WindowGroup();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final prefs = ref.watch(desktopWindowPrefsProvider);
+    final tray = ref.watch(trayAvailableProvider);
+    final set = ref.read(desktopWindowPrefsProvider.notifier).set;
+    return SettingsGroup(
+      title: 'Window',
+      footer: tray ? null : 'This desktop has no tray area, so closing the window quits Mesic.',
+      children: [
+        SettingsSwitch(
+          icon: Icons.keyboard_hide_rounded,
+          title: 'Close to tray',
+          subtitle: 'Closing the window keeps the music playing; Mesic stays in the tray',
+          value: prefs.closeToTray && tray,
+          onChanged: tray ? (v) => set(prefs.copyWith(closeToTray: v)) : null,
+        ),
+        SettingsSwitch(
+          icon: Icons.push_pin_rounded,
+          title: 'Mini player stays on top',
+          subtitle: 'The mini player floats above other windows',
+          value: prefs.miniOnTop,
+          onChanged: (v) => set(prefs.copyWith(miniOnTop: v)),
+        ),
+      ],
     );
   }
 }

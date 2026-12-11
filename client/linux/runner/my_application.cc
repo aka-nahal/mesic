@@ -28,6 +28,11 @@ struct _MyApplication {
   // screen, so a quick re-enter keeps `saved` instead of reading them.
   gboolean restoring;
   guint restore_timeout;
+  // Desktop extras (lib/core/platform/desktop_window.dart): the mini player window, keep it
+  // above other windows, and closing to the tray icon instead of quitting.
+  gboolean mini;
+  GdkRectangle before_mini;
+  gboolean close_to_tray;
 };
 
 G_DEFINE_TYPE(MyApplication, my_application, GTK_TYPE_APPLICATION)
@@ -161,6 +166,50 @@ static void set_keep_screen_on(MyApplication* self, gboolean on) {
   }
 }
 
+// The phone layout's minimum (Flutter switches to it on narrow windows), or the mini
+// player's much smaller one.
+static void set_min_size(GtkWindow* window, gboolean mini) {
+  GdkGeometry geometry;
+  geometry.min_width = mini ? 280 : 360;
+  geometry.min_height = mini ? 96 : 560;
+  gtk_window_set_geometry_hints(window, nullptr, &geometry, GDK_HINT_MIN_SIZE);
+}
+
+// Mini player: a small window where the big one was; leaving puts the big one back.
+static void set_mini(MyApplication* self, gboolean on) {
+  GtkWindow* window = self->window;
+  if (window == nullptr || on == self->mini) return;
+  self->mini = on;
+  if (on) {
+    if (self->fullscreen) set_fullscreen(self, FALSE);
+    gtk_window_unmaximize(window);
+    gtk_window_get_position(window, &self->before_mini.x, &self->before_mini.y);
+    gtk_window_get_size(window, &self->before_mini.width, &self->before_mini.height);
+    set_min_size(window, TRUE);
+    gtk_window_resize(window, 380, 132);
+  } else {
+    set_min_size(window, FALSE);
+    if (self->before_mini.width > 0) {
+      gtk_window_resize(window, self->before_mini.width, self->before_mini.height);
+      gtk_window_move(window, self->before_mini.x, self->before_mini.y);
+    }
+  }
+}
+
+static void show_window(MyApplication* self) {
+  if (self->window == nullptr) return;
+  gtk_widget_show(GTK_WIDGET(self->window));
+  gtk_window_present(self->window);
+}
+
+// The title bar's close button: hide to the tray when the app asked for it.
+static gboolean delete_cb(GtkWidget* widget, GdkEvent* event, gpointer user_data) {
+  MyApplication* self = MY_APPLICATION(user_data);
+  if (!self->close_to_tray) return FALSE;
+  gtk_widget_hide(widget);
+  return TRUE;
+}
+
 static gboolean window_state_cb(GtkWidget* widget, GdkEventWindowState* event,
                                 gpointer user_data) {
   MyApplication* self = MY_APPLICATION(user_data);
@@ -194,6 +243,29 @@ static void window_method_cb(FlMethodChannel* channel, FlMethodCall* call,
   } else if (strcmp(method, "isPowerSave") == 0) {
     g_autoptr(FlValue) result = fl_value_new_bool(FALSE);
     response = FL_METHOD_RESPONSE(fl_method_success_response_new(result));
+  } else if (strcmp(method, "setMiniMode") == 0) {
+    set_mini(self, flag);
+    response = FL_METHOD_RESPONSE(fl_method_success_response_new(nullptr));
+  } else if (strcmp(method, "setAlwaysOnTop") == 0) {
+    if (self->window != nullptr) gtk_window_set_keep_above(self->window, flag);
+    response = FL_METHOD_RESPONSE(fl_method_success_response_new(nullptr));
+  } else if (strcmp(method, "setCloseToTray") == 0) {
+    self->close_to_tray = flag;
+    response = FL_METHOD_RESPONSE(fl_method_success_response_new(nullptr));
+  } else if (strcmp(method, "showWindow") == 0) {
+    show_window(self);
+    response = FL_METHOD_RESPONSE(fl_method_success_response_new(nullptr));
+  } else if (strcmp(method, "hideWindow") == 0) {
+    if (self->window != nullptr) gtk_widget_hide(GTK_WIDGET(self->window));
+    response = FL_METHOD_RESPONSE(fl_method_success_response_new(nullptr));
+  } else if (strcmp(method, "isWindowVisible") == 0) {
+    g_autoptr(FlValue) result = fl_value_new_bool(
+        self->window != nullptr && gtk_widget_get_visible(GTK_WIDGET(self->window)));
+    response = FL_METHOD_RESPONSE(fl_method_success_response_new(result));
+  } else if (strcmp(method, "quit") == 0) {
+    self->close_to_tray = FALSE;
+    if (self->window != nullptr) gtk_window_close(self->window);
+    response = FL_METHOD_RESPONSE(fl_method_success_response_new(nullptr));
   } else {
     response = FL_METHOD_RESPONSE(fl_method_not_implemented_response_new());
   }
@@ -207,6 +279,8 @@ static void my_application_activate(GApplication* application) {
 
   GList* windows = gtk_application_get_windows(GTK_APPLICATION(application));
   if (windows != nullptr) {
+    // Hidden in the tray or not: show it.
+    gtk_widget_show(GTK_WIDGET(windows->data));
     gtk_window_present(GTK_WINDOW(windows->data));
     return;
   }
@@ -225,10 +299,7 @@ static void my_application_activate(GApplication* application) {
   }
   gtk_window_set_default_size(window, width, height);
   // Narrow windows switch to the phone layout, so the minimum stays phone-sized.
-  GdkGeometry geometry;
-  geometry.min_width = 360;
-  geometry.min_height = 560;
-  gtk_window_set_geometry_hints(window, nullptr, &geometry, GDK_HINT_MIN_SIZE);
+  set_min_size(window, FALSE);
   gtk_window_set_position(window, GTK_WIN_POS_CENTER);
   gtk_window_set_title(window, "Mesic");
   set_window_icon(window);
@@ -256,6 +327,7 @@ static void my_application_activate(GApplication* application) {
   self->window = window;
   g_signal_connect(window, "window-state-event", G_CALLBACK(window_state_cb), self);
   g_signal_connect(window, "configure-event", G_CALLBACK(configure_cb), self);
+  g_signal_connect(window, "delete-event", G_CALLBACK(delete_cb), self);
   g_autoptr(FlStandardMethodCodec) codec = fl_standard_method_codec_new();
   self->window_channel = fl_method_channel_new(
       fl_engine_get_binary_messenger(fl_view_get_engine(view)), "mesic/window",

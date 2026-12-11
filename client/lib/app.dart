@@ -7,6 +7,7 @@ import 'core/platform/update_ui.dart';
 import 'core/router/router.dart';
 import 'core/theme/app_theme.dart';
 import 'core/theme/theme_settings.dart';
+import 'features/mini_window/mini_player_window.dart';
 
 class MesicApp extends ConsumerWidget {
   const MesicApp({super.key});
@@ -26,7 +27,8 @@ class MesicApp extends ConsumerWidget {
       themeAnimationDuration: const Duration(milliseconds: 280),
       scrollBehavior: const MesicScrollBehavior(),
       // "Update available" banner over everything (core/platform/update_ui.dart).
-      builder: (context, child) => UpdateBannerHost(child: child ?? const SizedBox.shrink()),
+      // The desktop mini player takes the window's place while it is on.
+      builder: (context, child) => MiniPlayerHost(child: UpdateBannerHost(child: child ?? const SizedBox.shrink())),
     );
   }
 }

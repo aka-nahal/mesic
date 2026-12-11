@@ -1,4 +1,5 @@
-// The "mesic/window" channel: OS full screen and keep-the-screen-on for the full-screen player.
+// The "mesic/window" channel: OS full screen and keep-the-screen-on for the full-screen player;
+// on the desktop also the mini player window, keep on top, close to tray, show / hide / quit.
 // Each runner implements it (linux/runner/my_application.cc, windows/runner/flutter_window.cpp,
 // macos/Runner/MainFlutterWindow.swift, android MainActivity.kt). Every call is safe where the
 // channel is missing (tests, web): it simply does nothing.
@@ -42,6 +43,22 @@ abstract final class WindowMode {
 
   /// Android battery saver; false everywhere else.
   static Future<bool> isPowerSave() async => await _call<bool>('isPowerSave') ?? false;
+
+  /// Desktop: the small mini player window (lower minimum size, the big window's place kept).
+  static Future<void> setMiniMode(bool on) => _call('setMiniMode', on);
+
+  /// Desktop: keep the window above other windows.
+  static Future<void> setAlwaysOnTop(bool on) => _call('setAlwaysOnTop', on);
+
+  /// Desktop: the title bar's close button hides the window (to the tray) instead of quitting.
+  static Future<void> setCloseToTray(bool on) => _call('setCloseToTray', on);
+
+  static Future<void> showWindow() => _call('showWindow');
+  static Future<void> hideWindow() => _call('hideWindow');
+  static Future<bool> isWindowVisible() async => await _call<bool>('isWindowVisible') ?? true;
+
+  /// Desktop: quit for real (also when closing to the tray).
+  static Future<void> quit() => _call('quit');
 
   static Future<T?> _call<T>(String method, [Object? arg]) async {
     debugCalls.add(arg == null ? '$method()' : '$method($arg)');
