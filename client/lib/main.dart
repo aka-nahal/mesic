@@ -12,6 +12,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'app.dart';
 import 'core/auth/session.dart';
+import 'core/platform/android_widgets.dart';
 import 'core/platform/platform_bootstrap.dart';
 import 'core/player/engine.dart';
 import 'core/player/media_art.dart';
@@ -66,6 +67,8 @@ Future<void> main() async {
     ),
   );
   unawaited(initMediaSession(handler));
+  // Android home-screen widgets and the Quick Settings tile (core/platform/android_widgets.dart).
+  if (!kIsWeb && Platform.isAndroid) AndroidWidgetSync(controller, art: handler.art, likes: handler.likes).start();
   unawaited(_configureAudioSession());
   // Deep links, update checks, onboarding flags (core/platform/platform_bootstrap.dart).
   container.read(platformBootstrapProvider);

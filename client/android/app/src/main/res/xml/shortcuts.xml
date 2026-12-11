@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Long-press launcher shortcuts. They open mesic:// links that the app handles
+     (lib/core/platform/deep_links.dart: shortcut actions). -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/shortcut_shuffle"
+        android:shortcutId="shuffle_liked"
+        android:shortcutLongLabel="@string/shortcut_shuffle_liked_long"
+        android:shortcutShortLabel="@string/shortcut_shuffle_liked">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:data="mesic://shortcut/shuffle-liked"
+            android:targetClass="app.mesic.player.MainActivity"
+            android:targetPackage="app.mesic.player" />
+    </shortcut>
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/shortcut_resume"
+        android:shortcutId="resume"
+        android:shortcutLongLabel="@string/shortcut_resume_long"
+        android:shortcutShortLabel="@string/shortcut_resume">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:data="mesic://shortcut/resume"
+            android:targetClass="app.mesic.player.MainActivity"
+            android:targetPackage="app.mesic.player" />
+    </shortcut>
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/shortcut_device"
+        android:shortcutId="device"
+        android:shortcutLongLabel="@string/shortcut_device_long"
+        android:shortcutShortLabel="@string/shortcut_device">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:data="mesic://shortcut/device"
+            android:targetClass="app.mesic.player.MainActivity"
+            android:targetPackage="app.mesic.player" />
+    </shortcut>
+</shortcuts>

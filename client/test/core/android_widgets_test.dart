@@ -1,0 +1,139 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:mesic/core/models/models.dart';
+import 'package:mesic/core/platform/android_widgets.dart';
+import 'package:mesic/core/platform/deep_links.dart';
+import 'package:mesic/core/player/media_art.dart';
+import 'package:mesic/core/player/media_session.dart';
+import 'package:mesic/core/player/player_controller.dart';
+import 'package:mesic/core/player/queue.dart';
+
+import '../helpers.dart';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  group('widget state', () {
+    test('nothing queued', () {
+      expect(widgetStateFor(const PlayerSnapshot(), artPath: '/x', liked: true), {
+        'hasTrack': false,
+        'title': '',
+        'artist': '',
+        'artPath': null,
+        'playing': false,
+        'liked': null,
+      });
+    });
+
+    test('a playing song', () {
+      final s = PlayerSnapshot(queue: [QueueEntry(1, track(3))], index: 0, playing: true);
+      expect(widgetStateFor(s, artPath: '/a.img', liked: false), {
+        'hasTrack': true,
+        'title': 'Track 3',
+        'artist': 'Artist',
+        'artPath': '/a.img',
+        'playing': true,
+        'liked': false,
+      });
+    });
+  });
+
+  group('sync', () {
+    const channel = MethodChannel('test/widgets');
+    late List<Map<Object?, Object?>> sent;
+    late Directory tmp;
+
+    setUp(() {
+      sent = [];
+      tmp = Directory.systemTemp.createTempSync('mesic_widgets_');
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(channel, (call) async {
+        expect(call.method, 'update');
+        sent.add(call.arguments as Map<Object?, Object?>);
+        return null;
+      });
+    });
+    tearDown(() {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(channel, null);
+      tmp.deleteSync(recursive: true);
+    });
+
+    test('sends the song, then its cover, then play state and likes; no repeats', () async {
+      final engine = FakeEngine();
+      final c = PlayerController(
+        engine: engine,
+        resolveStreamUrl: (t, tier) async => StreamUrl(url: 'http://s/stream/${t.id}', expiresAt: 1 << 40),
+        reportPlay: (_) async {},
+        store: MemoryQueueStore(),
+      );
+      final likeChanges = StreamController<void>.broadcast();
+      final liked = <int>{};
+      final sync = AndroidWidgetSync(
+        c,
+        channel: channel,
+        art: MediaArtCache(
+          coverUrl: (id, size) => Uri.parse('http://s/covers/$id'),
+          directory: () async => tmp,
+          fetch: (_, _) async => Uint8List.fromList([1]),
+        ),
+        likes: MediaLikes(
+          available: () => true,
+          isLiked: (t) => liked.contains(t.id),
+          toggle: (_) async {},
+          changes: likeChanges.stream,
+        ),
+      )..start();
+
+      await Future<void>.delayed(Duration.zero);
+      expect(sent.single['hasTrack'], false);
+
+      await c.playTracks([track(1)]);
+      for (var i = 0; i < 100 && (sent.isEmpty || sent.last['artPath'] == null); i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+      expect(sent.last['title'], 'Track 1');
+      expect(sent.last['playing'], true);
+      expect(sent.last['liked'], false);
+      expect(File(sent.last['artPath']! as String).existsSync(), isTrue);
+
+      final before = sent.length;
+      liked.add(1);
+      likeChanges.add(null);
+      await Future<void>.delayed(Duration.zero);
+      expect(sent.last['liked'], true);
+      expect(sent.length, before + 1);
+
+      likeChanges.add(null); // nothing changed: nothing sent
+      await Future<void>.delayed(Duration.zero);
+      expect(sent.length, before + 1);
+
+      await c.pause();
+      await Future<void>.delayed(Duration.zero);
+      expect(sent.last['playing'], false);
+      await sync.dispose();
+    });
+  });
+
+  group('launcher shortcuts', () {
+    test('parse', () {
+      expect(parseShortcut('mesic://shortcut/shuffle-liked'), ShortcutAction.shuffleLiked);
+      expect(parseShortcut('mesic://shortcut/resume/'), ShortcutAction.resume);
+      expect(parseShortcut('MESIC://shortcut/Device'), ShortcutAction.device);
+      expect(parseShortcut('mesic://shortcut/other'), isNull);
+      expect(parseShortcut('mesic://join/ABC123'), isNull);
+    });
+
+    test('are handled as actions, not routes', () async {
+      final routes = <String>[];
+      final actions = <ShortcutAction>[];
+      final links = DeepLinks(routes.add, onShortcut: actions.add);
+      expect(links.handle('mesic://shortcut/resume'), isTrue);
+      expect(links.handle('mesic://join/ABC123'), isTrue);
+      await Future<void>.delayed(Duration.zero);
+      expect(actions, [ShortcutAction.resume]);
+      expect(routes, ['/join/ABC123']);
+    });
+  });
+}

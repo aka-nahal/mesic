@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Widget colors before Android 12: Mesic's dark surface and lime accent. Android 12+ uses
+     the wallpaper colors (values-v31 / values-night-v31). -->
+<resources>
+    <color name="widget_surface">#FF18181B</color>
+    <color name="widget_on_surface">#FFF4F4F5</color>
+    <color name="widget_on_surface_variant">#FFA1A1AA</color>
+    <color name="widget_accent">#FFA6E33F</color>
+    <color name="widget_on_accent">#FF0A0A0A</color>
+    <color name="widget_art_placeholder">#FF27272A</color>
+    <dimen name="widget_radius">20dp</dimen>
+    <dimen name="widget_inner_radius">12dp</dimen>
+    <color name="widget_shortcut_background">#FFA6E33F</color>
+</resources>

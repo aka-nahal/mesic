@@ -77,6 +77,8 @@ kotlin {
 dependencies {
     // FileProvider for handing update APKs to the installer (MainActivity).
     implementation("androidx.core:core-ktx:1.13.1")
+    // Widget Like button: talks to audio_service's media session (same version it uses).
+    implementation("androidx.media:media:1.7.0")
 }
 
 flutter {

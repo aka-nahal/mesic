@@ -11,6 +11,7 @@ import android.provider.MediaStore
 import android.provider.Settings
 import android.view.WindowManager
 import androidx.core.content.FileProvider
+import app.mesic.player.widgets.WidgetState
 import com.ryanheise.audioservice.AudioServiceActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -67,6 +68,24 @@ class MainActivity : AudioServiceActivity() {
                                     runOnUiThread { result.error("query", e.message, null) }
                                 }
                             }.start()
+                        }
+                    }
+                    else -> result.notImplemented()
+                }
+            }
+        // Home-screen widgets and the Quick Settings tile (lib/core/platform/android_widgets.dart).
+        // The application context: the engine outlives this activity during background playback.
+        val app = applicationContext
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "mesic/widgets")
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "update" -> {
+                        val m = call.arguments as? Map<*, *>
+                        if (m == null) {
+                            result.error("args", "state missing", null)
+                        } else {
+                            WidgetState.publish(app, WidgetState.fromMap(m))
+                            result.success(null)
                         }
                     }
                     else -> result.notImplemented()

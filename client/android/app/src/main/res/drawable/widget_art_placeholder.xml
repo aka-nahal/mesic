@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- No cover: the Mesic bars on the placeholder color. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:drawable="@color/widget_art_placeholder" />
+    <item android:drawable="@drawable/widget_mark" android:gravity="center"
+        android:width="32dp" android:height="32dp" />
+</layer-list>

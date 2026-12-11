@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_now_playing_name">Now playing</string>
+    <string name="widget_now_playing_description">Cover, song and controls, with Like</string>
+    <string name="widget_compact_name">Mini player</string>
+    <string name="widget_compact_description">One row: song, play and next</string>
+    <string name="widget_nothing_playing">Nothing playing</string>
+    <string name="widget_tap_to_open">Tap to open Mesic</string>
+    <string name="widget_play">Play</string>
+    <string name="widget_pause">Pause</string>
+    <string name="widget_next">Next</string>
+    <string name="widget_previous">Previous</string>
+    <string name="widget_like">Add to Liked Songs</string>
+    <string name="widget_unlike">Remove from Liked Songs</string>
+    <string name="widget_cover">Cover</string>
+    <string name="tile_label">Mesic</string>
+    <string name="shortcut_shuffle_liked">Shuffle Liked Songs</string>
+    <string name="shortcut_shuffle_liked_long">Shuffle your Liked Songs</string>
+    <string name="shortcut_resume">Resume</string>
+    <string name="shortcut_resume_long">Resume where you left off</string>
+    <string name="shortcut_device">On this device</string>
+    <string name="shortcut_device_long">Music on this device</string>
+</resources>

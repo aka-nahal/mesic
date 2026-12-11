@@ -34,6 +34,8 @@
               android:resource="@style/NormalTheme" />
             <!-- Links are routed by app_links (lib/core/platform/deep_links.dart), not the engine. -->
             <meta-data android:name="flutter_deeplinking_enabled" android:value="false" />
+            <!-- Long-press launcher shortcuts: Shuffle Liked Songs, Resume, On this device. -->
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
@@ -65,6 +67,46 @@
                 <action android:name="android.intent.action.MEDIA_BUTTON" />
             </intent-filter>
         </receiver>
+
+        <!-- Home-screen widgets, their buttons and the Quick Settings tile (kotlin/.../widgets). -->
+        <receiver
+            android:name=".widgets.NowPlayingWidget"
+            android:exported="false"
+            android:label="@string/widget_now_playing_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_now_playing_info" />
+        </receiver>
+        <receiver
+            android:name=".widgets.CompactPlayerWidget"
+            android:exported="false"
+            android:label="@string/widget_compact_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_compact_info" />
+        </receiver>
+        <receiver
+            android:name=".widgets.WidgetActionReceiver"
+            android:exported="false" />
+        <service
+            android:name=".widgets.PlaybackTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_stat_mesic"
+            android:label="@string/tile_label"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.service.quicksettings.TOGGLEABLE_TILE"
+                android:value="true" />
+        </service>
 
         <!-- Shares downloaded update APKs with the package installer. -->
         <provider

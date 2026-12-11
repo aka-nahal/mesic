@@ -4,12 +4,16 @@
 // Android: intent filter in AndroidManifest.xml. Linux: GApplication command line (the
 // runner is single-instance). Windows: registry handler + forwarding to the running window
 // (windows/runner/main.cpp). macOS: CFBundleURLTypes in Info.plist.
+// Also `mesic://shortcut/<name>` from the Android launcher shortcuts.
 import 'dart:async';
 
 import 'package:app_links/app_links.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../auth/session.dart';
+import '../offline/offline_source.dart';
+import '../player/player_providers.dart';
 import '../router/router.dart';
 import '../router/routes.dart';
 
@@ -70,16 +74,31 @@ String? routeForLink(String url) {
   return null;
 }
 
+/// Long-press launcher shortcuts (android/app/src/main/res/xml/shortcuts.xml).
+enum ShortcutAction { shuffleLiked, resume, device }
+
+/// `mesic://shortcut/<name>` → its action; null for anything else.
+ShortcutAction? parseShortcut(String url) {
+  final m = RegExp(r'^mesic://shortcut/([a-z-]+)/?$', caseSensitive: false).firstMatch(url.trim());
+  return switch (m?[1]?.toLowerCase()) {
+    'shuffle-liked' => ShortcutAction.shuffleLiked,
+    'resume' => ShortcutAction.resume,
+    'device' => ShortcutAction.device,
+    _ => null,
+  };
+}
+
 /// Starts listening for links (the initial one included) and routes them. Idempotent.
 final deepLinksProvider = Provider<DeepLinks>((ref) {
-  final links = DeepLinks((route) => ref.read(routerProvider).go(route));
+  final links = DeepLinks((route) => ref.read(routerProvider).go(route), onShortcut: (a) => runShortcut(ref, a));
   ref.onDispose(links.dispose);
   return links;
 });
 
 class DeepLinks {
-  DeepLinks(this._go);
+  DeepLinks(this._go, {this.onShortcut});
   final void Function(String route) _go;
+  final FutureOr<void> Function(ShortcutAction action)? onShortcut;
   StreamSubscription<Uri>? _sub;
 
   void start() {
@@ -96,6 +115,11 @@ class DeepLinks {
 
   /// Routes [url] when it is ours; returns whether it was.
   bool handle(String url) {
+    final shortcut = parseShortcut(url);
+    if (shortcut != null && onShortcut != null) {
+      unawaited(Future.sync(() => onShortcut!(shortcut)).catchError((Object e) => debugPrint('Shortcut: $e')));
+      return true;
+    }
     final route = routeForLink(url);
     if (route == null) return false;
     _go(route);
@@ -103,4 +127,21 @@ class DeepLinks {
   }
 
   void dispose() => _sub?.cancel();
+}
+
+/// Does what a launcher shortcut asks. Playing needs a session; without one the router is on
+/// the sign-in screen anyway.
+Future<void> runShortcut(Ref ref, ShortcutAction action) async {
+  switch (action) {
+    case ShortcutAction.device:
+      ref.read(routerProvider).go(AppRoutes.device);
+    case ShortcutAction.resume:
+      await ref.read(playerProvider.notifier).play();
+    case ShortcutAction.shuffleLiked:
+      if (ref.read(sessionProvider).api == null) return;
+      final tracks = await ref.read(offlineSourceProvider).liked(); // the last list seen when offline
+      if (tracks.isEmpty) return;
+      ref.read(routerProvider).go(AppRoutes.liked);
+      await ref.read(playerProvider.notifier).playTracks(tracks, shuffle: true, from: PlayContext.liked);
+  }
 }
