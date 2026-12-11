@@ -12,6 +12,9 @@ import type { Id, Tier } from '../types';
 
 const PREFETCH_BYTES = 256 * 1024;
 const SEEK_STEP_S = 10;
+/** A 'waiting' this soon after a load or a seek is the stream starting, not a stall. */
+export const STALL_GRACE_LOAD_MS = 3000;
+export const STALL_GRACE_SEEK_MS = 2000;
 
 /** Track and tier of a signed stream URL (`/api/v1/stream/<id>?tier=<tier>&exp=..&sig=..`). */
 export function streamRef(url: string): { id: Id; tier: Tier } | null {
@@ -41,6 +44,8 @@ export interface WebPlayerDeps {
 	/** Where the first user gesture is listened for (window). */
 	gestures?: EventTarget | null;
 	fetchFn?: typeof fetch;
+	/** Clock for the stall grace periods (tests). */
+	nowFn?: () => number;
 }
 
 export function webPlayer(d: WebPlayerDeps): Player {
@@ -49,8 +54,13 @@ export function webPlayer(d: WebPlayerDeps): Player {
 	const doFetch = d.fetchFn ?? ((...args: Parameters<typeof fetch>) => fetch(...args));
 	let ended = () => {};
 	let time = (_ms: number) => {};
-	let error = (_m: string) => {};
+	let error = (_m: string, _code?: number) => {};
 	let pausedExternally = () => {};
+	let stall = () => {};
+	let ready = () => {};
+	const clock = d.nowFn ?? (() => performance.now());
+	let loadedAt = -Infinity;
+	let seekedAt = -Infinity;
 	let latest = 0;
 	/** The UI wants this playing (a 'pause' it didn't ask for is external). */
 	let want = false;
@@ -97,6 +107,14 @@ export function webPlayer(d: WebPlayerDeps): Player {
 	a.addEventListener('playing', () => {
 		loading = false;
 		retried = false;
+		ready();
+	});
+	a.addEventListener('canplay', () => ready());
+	a.addEventListener('waiting', () => {
+		if (!want || loading || a.paused) return;
+		const t = clock();
+		if (t - loadedAt < STALL_GRACE_LOAD_MS || t - seekedAt < STALL_GRACE_SEEK_MS) return;
+		stall();
 	});
 	a.addEventListener('timeupdate', () => {
 		time(a.currentTime * 1000);
@@ -108,6 +126,9 @@ export function webPlayer(d: WebPlayerDeps): Player {
 	});
 	a.addEventListener('pause', () => {
 		if (!want || loading || a.ended || a.error) return; // ours, a load, the end, or a failure
+		// Events are queued: a 'pause' that lands after a newer play() (the gesture unlock's own
+		// pause, say) describes a state the element already left.
+		if (!a.paused) return;
 		want = false;
 		if (session) session.playbackState = 'paused';
 		pausedExternally();
@@ -139,7 +160,7 @@ export function webPlayer(d: WebPlayerDeps): Player {
 		}
 		want = false;
 		if (session) session.playbackState = 'paused';
-		error(ERRORS[code] ?? 'Playback error');
+		error(ERRORS[code] ?? 'Playback error', code);
 	}
 
 	// Unlock the element on the first user gesture (see top of file).
@@ -166,6 +187,7 @@ export function webPlayer(d: WebPlayerDeps): Player {
 			latest = token;
 			retried = false;
 			loading = true;
+			loadedAt = clock();
 			seekTo = startMs > 0 ? startMs : null;
 			a.src = url;
 			a.playbackRate = a.defaultPlaybackRate = rate;
@@ -206,6 +228,7 @@ export function webPlayer(d: WebPlayerDeps): Player {
 			if (session) session.playbackState = 'paused';
 		},
 		async seek(ms) {
+			seekedAt = clock();
 			const s = Math.max(0, ms);
 			if (a.readyState < 1) seekTo = s;
 			else a.currentTime = s / 1000;
@@ -219,9 +242,14 @@ export function webPlayer(d: WebPlayerDeps): Player {
 			a.volume = Math.min(1, Math.max(0, v));
 		},
 		position: async () => a.currentTime * 1000,
+		now: () => a.currentTime * 1000,
+		rateNow: () => (a.paused ? 0 : a.playbackRate || 1),
+		canPlay: (mime) => !!mime && a.canPlayType(mime) !== '',
 		onEnded: (cb) => void (ended = cb),
 		onTimeUpdate: (cb) => void (time = cb),
 		onError: (cb) => void (error = cb),
+		onStall: (cb) => void (stall = cb),
+		onPlaying: (cb) => void (ready = cb),
 		onPausedExternally: (cb) => void (pausedExternally = cb),
 		onMediaKey(cb: (k: MediaKey) => void) {
 			if (!session) return;

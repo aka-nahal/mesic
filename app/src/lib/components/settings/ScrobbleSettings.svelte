@@ -3,6 +3,8 @@
 	import { scrobbleStatus, setListenBrainz, unlinkLastfm } from '$lib/social';
 	import { toast, toastError } from '$lib/toast.svelte';
 	import type { ScrobbleStatus } from '$lib/types';
+	import EmptyState from '../EmptyState.svelte';
+	import Row from './Row.svelte';
 	import Section from './Section.svelte';
 
 	let status = $state<ScrobbleStatus | null>(null);
@@ -37,32 +39,40 @@
 			toastError(e);
 		}
 	}
-	const badge = (on: boolean) => `rounded-full px-2 py-0.5 text-xs font-bold ${on ? 'bg-ok-soft text-ok' : 'bg-mist text-muted'}`;
 </script>
 
+{#snippet badge(on: boolean, text: string)}
+	<span class="tag {on ? 'text-ok' : 'text-fg-3'}">{text}</span>
+{/snippet}
+
 {#if status}
-	<Section title="Services">
-		<form onsubmit={saveLb} class="space-y-2 px-5 py-4">
-			<label for="lb-token" class="flex items-center justify-between gap-3 font-bold">ListenBrainz <span class={badge(status.listenbrainz)}>{status.listenbrainz ? 'Linked' : 'Not linked'}</span></label>
-			<p class="text-sm text-muted">Paste your user token from listenbrainz.org/settings.</p>
-			<div class="flex gap-2">
-				<input id="lb-token" bind:value={lbToken} type="password" autocomplete="off" placeholder={status.listenbrainz ? 'New token (empty to unlink)' : 'User token'} class="min-w-0 flex-1 rounded-full bg-white px-4 py-2 text-sm" />
-				<button disabled={busy || (!lbToken.trim() && !status.listenbrainz)} class="pill pill-ghost px-4 text-sm disabled:opacity-40">{lbToken.trim() || !status.listenbrainz ? 'Save' : 'Unlink'}</button>
+	<Section title="ListenBrainz">
+		<form onsubmit={saveLb} class="px-5 py-4">
+			<div class="flex items-center gap-3">
+				<label for="lb-token" class="flex-1 text-body-strong">User token</label>
+				{@render badge(status.listenbrainz, status.listenbrainz ? 'Linked' : 'Not linked')}
+			</div>
+			<p class="mt-0.5 text-body-sm text-fg-2">Paste your token from listenbrainz.org/settings.</p>
+			<div class="mt-3 flex gap-2">
+				<input id="lb-token" bind:value={lbToken} type="password" autocomplete="off" placeholder={status.listenbrainz ? 'New token (empty to unlink)' : 'User token'} class="field min-w-0 flex-1" />
+				<button disabled={busy || (!lbToken.trim() && !status.listenbrainz)} class="btn {lbToken.trim() || !status.listenbrainz ? 'btn-primary' : 'btn-secondary'}">{lbToken.trim() || !status.listenbrainz ? 'Save' : 'Unlink'}</button>
 			</div>
 		</form>
-		<div class="flex flex-wrap items-center justify-between gap-3 px-5 py-4">
-			<div>
-				<span class="flex items-center gap-2 font-bold">Last.fm <span class={badge(status.lastfm)}>{status.lastfm ? 'Linked' : status.lastfm_available ? 'Not linked' : 'Not available on this server'}</span></span>
-				{#if !status.lastfm && status.lastfm_available}<span class="block text-sm text-muted">Connect Last.fm from the Mesic app.</span>{/if}
-			</div>
+	</Section>
+	<Section title="Last.fm" footer={status.pending ? `${status.pending} scrobbles waiting to be sent` : undefined}>
+		<Row label="Last.fm" hint={status.lastfm ? 'Your plays go to Last.fm' : status.lastfm_available ? 'Connect Last.fm from the Mesic app.' : 'Not available on this server'}>
 			{#if status.lastfm}
-				<button onclick={disconnectLastfm} class="pill pill-ghost px-4 py-2 text-sm">Disconnect</button>
+				<button type="button" onclick={disconnectLastfm} class="btn btn-secondary">Disconnect</button>
+			{:else}
+				{@render badge(false, status.lastfm_available ? 'Not linked' : 'Unavailable')}
 			{/if}
-		</div>
-		{#if status.pending}<p class="px-5 py-3 text-xs text-muted">{status.pending} scrobbles waiting to be sent</p>{/if}
+		</Row>
 	</Section>
 {:else if loaded}
-	<p class="rounded-card bg-white p-5 text-sm text-muted shadow-pink">Scrobbling isn't available on this server.</p>
+	<div class="card desk:bg-raised"><EmptyState icon="radio" title="Scrobbling isn't available" body="This server doesn't send plays to ListenBrainz or Last.fm." /></div>
 {:else}
-	<p class="p-1 text-sm text-muted">Loading…</p>
+	<div class="list-card desk:bg-raised">
+		<div class="px-5 py-4"><div class="skeleton h-4 w-32 rounded-xs"></div><div class="skeleton mt-2 h-3 w-56 rounded-xs"></div></div>
+		<div class="px-5 py-4"><div class="skeleton h-4 w-24 rounded-xs"></div><div class="skeleton mt-2 h-3 w-48 rounded-xs"></div></div>
+	</div>
 {/if}

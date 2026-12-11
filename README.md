@@ -30,7 +30,17 @@ Full screen, with the Halo visualizer around the cover:
   <img src="landing/public/img/docs/app-quality.webp" width="49%" alt="The sound quality selector: Auto, Low, Normal, High and Original, per network">
 </p>
 
-<!-- web player screenshots -->
+The web player, served by the server itself at `/`, has the same look:
+
+<p>
+  <img src="landing/public/img/docs/web-home.webp" width="72%" alt="The web player in a browser: home with greeting, quick picks, a spotlight album and a song playing">
+  <img src="landing/public/img/docs/web-phone.webp" width="25%" alt="The web player on a phone: Now Playing with the cover and controls">
+</p>
+
+<p>
+  <img src="landing/public/img/docs/web-fullscreen.webp" width="49%" alt="The web player in full screen with the Halo visualizer">
+  <img src="landing/public/img/docs/web-quality.webp" width="49%" alt="The web player's sound quality selector">
+</p>
 
 ## Run it
 

@@ -45,4 +45,4 @@ export const unlinkLastfm = () => rest<ScrobbleStatus>('PUT', 'me/scrobble', { l
 export const collaborators = (playlist: Id) => restOr<User[]>([], 'GET', `playlists/${playlist}/collaborators`);
 export const addCollaborator = (playlist: Id, username: string) => rest<void>('POST', `playlists/${playlist}/collaborators`, { username });
 export const removeCollaborator = (playlist: Id, userId: Id) => rest<void>('DELETE', `playlists/${playlist}/collaborators/${userId}`);
-export const updatePlaylist = (id: Id, patch: { name?: string; collaborative?: boolean; smart_rules?: unknown }) => rest<unknown>('PATCH', `playlists/${id}`, patch);
+export const updatePlaylist = (id: Id, patch: { name?: string; description?: string; collaborative?: boolean; smart_rules?: unknown }) => rest<unknown>('PATCH', `playlists/${id}`, patch);

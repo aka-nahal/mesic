@@ -1,10 +1,13 @@
 <script lang="ts">
-	// Home: a few friends' current and recent songs, with "See all" → /friends.
+	// Home: what friends are playing now or played last (up to four cards), "See all" → /friends.
+	// Hidden when there is nothing to show; with sharing off but friends to see, a nudge instead.
 	import { friendActivity } from '$lib/social';
-	import { sharingOff, timeAgo, tintFor } from '$lib/friends';
+	import { sharingOff, timeAgo } from '$lib/friends';
+	import { friendreqs } from '$lib/friendreqs.svelte';
 	import { pollVisible } from '$lib/poll';
 	import type { FriendActivity } from '$lib/types';
 	import { playback } from '$lib/playback.svelte';
+	import Avatar from './Avatar.svelte';
 	import Cover from './Cover.svelte';
 	import Icon from './Icon.svelte';
 
@@ -17,42 +20,67 @@
 					.then((x) => ((items = x), (off = false)))
 					.catch((e) => {
 						off = sharingOff(e);
-						if (off) items = [];
+						items = [];
 					}),
 			60_000
 		)
 	);
 	const shown = $derived((items ?? []).slice(0, 4));
+	const hasFriends = $derived((friendreqs.overview?.friends.length ?? 0) > 0);
+	const play = (f: FriendActivity) => playback.playTracks([f.track], 0, false, { kind: 'friends', title: `${f.username}'s listening`, href: '/friends' });
 </script>
 
-<section class="mb-6" aria-labelledby="friends-title">
-	<div class="mb-2 flex items-end justify-between gap-3">
-		<h2 id="friends-title" class="text-xl font-extrabold tracking-tight">Friend activity</h2>
-		<a href="/friends" class="rounded-full px-3 py-1 text-sm font-bold text-pink-text transition-colors hover:bg-mist hover:text-sea">See all</a>
-	</div>
-	{#if shown.length}
-		<ul class="list-card overflow-hidden">
-			{#each shown as f (f.user_id)}
-				<li>
-					<button class="flex w-full items-center gap-3 px-3 py-2.5 text-left transition-colors hover:bg-frost" onclick={() => playback.playTracks([f.track])} aria-label="Play {f.track.title}, {f.username} is listening">
-						<span class="relative shrink-0">
-							<Cover id={f.track.cover_id} size={96} class="h-11 w-11" />
-							<span class="absolute -right-1.5 -bottom-1.5 grid h-6 w-6 place-items-center rounded-full border-2 border-white text-[11px] font-black uppercase {tintFor(f.username)}" aria-hidden="true">{f.username.slice(0, 1)}</span>
-						</span>
-						<span class="min-w-0 flex-1">
-							<span class="block truncate text-sm"><span class="font-bold">{f.username}</span> · {f.track.title}</span>
-							<span class="block truncate text-xs text-muted">{f.track.artist}</span>
-						</span>
-						<span class="shrink-0 text-xs font-semibold {f.playing_now ? 'text-pink-text' : 'text-muted'}">{f.playing_now ? '● Now' : timeAgo(f.at)}</span>
-					</button>
-				</li>
-			{/each}
-		</ul>
-	{:else if items || off}
-		<a href="/friends" class="flex items-center gap-3 rounded-card bg-white px-4 py-3 shadow-pink transition-colors hover:bg-frost">
-			<span class="grid h-10 w-10 shrink-0 place-items-center rounded-2xl bg-tint text-sea"><Icon name="friends" size={22} /></span>
-			<span class="min-w-0 flex-1 text-sm"><span class="block font-bold">{off ? 'Turn on sharing to see friends' : 'No one is sharing right now'}</span><span class="block text-muted">{off ? 'Friends see each other once both share what they play' : 'See who listens on this server'}</span></span>
-			<Icon name="chevron" class="text-pink-text" />
-		</a>
-	{/if}
-</section>
+{#if shown.length || (off && hasFriends)}
+	<section aria-labelledby="friends-title">
+		<div class="mb-4 flex items-end gap-3">
+			<div class="min-w-0 flex-1">
+				<p class="eyebrow mb-1">Friends</p>
+				<h2 id="friends-title" class="truncate text-title-lg">What friends are playing</h2>
+			</div>
+			<a href="/friends" class="shrink-0 text-label text-fg-2 hover:text-fg hover:underline">See all</a>
+		</div>
+		{#if shown.length}
+			<ul class="grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-4">
+				{#each shown as f (f.user_id)}
+					<li>
+						<button type="button" class="press group flex w-full items-center gap-3 rounded-md bg-fg/6 p-2.5 text-left transition-colors duration-[160ms] hover:bg-fg/10" onclick={() => play(f)} aria-label="Play {f.track.title} by {f.track.artist}, {f.playing_now ? `${f.username} is listening now` : `${f.username} played it ${timeAgo(f.at)}`}">
+							<span class="relative shrink-0">
+								<Cover id={f.track.cover_id} size={128} radius="art-sm" class="h-14 w-14" />
+								<span class="absolute -right-1.5 -bottom-1.5 rounded-full ring-2 ring-surface"><Avatar name={f.username} size={24} /></span>
+							</span>
+							<span class="min-w-0 flex-1">
+								<span class="flex items-center gap-1.5 text-caption text-fg-2">
+									<span class="truncate font-semibold text-fg">{f.username}</span>
+									{#if f.playing_now}
+										<span class="shell-anim live h-1.5 w-1.5 shrink-0 rounded-full bg-accent" aria-hidden="true"></span><span class="shrink-0 font-semibold text-accent-strong">now</span>
+									{:else}
+										<span class="shrink-0">· {timeAgo(f.at)}</span>
+									{/if}
+								</span>
+								<span class="mt-0.5 block truncate text-body-strong">{f.track.title}</span>
+								<span class="block truncate text-body-sm text-fg-2">{f.track.artist}</span>
+							</span>
+						</button>
+					</li>
+				{/each}
+			</ul>
+		{:else}
+			<a href="/settings?s=friends" class="press flex items-center gap-3 rounded-md bg-fg/6 px-4 py-3 transition-colors hover:bg-fg/10">
+				<span class="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-accent-soft text-accent-strong"><Icon name="friends" size={22} /></span>
+				<span class="min-w-0 flex-1"><span class="block text-body-strong">Turn on sharing to see friends</span><span class="block text-body-sm text-fg-2">You see each other's listening once you both share it.</span></span>
+				<Icon name="chevron-right" class="text-fg-3" />
+			</a>
+		{/if}
+	</section>
+{/if}
+
+<style>
+	.live {
+		animation: m-pulse 1.6s var(--ease-standard) infinite;
+	}
+	@media (prefers-reduced-motion: reduce) {
+		.live {
+			animation: none;
+		}
+	}
+</style>

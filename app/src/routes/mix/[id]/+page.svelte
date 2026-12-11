@@ -1,35 +1,78 @@
 <script lang="ts">
+	// A mix "made for you": mosaic hero with its description, play and shuffle, its songs.
 	import { page } from '$app/state';
-	import { fmtTime } from '$lib/api';
 	import { mix } from '$lib/discovery';
 	import { playback } from '$lib/playback.svelte';
+	import { totalDuration } from '$lib/playlists';
+	import type { Mix } from '$lib/types';
+	import { addToPlaylist } from '$lib/ui.svelte';
+	import EmptyState from '$lib/components/EmptyState.svelte';
+	import Hero from '$lib/components/Hero.svelte';
+	import Icon from '$lib/components/Icon.svelte';
+	import Menu from '$lib/components/Menu.svelte';
 	import Mosaic from '$lib/components/Mosaic.svelte';
+	import Skeleton from '$lib/components/Skeleton.svelte';
 	import TrackList from '$lib/components/TrackList.svelte';
 
 	const id = $derived(page.params.id ?? '');
+	let attempt = $state(0);
+	const data = $derived.by(() => {
+		void attempt;
+		return mix(id);
+	});
+	let docTitle = $state('Mix');
+	$effect(() => {
+		data.then((m) => m && (docTitle = m.title)).catch(() => {});
+	});
+
+	const href = $derived(`/mix/${encodeURIComponent(id)}`);
+	const fromHere = $derived(!!playback.current && playback.from?.href === href);
+	const from = (m: Mix) => ({ kind: 'mix' as const, title: m.title, href });
+	function play(m: Mix, shuffle = false) {
+		if (!shuffle && fromHere) return void playback.toggle();
+		void playback.playTracks(m.tracks, shuffle ? Math.floor(Math.random() * m.tracks.length) : 0, shuffle, from(m));
+	}
 </script>
 
-{#await mix(id)}
-	<p class="mt-4 text-muted">Loading…</p>
+<svelte:head><title>{docTitle} · Mesic</title></svelte:head>
+
+{#await data}
+	<Skeleton kind="hero" class="pt-10" />
+	<Skeleton kind="rows" count={8} class="mt-10" />
 {:then m}
 	{#if m}
-		<div class="mt-6 mb-8 flex flex-col items-center gap-6 text-center md:flex-row md:items-end md:text-left">
-			<Mosaic ids={m.cover_ids} size={600} class="aspect-square w-56 shrink-0 rounded-[28px] shadow-pink-lg md:w-64" />
-			<div class="flex min-w-0 flex-col items-center gap-2 md:items-start">
-				<p class="text-xs font-bold tracking-[0.16em] text-pink-text uppercase">Made for you</p>
-				<h1 class="h-display text-4xl lg:text-5xl">{m.title}</h1>
-				<p class="max-w-sm text-sm text-muted">{m.description}</p>
-				<p class="text-xs text-muted">Made for you · {m.tracks.length} songs · {fmtTime(m.tracks.reduce((s, t) => s + t.duration_ms, 0))}</p>
-				<div class="flex flex-wrap justify-center gap-2 md:justify-start">
-					<button onclick={() => playback.playTracks(m.tracks)} class="rounded-full bg-primary px-7 py-2.5 font-bold shadow-pink text-white transition-colors hover:bg-sea">Play</button>
-					<button onclick={() => playback.playTracks(m.tracks, 0, true)} class="rounded-full bg-mist px-7 py-2.5 font-bold text-pink-text transition-colors hover:bg-tint">Shuffle</button>
-				</div>
-			</div>
+		<Hero coverId={m.cover_ids[0]} kind="Made for you" title={m.title} onplay={() => play(m)} onshuffle={() => play(m, true)} playing={fromHere && playback.playing}>
+			{#snippet art()}<Mosaic ids={m.cover_ids} size={600} radius="none" class="h-full w-full" />{/snippet}
+			{#snippet description()}
+				{#if m.description}<p class="line-clamp-2 max-w-2xl text-body text-fg-2">{m.description}</p>{/if}
+			{/snippet}
+			{#snippet meta()}
+				<span>{m.tracks.length} {m.tracks.length === 1 ? 'song' : 'songs'}</span>
+				<span aria-hidden="true">·</span>
+				<span>{totalDuration(m.tracks.reduce((s, t) => s + t.duration_ms, 0))}</span>
+			{/snippet}
+			{#snippet actions()}
+				<Menu
+					label="More options for {m.title}"
+					title={m.title}
+					items={[
+						{ label: 'Add to playlist…', icon: 'playlist-add', onclick: () => addToPlaylist(m.tracks) },
+						{ label: 'Play next', icon: 'queue-next', onclick: () => void playback.playNext(m.tracks) },
+						{ label: 'Add to queue', icon: 'queue-music', onclick: () => void playback.enqueue(m.tracks) }
+					]}
+				/>
+			{/snippet}
+		</Hero>
+		<div class="mt-6">
+			<TrackList tracks={m.tracks} from={from(m)} />
 		</div>
-		<TrackList tracks={m.tracks} />
 	{:else}
-		<p class="mt-4 text-muted">This mix isn't available.</p>
+		<EmptyState icon="sparkle" title="This mix isn't available" body="Mixes change as you listen. Find today's on Home.">
+			{#snippet action()}<a href="/" class="btn btn-secondary"><Icon name="home" size={20} />Go to Home</a>{/snippet}
+		</EmptyState>
 	{/if}
-{:catch e}
-	<p class="mt-4 text-bad" role="alert">{e}</p>
+{:catch}
+	<EmptyState icon="error" title="This mix didn't load" body="Check your connection to the server and try again.">
+		{#snippet action()}<button type="button" class="btn btn-secondary" onclick={() => attempt++}><Icon name="refresh" size={20} />Try again</button>{/snippet}
+	</EmptyState>
 {/await}

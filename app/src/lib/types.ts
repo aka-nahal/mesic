@@ -15,6 +15,8 @@ export interface Track {
 export interface Playlist {
 	id: Id; name: string; owner_id: Id; owner: string; track_count: number; duration_ms: number;
 	collaborative: boolean; smart_rules: unknown; cover_id: string | null;
+	/** Owner's description (≤ 300 characters); null or absent when unset. */
+	description?: string | null;
 }
 export interface User { id: Id; username: string; role: 'admin' | 'user' }
 
@@ -25,9 +27,14 @@ export interface SearchResults { top: Item | null; tracks: Track[]; artists: Art
 
 export interface LyricLine { time_ms: number | null; text: string }
 export interface Lyrics { synced: boolean; lines: LyricLine[]; source: string }
-export interface StreamUrl { url: string; expires_at: number }
+/** `GET tracks/{id}/stream-url`: the optional fields describe what the URL serves (older servers leave them out). */
+export interface StreamUrl {
+	url: string; expires_at: number; tier?: Tier; codec?: string; bitrate_kbps?: number; sample_rate?: number; lossless?: boolean;
+}
 export interface PlayReport { track_id: Id; listened_ms: number; skipped: boolean; played_at: number }
-export interface Session { server: string; user: User }
+/** `GET /me`: the user plus what this server allows. */
+export type Me = User & { allow_original?: boolean };
+export interface Session { server: string; user: User; /** `tier=original` streams are allowed (admin setting). */ allowOriginal: boolean }
 
 // Recommendations
 export interface Mix { id: string; title: string; description: string; tracks: Track[]; cover_ids: string[]; generated_at?: number }
@@ -47,4 +54,13 @@ export interface Wrapped {
 	top_artists: WrappedArtist[]; top_tracks: WrappedTrack[]; top_genres: WrappedGenre[];
 }
 export interface PrivacySettings { share_activity: boolean }
-export interface FriendActivity { user_id: Id; username: string; track: Track; at: number; playing_now: boolean }
+export interface FriendActivity { user_id: Id; username: string; track: Track; at: number; playing_now: boolean; /** Where they are in the track (newer servers, playing now). */ position_ms?: number | null }
+/** Another user in the friends lists; `since` is unix seconds (request sent, or friendship accepted). */
+export interface FriendEntry { user_id: Id; username: string; since: number }
+export interface FriendsOverview { friends: FriendEntry[]; incoming: FriendEntry[]; outgoing: FriendEntry[] }
+/** `pending`, or `accepted` when they had already asked you. */
+export interface FriendRequestResult { status: 'pending' | 'accepted'; user: FriendEntry }
+
+/** Where playback started (Now Playing's "PLAYING FROM ALBUM"). */
+export type PlayFromKind = 'album' | 'playlist' | 'mix' | 'artist' | 'search' | 'liked' | 'radio' | 'history' | 'friends' | 'home' | 'queue';
+export interface PlayFrom { kind: PlayFromKind; title: string; href?: string }

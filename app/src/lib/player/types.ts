@@ -20,9 +20,20 @@ export interface Player {
 	setVolume(v: number): Promise<void>;
 	/** Current position in ms. */
 	position(): Promise<number>;
+	/** Current position in ms, read synchronously (the visualizer's clock). */
+	now(): number;
+	/** Current playback rate (1 = normal; 0 while paused). */
+	rateNow(): number;
+	/** Whether this browser can play a MIME type (`audio/flac`, ...). */
+	canPlay(mime: string): boolean;
 	onEnded(cb: () => void): void;
 	onTimeUpdate(cb: (ms: number) => void): void;
-	onError(cb: (msg: string) => void): void;
+	/** `code` is the media error code when there is one (4: the format can't be played). */
+	onError(cb: (msg: string, code?: number) => void): void;
+	/** The stream ran dry while playing (not right after a load or a seek). */
+	onStall(cb: () => void): void;
+	/** The stream can play (canplay) or plays (playing). */
+	onPlaying(cb: () => void): void;
 	/** OS media controls (Media Session: lock screen, headset, media keys) report presses here. */
 	onMediaKey(cb: (k: MediaKey) => void): void;
 	/** Playback stopped by something else (OS audio interruption, headphones unplugged). */

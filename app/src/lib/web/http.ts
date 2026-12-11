@@ -33,15 +33,18 @@ let unauthorized: () => void = () => {};
 /** Called when a call outside auth/ answers 401 (the session ended): the layout goes to /login. */
 export const onUnauthorized = (fn: () => void) => void (unauthorized = fn);
 
+/** `body` is sent as JSON, or as multipart when it is FormData (the browser sets the boundary). */
 export async function webFetch(method: Method, path: string, body?: unknown): Promise<Response> {
 	const url = apiPath(path);
+	const none = body === undefined || body === null;
+	const form = typeof FormData !== 'undefined' && body instanceof FormData;
 	let res: Response;
 	try {
 		res = await fetch(url, {
 			method,
 			credentials: 'same-origin',
-			headers: body === undefined || body === null ? undefined : { 'Content-Type': 'application/json' },
-			body: body === undefined || body === null ? undefined : JSON.stringify(body)
+			headers: none || form ? undefined : { 'Content-Type': 'application/json' },
+			body: none ? undefined : form ? body : JSON.stringify(body)
 		});
 	} catch (e) {
 		throw new ApiError(null, 'network', `Can't reach the server (${e instanceof Error ? e.message : e})`);
@@ -61,3 +64,9 @@ export async function webCall<T>(method: Method, path: string, body?: unknown): 
 }
 
 export const webBytes = async (path: string): Promise<ArrayBuffer> => (await webFetch('GET', path)).arrayBuffer();
+
+/** Multipart upload (`POST` by default): JSON answer, null for an empty body. */
+export async function webUpload<T>(path: string, form: FormData, method: Method = 'POST'): Promise<T> {
+	const text = await (await webFetch(method, path, form)).text();
+	return (text ? JSON.parse(text) : null) as T;
+}

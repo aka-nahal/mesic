@@ -19,3 +19,21 @@ describe('autoplay default from the server', () => {
 		expect(settings.autoplay).toBe(false);
 	});
 });
+
+const { migrateSettings } = await import('./settings.svelte');
+
+describe('settings migration', () => {
+	it('turns the old per-network tiers into choices; old defaults become Auto', () => {
+		expect(migrateSettings({ wifiTier: 'high', mobileTier: 'normal' }).quality).toEqual({ wifi: 'auto', mobile: 'auto', dataSaver: false });
+		expect(migrateSettings({ wifiTier: 'original', mobileTier: 'low' }).quality).toEqual({ wifi: 'original', mobile: 'low', dataSaver: false });
+		const m = migrateSettings({ wifiTier: 'low', volume: 0.4, autoplay: false, onboarded: true });
+		expect(m).toMatchObject({ volume: 0.4, autoplay: false, onboarded: true, theme: 'dark', trueBlack: false });
+		expect('wifiTier' in m).toBe(false);
+	});
+	it('keeps current settings and drops junk', () => {
+		const q = { wifi: 'normal', mobile: 'nonsense', dataSaver: true };
+		expect(migrateSettings({ quality: q, theme: 'light', trueBlack: true }).quality).toEqual({ wifi: 'normal', mobile: 'auto', dataSaver: true });
+		expect(migrateSettings({ theme: 'sepia', volume: 'loud' })).toMatchObject({ theme: 'dark', volume: 1 });
+		expect(migrateSettings({}).quality.wifi).toBe('auto');
+	});
+});

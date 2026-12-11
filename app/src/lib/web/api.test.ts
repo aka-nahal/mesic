@@ -11,7 +11,9 @@ afterEach(() => fetchMock.mockReset());
 describe('webApi', () => {
 	it('reads the session from /me (null when signed out)', async () => {
 		fetchMock.mockResolvedValueOnce(reply(200, { id: 1, username: 'bob', role: 'user' }));
-		expect(await webApi.session()).toEqual({ server: 'https://music.example.com', user: { id: 1, username: 'bob', role: 'user' } });
+		expect(await webApi.session()).toEqual({ server: 'https://music.example.com', user: { id: 1, username: 'bob', role: 'user' }, allowOriginal: false });
+		fetchMock.mockResolvedValueOnce(reply(200, { id: 1, username: 'bob', role: 'user', allow_original: true }));
+		expect((await webApi.session())?.allowOriginal).toBe(true);
 		fetchMock.mockResolvedValueOnce(reply(401, { error: 'unauthorized' }));
 		expect(await webApi.session()).toBeNull();
 	});
@@ -45,5 +47,31 @@ describe('webApi', () => {
 		expect((await webApi.streamUrl(7, 'high')).url).toBe('https://music.example.com/api/v1/stream/7?tier=high&exp=1&sig=ab');
 		expect(fetchMock.mock.calls[0][0]).toBe('/api/v1/tracks/7/stream-url?tier=high');
 		expect(webCoverUrl('ab/c', 300)).toBe('/api/v1/covers/ab%2Fc?size=300');
+	});
+
+	it('maps friend requests and playlist details', async () => {
+		fetchMock.mockResolvedValue(reply(204));
+		await webApi.sendFriendRequest('ana');
+		await webApi.acceptFriend(4);
+		await webApi.declineFriend(4);
+		await webApi.cancelFriendRequest(5);
+		await webApi.unfriend(6);
+		await webApi.updatePlaylist(2, { description: '' });
+		await webApi.removePlaylistCover(2);
+		await webApi.createPlaylist('Night', 'Slow songs');
+		const calls = fetchMock.mock.calls.map(([u, i]) => `${i.method} ${u}`);
+		expect(calls).toEqual([
+			'POST /api/v1/friends/requests',
+			'POST /api/v1/friends/requests/4/accept',
+			'POST /api/v1/friends/requests/4/decline',
+			'DELETE /api/v1/friends/requests/5',
+			'DELETE /api/v1/friends/6',
+			'PATCH /api/v1/playlists/2',
+			'DELETE /api/v1/playlists/2/cover',
+			'POST /api/v1/playlists'
+		]);
+		expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ username: 'ana' });
+		expect(JSON.parse(fetchMock.mock.calls[5][1].body)).toEqual({ description: '' });
+		expect(JSON.parse(fetchMock.mock.calls[7][1].body)).toEqual({ name: 'Night', description: 'Slow songs' });
 	});
 });

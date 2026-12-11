@@ -7,6 +7,9 @@ let ended = () => {};
 let time = (_ms: number) => {};
 let mediaKey = (_k: unknown) => {};
 let pausedExternally = () => {};
+let stall = () => {};
+let errorCb = (_m: string, _code?: number) => {};
+let playingCb = () => {};
 const loadGate = new Map<string, Promise<void>>();
 const engine = {
 	load: vi.fn(async (url: string, _start?: number, _meta?: unknown, _token?: number) => {
@@ -20,18 +23,29 @@ const engine = {
 	setRate: vi.fn(async () => {}),
 	setVolume: vi.fn(async () => {}),
 	position: vi.fn(async () => 0),
+	now: vi.fn(() => 0),
+	rateNow: vi.fn(() => 1),
+	canPlay: vi.fn((mime: string) => mime !== 'audio/x-ape' && mime !== ''),
+	onStall: (cb: () => void) => void (stall = cb),
+	onPlaying: (cb: () => void) => void (playingCb = cb),
 	onEnded: (cb: () => void) => void (ended = cb),
 	onTimeUpdate: (cb: (ms: number) => void) => void (time = cb),
-	onError: () => {},
+	onError: (cb: (m: string, code?: number) => void) => void (errorCb = cb),
 	// Media Session actions and interruptions.
 	onMediaKey: (cb: (k: unknown) => void) => void (mediaKey = cb),
 	onPausedExternally: (cb: () => void) => void (pausedExternally = cb)
 };
 const urlGate = new Map<number, Promise<void>>();
+/** The quality tests read tier-specific URLs; older tests expect `net:<id>`. */
+let tierTests = false;
+/** Codec the fake server reports for originals. */
+let originalCodec = 'FLAC';
 const api = {
-	streamUrl: vi.fn(async (id: number) => {
+	streamUrl: vi.fn(async (id: number, tier = 'high') => {
 		await urlGate.get(id);
-		return { url: `net:${id}`, expires_at: 9e12 };
+		if (tier === 'high' && !tierTests) return { url: `net:${id}`, expires_at: 9e12 };
+		const kbps = { low: 96, normal: 160, high: 256 }[tier as string];
+		return { url: `net:${id}:${tier}`, expires_at: 9e12, tier, codec: tier === 'original' ? originalCodec : 'AAC', bitrate_kbps: kbps ?? 900, sample_rate: 44100 };
 	}),
 	reportPlay: vi.fn(async (_r: unknown) => {})
 };
@@ -42,6 +56,7 @@ vi.mock('./discovery', () => ({ autoplayAfter: async () => [] }));
 
 const { playback } = await import('./playback.svelte');
 const { settings } = await import('./settings.svelte');
+const Qs = await import('./quality.svelte');
 
 const t = (id: number) => ({ id, title: `t${id}`, artist: '', album: '', duration_ms: 200_000, gain_db: null }) as unknown as Track;
 const flush = async () => {
@@ -218,5 +233,122 @@ describe('browser engine hooks', () => {
 		await flush();
 		expect(calls).toEqual(['load net:2', 'play']);
 		expect(api.streamUrl).not.toHaveBeenCalled();
+	});
+});
+
+describe('streaming quality', () => {
+	beforeEach(() => {
+		tierTests = true;
+		originalCodec = 'FLAC';
+		settings.quality = { wifi: 'auto', mobile: 'auto', dataSaver: false };
+		Qs.quality.originalAllowed = false;
+		Qs.quality.autoCap = null;
+		Qs.quality.network = 'wifi';
+	});
+
+	it('reports what plays and where it was started from', async () => {
+		await playback.playTracks([t(1)], 0, false, { kind: 'album', title: 'Night', href: '/album/3' });
+		expect(calls).toEqual(['load net:1:high', 'play']);
+		expect(Qs.quality.current).toMatchObject({ tier: 'high', choice: 'auto', codec: 'AAC', kbps: 256 });
+		expect(playback.from).toEqual({ kind: 'album', title: 'Night', href: '/album/3' });
+	});
+
+	it('switches mid-song from where it is, still playing', async () => {
+		await playback.playTracks([t(1)]);
+		engine.now.mockReturnValue(42_000);
+		calls.length = 0;
+		// The new tier is built first (a ranged request): the old stream plays on meanwhile.
+		engine.preload.mockImplementationOnce(async () => void engine.now.mockReturnValue(43_500));
+		Qs.setChoice('wifi', 'low');
+		await flush();
+		expect(engine.preload).toHaveBeenCalledWith('net:1:low');
+		expect(calls).toEqual(['load net:1:low', 'play']);
+		expect(engine.load.mock.calls.at(-1)?.[1]).toBe(43_500);
+		expect(Qs.quality.current?.tier).toBe('low');
+		expect(Qs.quality.switching).toBe(true);
+		playingCb();
+		expect(Qs.quality.switching).toBe(false);
+		expect(playback.playing).toBe(true);
+		// Same tier, other label: no reload.
+		calls.length = 0;
+		settings.quality.wifi = 'auto';
+		Qs.quality.autoCap = 'low';
+		Qs.replan();
+		await flush();
+		expect(calls).toEqual([]);
+		expect(Qs.quality.current).toMatchObject({ tier: 'low', choice: 'auto', lowered: true });
+		engine.now.mockReturnValue(0);
+	});
+
+	it('steps Auto down after two stalls', async () => {
+		await playback.playTracks([t(1)]);
+		calls.length = 0;
+		stall();
+		await flush();
+		expect(calls).toEqual([]);
+		stall();
+		await flush();
+		expect(calls).toEqual(['load net:1:normal', 'play']);
+		expect(Qs.quality.autoCap).toBe('normal');
+		expect(Qs.quality.current).toMatchObject({ tier: 'normal', lowered: true });
+	});
+
+	it('falls back from Original when the server or the browser refuses it', async () => {
+		settings.quality.wifi = 'original';
+		await playback.playTracks([t(1)]);
+		expect(calls).toEqual(['load net:1:high', 'play']);
+		expect(Qs.quality.current).toMatchObject({ tier: 'high', fellBack: true });
+
+		Qs.quality.originalAllowed = true;
+		calls.length = 0;
+		await playback.playTracks([t(2)]);
+		expect(calls).toEqual(['load net:2:original', 'play']);
+		expect(Qs.quality.current).toMatchObject({ tier: 'original', codec: 'FLAC' });
+
+		originalCodec = 'APE';
+		calls.length = 0;
+		await playback.playTracks([t(3)]);
+		expect(calls).toEqual(['load net:3:high', 'play']);
+		expect(Qs.quality.current).toMatchObject({ tier: 'high', unplayable: 'APE' });
+
+		// A decode error of an original: High instead.
+		originalCodec = 'FLAC';
+		await playback.playTracks([t(4)]);
+		calls.length = 0;
+		errorCb('This track could not be loaded', 4);
+		await flush();
+		expect(calls).toEqual(['load net:4:high', 'play']);
+		expect(Qs.quality.current).toMatchObject({ tier: 'high', unplayable: 'FLAC' });
+		expect(playback.error).toBe('');
+	});
+
+	it('a switch during a track load keeps that load\'s start and play intent', async () => {
+		await playback.playTracks([t(1)]);
+		await playback.toggle(); // paused
+		expect(playback.playing).toBe(false);
+		engine.now.mockReturnValue(80_000); // the old track's clock
+		let open = () => {};
+		urlGate.set(2, new Promise<void>((r) => (open = r)));
+		calls.length = 0;
+		const loading = playback.playTracks([t(2)]);
+		await flush();
+		Qs.setChoice('wifi', 'low'); // replaces the load still waiting for its URL
+		open();
+		await loading;
+		await flush();
+		expect(calls.at(-1)).toBe('play');
+		expect(engine.load.mock.calls.at(-1)?.[0]).toBe('net:2:low');
+		expect(engine.load.mock.calls.at(-1)?.[1]).toBe(0);
+		expect(engine.preload).not.toHaveBeenCalled();
+		expect(playback.playing).toBe(true);
+		playingCb();
+		expect(playback.buffering).toBe(false);
+		engine.now.mockReturnValue(0);
+	});
+
+	it('shows playback errors without a raw "Error:" prefix', async () => {
+		api.streamUrl.mockRejectedValueOnce(new Error("Can't reach the server (Failed to fetch)"));
+		await playback.playTracks([t(5)]);
+		expect(playback.error).toBe("Can't reach the server (Failed to fetch)");
 	});
 });

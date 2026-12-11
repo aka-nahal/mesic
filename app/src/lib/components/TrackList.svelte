@@ -1,105 +1,112 @@
 <script lang="ts">
-	import { api, fmtTime } from '$lib/api';
-	import { playback } from '$lib/playback.svelte';
-	import type { Playlist, Track } from '$lib/types';
+	// Song rows: number (or art), title and artist, album column on wide screens, like, duration and
+	// a more menu. The current song shows in accent with an equalizer. `discs` adds "Disc 2" headers.
+	import { fmtTime } from '$lib/api';
 	import { radio } from '$lib/discovery';
+	import { playback } from '$lib/playback.svelte';
 	import { share } from '$lib/social';
+	import { isLiked, toggleLike } from '$lib/likes.svelte';
 	import { toast } from '$lib/toast.svelte';
-	import Icon from './Icon.svelte';
+	import type { PlayFrom, Track } from '$lib/types';
+	import { addToPlaylist } from '$lib/ui.svelte';
 	import Cover from './Cover.svelte';
+	import EqBars from './EqBars.svelte';
+	import Icon from './Icon.svelte';
+	import Menu, { type MenuItem } from './Menu.svelte';
 
-	let { tracks, onremove, recommended }: { tracks: Track[]; onremove?: (position: number) => void; recommended?: boolean[] } = $props();
+	let {
+		tracks,
+		onremove,
+		recommended,
+		numbered = false,
+		showAlbum = true,
+		discs = false,
+		from = null
+	}: {
+		tracks: Track[];
+		onremove?: (position: number) => void;
+		recommended?: boolean[];
+		/** Track numbers instead of artwork (albums). */
+		numbered?: boolean;
+		/** Album in the second line and the album column (off on album pages). */
+		showAlbum?: boolean;
+		/** "Disc N" headers when the tracks span more than one disc. */
+		discs?: boolean;
+		/** Play context passed to playTracks ("PLAYING FROM ..."). */
+		from?: PlayFrom | null;
+	} = $props();
 
+	const multiDisc = $derived(discs && new Set(tracks.map((t) => t.disc_no ?? 1)).size > 1);
+
+	const like = (t: Track) => void toggleLike(t);
 	async function startRadio(t: Track) {
-		const more = await radio({ track: t.id }, [t.id]);
+		const more = await radio({ track: t.id }, [t.id]).catch(() => []);
 		if (!more.length) return toast('No radio for this song yet');
-		await playback.playTracks([t, ...more.filter((x) => x.id !== t.id)]);
+		await playback.playTracks([t, ...more.filter((x) => x.id !== t.id)], 0, false, { kind: 'radio', title: `${t.title} radio` });
 	}
-	let menu = $state<number | null>(null);
-	let liked = $state<Record<number, boolean>>({});
-	let lists = $state<Playlist[] | null>(null);
-	const isLiked = (t: Track) => liked[t.id] ?? t.liked;
-
-	async function like(t: Track) {
-		const v = !isLiked(t);
-		liked[t.id] = v;
-		await api.setLiked(t.id, v).catch(() => (liked[t.id] = !v));
+	function play(i: number) {
+		const t = tracks[i];
+		if (playback.current?.id === t.id && playback.q.index >= 0 && !playback.playing) return void playback.toggle();
+		void playback.playTracks(tracks, i, false, from);
 	}
-	function close() {
-		menu = null;
-		lists = null;
-	}
+	const items = (t: Track, i: number): MenuItem[] => [
+		{ label: 'Play next', icon: 'queue-next', onclick: () => void playback.playNext([t]) },
+		{ label: 'Add to queue', icon: 'queue-music', onclick: () => void playback.enqueue([t]) },
+		{ label: 'Add to playlist…', icon: 'playlist-add', onclick: () => addToPlaylist([t]) },
+		{ label: 'Start radio', icon: 'radio', onclick: () => void startRadio(t) },
+		{ label: 'Share', icon: 'share', onclick: () => void share('track', t.id) },
+		{ label: 'Go to album', icon: 'album', href: `/album/${t.album_id}` },
+		{ label: 'Go to artist', icon: 'person', href: `/artist/${t.artist_id}` },
+		...(onremove ? [{ label: 'Remove from playlist', icon: 'delete' as const, onclick: () => onremove(i) }] : [])
+	];
 </script>
 
-<ul class="space-y-1">
+<ul class="flex flex-col">
 	{#each tracks as t, i (t.id + ':' + i)}
 		{@const cur = playback.current?.id === t.id}
-		<li class="group flex items-center gap-1 rounded-2xl p-1.5 pr-1 transition-colors {cur ? 'bg-mist' : 'hover:bg-mist'}">
-			<button class="flex min-w-0 flex-1 items-center gap-3 rounded-xl text-left" onclick={() => playback.playTracks(tracks, i)} aria-label="Play {t.title}">
-				<span class="relative shrink-0">
-					<Cover id={t.cover_id} size={96} class="h-12 w-12 shadow-pink" />
-					{#if cur}
-						<span class="absolute inset-0 flex items-end justify-center gap-[3px] rounded-xl bg-primary/80 pb-3" aria-hidden="true">
-							{#each [0, 1, 2] as b (b)}<span class="eq w-[3px] rounded-full bg-white {playback.playing ? '' : 'paused'}" style="animation-delay: {b * -0.35}s"></span>{/each}
-						</span>
-					{/if}
-				</span>
+		{#if multiDisc && (i === 0 || (tracks[i - 1].disc_no ?? 1) !== (t.disc_no ?? 1))}
+			<li class="eyebrow px-2 pt-5 pb-2" aria-hidden="true">Disc {t.disc_no ?? 1}</li>
+		{/if}
+		<li class="group row flex h-14 items-center gap-1 rounded-sm pr-1 transition-colors hover:bg-fg/6 focus-within:bg-fg/6">
+			<button type="button" class="flex h-full min-w-0 flex-1 items-center gap-3 rounded-sm pl-2 text-left" onclick={() => play(i)} aria-label="Play {t.title}" aria-current={cur ? 'true' : undefined}>
+				{#if numbered}
+					<span class="grid w-7 shrink-0 place-items-center text-[15px] font-semibold text-fg-3 tabular-nums">
+						{#if cur}<EqBars playing={playback.playing} />{:else}<span class="group-hover:hidden">{t.track_no ?? i + 1}</span><Icon name="play" size={20} class="hidden text-fg group-hover:block" />{/if}
+					</span>
+				{:else}
+					<span class="relative shrink-0">
+						<Cover id={t.cover_id} size={96} radius="art-sm" class="h-11 w-11" />
+						{#if cur}<span class="absolute inset-0 grid place-items-center rounded-art-sm bg-black/45"><EqBars playing={playback.playing} /></span>{/if}
+					</span>
+				{/if}
 				<span class="min-w-0 flex-1">
-					<span class="block truncate font-semibold {cur ? 'text-pink-text' : ''}">{t.title}</span>
-					<span class="flex items-center gap-1 truncate text-xs text-muted">
-						{#if recommended?.[i]}<span class="rounded-full bg-tint px-1.5 text-[10px] font-bold text-sea uppercase" title="Recommended by smart shuffle">Rec</span>{/if}
-						{t.artist} · {fmtTime(t.duration_ms)}
+					<span class="block truncate text-body-strong {cur ? 'text-accent-strong' : ''}">{t.title}</span>
+					<span class="flex min-w-0 items-center gap-1.5 text-body-sm text-fg-2">
+						{#if recommended?.[i]}<span class="tag text-accent-strong" title="Recommended by smart shuffle">Rec</span>{/if}
+						<span class="truncate">{t.artist}{showAlbum ? ` · ${t.album}` : ''}</span>
 					</span>
 				</span>
 			</button>
-			<button onclick={() => like(t)} aria-label={isLiked(t) ? 'Unlike' : 'Like'} aria-pressed={isLiked(t)} class="rounded-full p-2 transition-colors hover:bg-tint {isLiked(t) ? 'text-primary' : 'text-muted'}">
-				<Icon name="heart" size={20} />
-			</button>
-			<div class="relative">
-				<button onclick={() => (menu === i ? close() : (menu = i))} aria-label="More options for {t.title}" aria-expanded={menu === i} class="rounded-full p-2 text-muted transition-colors hover:bg-tint hover:text-sea">
-					<Icon name="more" size={20} />
-				</button>
-				{#if menu === i}
-					<div class="absolute right-0 z-20 max-h-72 w-52 overflow-y-auto rounded-2xl border border-line bg-white p-1.5 text-sm shadow-pink-lg">
-						{#if lists}
-							{#each lists as p (p.id)}
-								<button class="block w-full rounded-xl px-3 py-2 text-left hover:bg-mist hover:text-sea" onclick={() => { api.playlistAdd(p.id, [t.id]); close(); }}>{p.name}</button>
-							{:else}
-								<p class="px-3 py-2 text-muted">No playlists</p>
-							{/each}
-						{:else}
-							<button class="block w-full rounded-xl px-3 py-2 text-left hover:bg-mist hover:text-sea" onclick={() => { playback.playNext([t]); close(); }}>Play next</button>
-							<button class="block w-full rounded-xl px-3 py-2 text-left hover:bg-mist hover:text-sea" onclick={() => { playback.enqueue([t]); close(); }}>Add to queue</button>
-							<button class="block w-full rounded-xl px-3 py-2 text-left hover:bg-mist hover:text-sea" onclick={async () => (lists = await api.playlists())}>Add to playlist…</button>
-							<button class="block w-full rounded-xl px-3 py-2 text-left hover:bg-mist hover:text-sea" onclick={() => { void startRadio(t); close(); }}>Start radio</button>
-							<button class="block w-full rounded-xl px-3 py-2 text-left hover:bg-mist hover:text-sea" onclick={() => { void share('track', t.id); close(); }}>Share</button>
-							<a class="block rounded-xl px-3 py-2 hover:bg-mist hover:text-sea" href="/album/{t.album_id}">Go to album</a>
-							{#if onremove}
-								<button class="block w-full rounded-xl px-3 py-2 text-left hover:bg-mist hover:text-sea" onclick={() => { onremove(i); close(); }}>Remove from playlist</button>
-							{/if}
-						{/if}
-					</div>
-				{/if}
-			</div>
+			{#if showAlbum}
+				<a href="/album/{t.album_id}" class="album-col hidden w-[28%] min-w-0 truncate text-body-sm text-fg-2 hover:text-fg hover:underline">{t.album}</a>
+			{/if}
+			<button
+				type="button"
+				onclick={() => like(t)}
+				aria-label={isLiked(t) ? `Unlike ${t.title}` : `Like ${t.title}`}
+				aria-pressed={isLiked(t)}
+				class="icon-btn icon-btn-sm after:hidden {isLiked(t) ? 'text-accent-strong' : 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 pointer-coarse:opacity-100'}"
+			><Icon name={isLiked(t) ? 'heart-fill' : 'heart'} size={20} /></button>
+			<span class="numeric w-11 shrink-0 text-right">{fmtTime(t.duration_ms)}</span>
+			<Menu items={items(t, i)} label="More options for {t.title}" title={t.title} triggerClass="icon-btn icon-btn-sm" size={20} />
 		</li>
 	{/each}
 </ul>
 
-
 <style>
-	.eq {
-		height: 14px;
-		transform-origin: bottom;
-		animation: eq 0.9s ease-in-out infinite alternate;
-	}
-	.eq.paused {
-		animation-play-state: paused;
-	}
-	@keyframes eq {
-		from { transform: scaleY(0.25); }
-		to { transform: scaleY(1); }
-	}
-	@media (prefers-reduced-motion: reduce) {
-		.eq { animation: none; transform: scaleY(0.6); }
+	@media (min-width: 1100px) {
+		.album-col {
+			display: block;
+		}
 	}
 </style>

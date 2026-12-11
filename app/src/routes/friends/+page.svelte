@@ -1,28 +1,37 @@
 <script lang="ts">
-	// Friends: what other people on this server who share their listening play now and played
-	// recently. There is no follow list: sharing is the opt-in, both ways.
-	import { api } from '$lib/api';
+	// Friends: requests by username, the people you are friends with, and what they play now and
+	// played recently (when both of you share your listening).
 	import { friendActivity, privacy, setPrivacy } from '$lib/social';
-	import { sharingOff, timeAgo, tintFor } from '$lib/friends';
+	import { sharingOff, timeAgo } from '$lib/friends';
+	import { friendreqs } from '$lib/friendreqs.svelte';
 	import { pollVisible } from '$lib/poll';
 	import { playback } from '$lib/playback.svelte';
-	import { hostOf } from '$lib/serverurl';
+	import { hostOf, session } from '$lib/session.svelte';
 	import { toastError } from '$lib/toast.svelte';
 	import { ui } from '$lib/ui.svelte';
-	import type { FriendActivity, Session } from '$lib/types';
+	import type { FriendActivity, Id } from '$lib/types';
+	import AddFriend from '$lib/components/friends/AddFriend.svelte';
+	import FriendList from '$lib/components/friends/FriendList.svelte';
+	import ListeningCard from '$lib/components/friends/ListeningCard.svelte';
+	import RequestList from '$lib/components/friends/RequestList.svelte';
+	import Avatar from '$lib/components/Avatar.svelte';
 	import Cover from '$lib/components/Cover.svelte';
+	import EmptyState from '$lib/components/EmptyState.svelte';
 	import Icon from '$lib/components/Icon.svelte';
+	import PageHeader from '$lib/components/PageHeader.svelte';
+	import Skeleton from '$lib/components/Skeleton.svelte';
 
 	let items = $state<FriendActivity[] | null>(null);
+	let fetchedAt = $state(0);
 	let off = $state(false);
 	let failed = $state(false);
 	let share = $state<boolean | null>(null);
-	let session = $state<Session | null>(null);
 
 	function load() {
 		return friendActivity()
 			.then((x) => {
 				items = x;
+				fetchedAt = performance.now();
 				off = failed = false;
 			})
 			.catch((e) => {
@@ -32,8 +41,18 @@
 	}
 	$effect(() => pollVisible(() => void load(), 60_000));
 	$effect(() => {
-		privacy().then((p) => (share = p.share_activity)).catch(() => {});
-		api.session().then((s) => (session = s)).catch(() => {});
+		void friendreqs.refresh();
+		privacy()
+			.then((p) => (share = p.share_activity))
+			.catch(() => {});
+	});
+	// A new friend shows up in the activity at once.
+	let knownFriends = -1;
+	$effect(() => {
+		const n = friendreqs.overview?.friends.length ?? -1;
+		if (n < 0) return;
+		if (knownFriends >= 0 && n !== knownFriends) void load();
+		knownFriends = n;
 	});
 
 	async function toggleShare(on: boolean) {
@@ -47,118 +66,136 @@
 		}
 	}
 
+	const overview = $derived(friendreqs.overview);
+	const friends = $derived(overview?.friends ?? []);
+	const incoming = $derived(overview?.incoming ?? []);
+	const outgoing = $derived(overview?.outgoing ?? []);
 	const now = $derived((items ?? []).filter((f) => f.playing_now));
 	const recent = $derived((items ?? []).filter((f) => !f.playing_now));
-	const host = $derived(session ? hostOf(session.server) : 'this server');
+	const byUser = $derived(Object.fromEntries((items ?? []).map((f) => [f.user_id, f])) as Record<Id, FriendActivity>);
+	const host = $derived(session.server ? hostOf(session.server) : 'this server');
+	const from = { kind: 'friends', title: 'Friends', href: '/friends' } as const;
 </script>
 
 <svelte:head><title>Friends · Mesic</title></svelte:head>
 
-{#snippet sharing()}
-	<aside class="space-y-4" aria-label="Your sharing">
-	<div class="rounded-card bg-white p-5 shadow-pink">
-		<div class="flex items-center gap-3">
-			<span class="grid h-12 w-12 shrink-0 place-items-center rounded-full bg-gradient-to-br from-hot to-primary text-xl font-black text-white uppercase" aria-hidden="true">{session?.user.username.slice(0, 1) ?? ''}</span>
-			<div class="min-w-0 flex-1">
-				<p class="font-bold">{share ? "You're sharing" : share === false ? "You're not sharing" : 'Your sharing'}</p>
-				<p class="text-sm text-muted">{share ? 'Friends see what you play' : 'Friends can’t see what you play'}</p>
+{#snippet aside()}
+	<aside class="flex flex-col gap-4" aria-label="Your sharing">
+		<div class="card overflow-hidden">
+			<label class="flex cursor-pointer items-center gap-4 p-5">
+				<span class="grid h-11 w-11 shrink-0 place-items-center rounded-full {share ? 'bg-accent text-on-accent' : 'bg-high text-fg-2'} transition-colors">
+					<Icon name={share ? 'radio' : 'lock'} size={22} />
+				</span>
+				<span class="min-w-0 flex-1">
+					<span class="block text-body-strong">Share what I’m playing</span>
+					<span class="block text-body-sm text-fg-2">{share ? 'Friends see your song while you play and for 15 minutes after.' : share === false ? 'Friends can’t see what you play.' : 'Loading…'}</span>
+				</span>
+				<input type="checkbox" role="switch" class="switch" aria-label="Share what I'm playing" checked={!!share} disabled={share === null} onchange={(e) => toggleShare(e.currentTarget.checked)} />
+			</label>
+			{#if overview}
+				<div class="flex border-t border-line text-center">
+					<div class="flex-1 px-3 py-3"><p class="text-title-lg">{friends.length}</p><p class="text-caption text-fg-2">{friends.length === 1 ? 'friend' : 'friends'}</p></div>
+					<div class="flex-1 border-l border-line px-3 py-3"><p class="text-title-lg {now.length ? 'text-accent-strong' : ''}">{now.length}</p><p class="text-caption text-fg-2">listening now</p></div>
+					<div class="flex-1 border-l border-line px-3 py-3"><p class="text-title-lg">{incoming.length + outgoing.length}</p><p class="text-caption text-fg-2">{incoming.length + outgoing.length === 1 ? 'request' : 'requests'}</p></div>
+				</div>
+			{/if}
+		</div>
+		{#if ui.wide}
+			<div class="rounded-lg bg-fg/[0.04] p-5">
+				<p class="flex items-center gap-2 text-body-strong"><Icon name="info" size={18} class="text-fg-2" />How friends work</p>
+				<p class="mt-2 text-body-sm text-fg-2">Add people by username. Once they accept, you see each other’s listening when you both share it.</p>
 			</div>
-			<input type="checkbox" role="switch" class="switch" aria-label="Share what I'm playing" checked={!!share} disabled={share === null} onchange={(e) => toggleShare(e.currentTarget.checked)} />
-		</div>
-	</div>
-	{#if ui.wide}
-		<div class="rounded-card bg-mist p-5 text-sm text-muted">
-			<p class="mb-1 font-bold text-ink">How friends work</p>
-			Everyone on this server who turns on sharing sees each other here. Tap a song to play it yourself.
-		</div>
-	{/if}
-</aside>
+		{/if}
+	</aside>
 {/snippet}
 
-<div class="mt-6 mb-6 flex flex-wrap items-end justify-between gap-4">
-	<div>
-		<h1 class="h-display text-4xl lg:text-5xl">Friends</h1>
-		<p class="mt-2 text-muted">People on {host} who share what they play.</p>
-	</div>
-</div>
+<PageHeader title="Friends" caption="People on {host} you listen with." avatar />
 
-<div class="grid gap-6 {ui.wide ? 'grid-cols-[minmax(0,1fr)_20rem]' : ''}">
-	{#if !ui.wide}{@render sharing()}{/if}
-	<div class="min-w-0">
+<div class="grid gap-8 pb-10 {ui.wide ? 'grid-cols-[minmax(0,1fr)_320px] items-start' : ''}">
+	{#if !ui.wide}{@render aside()}{/if}
+	<div class="flex min-w-0 flex-col gap-10">
+		<AddFriend />
+
+		{#if incoming.length || outgoing.length}
+			<RequestList {incoming} {outgoing} />
+		{/if}
+
+		<!-- Activity: needs your own sharing on (the server answers 403 otherwise). -->
 		{#if off}
-			<div class="rounded-card bg-white p-6 text-center shadow-pink" role="status">
-				<span class="mx-auto grid h-16 w-16 place-items-center rounded-full bg-tint text-sea"><Icon name="lock" size={30} /></span>
-				<h2 class="mt-4 text-2xl font-black tracking-tight">Sharing is off</h2>
-				<p class="mx-auto mt-2 max-w-md text-muted">Friend activity is a two-way street: you see what others play once you share what you play too. Turn on sharing to see your friends here.</p>
-				<button onclick={() => toggleShare(true)} class="pill pill-primary mt-5 px-6 py-3">Turn on sharing</button>
+			<div class="card">
+				<EmptyState icon="lock" title="Sharing is off" body="Friend activity goes both ways: you see what friends play once you share what you play too.">
+					{#snippet action()}<button onclick={() => toggleShare(true)} class="btn btn-primary"><Icon name="radio" size={18} />Turn on sharing</button>{/snippet}
+				</EmptyState>
 			</div>
 		{:else if failed && !items}
-			<div class="rounded-card bg-white p-6 text-center shadow-pink" role="alert">
-				<h2 class="text-xl font-extrabold">Couldn't load friend activity</h2>
-				<button onclick={load} class="pill pill-ghost mt-4 px-5 py-2">Try again</button>
+			<div class="card">
+				<EmptyState icon="error" title="Couldn’t load friend activity" body="Check your connection and try again.">
+					{#snippet action()}<button onclick={load} class="btn btn-secondary"><Icon name="refresh" size={18} />Try again</button>{/snippet}
+				</EmptyState>
 			</div>
-		{:else if !items}
-			<p class="text-muted">Loading…</p>
-		{:else if !items.length}
-			<div class="rounded-card bg-white p-8 text-center shadow-pink">
-				<span class="mx-auto grid h-16 w-16 place-items-center rounded-full bg-tint text-sea"><Icon name="friends" size={32} /></span>
-				<h2 class="mt-4 text-2xl font-black tracking-tight">No one's sharing yet</h2>
-				<p class="mx-auto mt-2 max-w-md text-muted">Friends are the other people on {host} who turned on <b>Share what I'm playing</b>. When they do, what they play shows up here. Ask them to switch it on in Settings → Friends &amp; privacy.</p>
-			</div>
-		{:else}
-			{#if now.length}
-				<section class="mb-8" aria-labelledby="fr-now">
-					<h2 id="fr-now" class="mb-3 flex items-center gap-2 text-xl font-extrabold tracking-tight"><span class="live h-2.5 w-2.5 rounded-full bg-primary"></span>Listening now</h2>
-					<ul class="grid grid-cols-[repeat(auto-fill,minmax(min(100%,17rem),1fr))] gap-3">
-						{#each now as f (f.user_id)}
-							<li class="relative flex flex-col overflow-hidden rounded-card bg-white shadow-pink">
-								<button onclick={() => playback.playTracks([f.track])} aria-label="Play {f.track.title}, {f.username} is listening" class="flex items-center gap-3 p-3 text-left transition-colors hover:bg-frost">
-									<Cover id={f.track.cover_id} size={160} class="h-16 w-16 shrink-0 shadow-pink" />
-									<span class="min-w-0 flex-1">
-										<span class="flex items-center gap-2"><span class="grid h-6 w-6 shrink-0 place-items-center rounded-full text-[11px] font-black uppercase {tintFor(f.username)}" aria-hidden="true">{f.username.slice(0, 1)}</span><span class="truncate text-sm font-bold">{f.username}</span></span>
-										<span class="mt-1 block truncate font-bold">{f.track.title}</span>
-									</span>
-									<span class="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-primary text-white" aria-hidden="true"><Icon name="play" size={20} /></span>
-								</button>
-								<a href="/artist/{f.track.artist_id}" class="block truncate border-t border-line px-3 py-2 text-xs font-semibold text-pink-text hover:text-sea">{f.track.artist}</a>
-							</li>
-						{/each}
+		{:else if items === null}
+			<Skeleton kind="rows" count={3} />
+		{:else if friends.length}
+			<section aria-labelledby="fr-now">
+				<h2 id="fr-now" class="mb-3 flex items-center gap-2.5 text-title-lg">
+					<span class="live shell-anim h-2.5 w-2.5 rounded-full {now.length ? 'bg-accent' : 'bg-fg-3'}" aria-hidden="true"></span>Listening now
+					{#if now.length}<span class="text-fg-3">{now.length}</span>{/if}
+				</h2>
+				{#if now.length}
+					<ul class="grid grid-cols-[repeat(auto-fill,minmax(min(100%,20rem),1fr))] gap-3">
+						{#each now as f (f.user_id)}<li><ListeningCard {f} {fetchedAt} /></li>{/each}
 					</ul>
-				</section>
-			{/if}
+				{:else}
+					<p class="rounded-lg bg-fg/[0.04] px-5 py-4 text-body-sm text-fg-2">None of your friends are listening right now. Songs they play show up here as they happen.</p>
+				{/if}
+			</section>
 			{#if recent.length}
 				<section aria-labelledby="fr-recent">
-					<h2 id="fr-recent" class="mb-3 text-xl font-extrabold tracking-tight">Recently</h2>
-					<ul class="list-card overflow-hidden">
+					<h2 id="fr-recent" class="mb-3 text-title-lg">Recently</h2>
+					<ul class="flex flex-col">
 						{#each recent as f (f.user_id)}
-							<li class="flex items-center gap-3 px-3 py-2.5">
-								<span class="grid h-9 w-9 shrink-0 place-items-center rounded-full text-sm font-black uppercase {tintFor(f.username)}" aria-hidden="true">{f.username.slice(0, 1)}</span>
-								<button onclick={() => playback.playTracks([f.track])} aria-label="Play {f.track.title}, {f.username} played it" class="flex min-w-0 flex-1 items-center gap-3 rounded-xl text-left">
-									<Cover id={f.track.cover_id} size={96} class="h-11 w-11 shrink-0" />
+							<li class="group flex items-center gap-3 rounded-sm px-2 py-2 transition-colors hover:bg-fg/6">
+								<button onclick={() => playback.playTracks([f.track], 0, false, from)} aria-label="Play {f.track.title}, {f.username} played it" class="flex min-w-0 flex-1 items-center gap-3 text-left">
+									<span class="relative shrink-0">
+										<Cover id={f.track.cover_id} size={96} radius="art-sm" class="h-12 w-12" />
+										<span class="absolute inset-0 grid place-items-center rounded-art-sm bg-black/45 text-white opacity-0 transition-opacity group-hover:opacity-100" aria-hidden="true"><Icon name="play" size={22} /></span>
+									</span>
 									<span class="min-w-0 flex-1">
-										<span class="block truncate text-sm"><span class="font-bold">{f.username}</span> · {f.track.title}</span>
-										<span class="block truncate text-xs text-muted">{timeAgo(f.at)}</span>
+										<span class="block truncate text-body-strong">{f.track.title}</span>
+										<span class="flex items-center gap-1.5 truncate text-body-sm text-fg-2"><Avatar name={f.username} size={18} /><span class="truncate">{f.username} · {timeAgo(f.at)}</span></span>
 									</span>
 								</button>
-								<a href="/artist/{f.track.artist_id}" class="hidden max-w-[12rem] shrink-0 truncate text-xs font-semibold text-pink-text hover:text-sea sm:block">{f.track.artist}</a>
+								<a href="/artist/{f.track.artist_id}" class="hidden max-w-[14rem] shrink-0 truncate text-body-sm text-fg-2 hover:text-fg hover:underline sm:block">{f.track.artist}</a>
 							</li>
 						{/each}
 					</ul>
 				</section>
 			{/if}
 		{/if}
+
+		<section aria-labelledby="fr-list">
+			<h2 id="fr-list" class="mb-3 text-title-lg">Your friends</h2>
+			{#if !overview}
+				<Skeleton kind="rows" count={3} />
+			{:else if friends.length}
+				<FriendList {friends} activity={byUser} />
+			{:else}
+				<div class="card">
+					<EmptyState icon="friends" title="No friends yet" body="Add someone by their username above. When they accept, they show up here." />
+				</div>
+			{/if}
+		</section>
 	</div>
-	{#if ui.wide}{@render sharing()}{/if}
+	{#if ui.wide}{@render aside()}{/if}
 </div>
 
 <style>
 	.live {
-		animation: live 1.6s ease-in-out infinite;
-	}
-	@keyframes live {
-		50% { opacity: 0.35; }
+		animation: m-pulse 1.6s ease-in-out infinite;
 	}
 	@media (prefers-reduced-motion: reduce) {
-		.live { animation: none; }
+		.live {
+			animation: none;
+		}
 	}
 </style>

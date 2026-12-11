@@ -10,3 +10,19 @@ export function lineAt(lines: LyricLine[], ms: number): number {
 	}
 	return found;
 }
+
+/** Footer line naming where the lyrics came from (the server sends a short source id). */
+export function lyricsSourceLabel(source: string): string {
+	switch (source) {
+		case 'embedded':
+			return 'Lyrics from the file’s tags';
+		case 'sidecar':
+			return 'Lyrics from an .lrc file next to the song';
+		case 'lrclib':
+			return 'Lyrics from LRCLIB';
+		case '':
+			return 'Lyrics';
+		default:
+			return `Lyrics from ${source}`;
+	}
+}

@@ -54,4 +54,21 @@ describe('shortcutFor', () => {
 		expect(shortcutFor(k('s', { ctrlKey: true }))).toBeNull();
 		expect(shortcutFor(k('a'))).toBeNull();
 	});
+
+	it('maps the volume, track, full-screen and escape keys', () => {
+		expect(shortcutFor(k('ArrowUp', { ctrlKey: true }))).toBe('volume-up');
+		expect(shortcutFor(k('ArrowDown', { ctrlKey: true }))).toBe('volume-down');
+		expect(shortcutFor(k('ArrowLeft', { ctrlKey: true }))).toBe('prev');
+		expect(shortcutFor(k('ArrowRight', { ctrlKey: true }))).toBe('next');
+		expect(shortcutFor(k('ArrowRight', { ctrlKey: true, repeat: true }))).toBeNull();
+		// Cmd+arrows stay the browser's (Back/Forward, scroll to top/bottom).
+		for (const key of ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown']) expect(shortcutFor(k(key, { metaKey: true }))).toBeNull();
+		expect(shortcutFor(k('f'))).toBe('fullscreen');
+		expect(shortcutFor(k('F'))).toBe('fullscreen');
+		expect(shortcutFor(k('F', { shiftKey: true }))).toBeNull();
+		expect(shortcutFor(k('f', { ctrlKey: true }))).toBeNull();
+		expect(shortcutFor(k('Escape'))).toBe('escape');
+		expect(shortcutFor(k('f', { target: el('INPUT', false, { type: 'text' }) }))).toBeNull();
+		expect(shortcutFor(k('ArrowUp'))).toBeNull();
+	});
 });

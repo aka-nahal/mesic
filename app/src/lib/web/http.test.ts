@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../apierror';
-import { apiPath, onUnauthorized, webBytes, webCall } from './http';
+import { apiPath, onUnauthorized, webBytes, webCall, webUpload } from './http';
 
 const fetchMock = vi.fn();
 vi.stubGlobal('fetch', fetchMock);
@@ -51,5 +51,16 @@ describe('web api calls', () => {
 	it('only builds relative API paths', () => {
 		expect(apiPath('/tracks/1/like')).toBe('/api/v1/tracks/1/like');
 		for (const bad of ['', 'https://evil.test/x', '../admin', 'a/../../admin', 'a/b?..']) expect(() => apiPath(bad)).toThrow(ApiError);
+	});
+
+	it('uploads multipart forms without a JSON content type', async () => {
+		fetchMock.mockResolvedValueOnce(reply(200, '{"ok":true}'));
+		const form = new FormData();
+		form.append('file', new Blob(['x'], { type: 'image/png' }), 'c.png');
+		expect(await webUpload<{ ok: boolean }>('playlists/3/cover', form)).toEqual({ ok: true });
+		const [url, init] = fetchMock.mock.calls.at(-1)!;
+		expect([url, init.method, init.headers, init.body]).toEqual(['/api/v1/playlists/3/cover', 'POST', undefined, form]);
+		fetchMock.mockResolvedValueOnce(reply(413, '{"error":"too big"}'));
+		expect((await failure(webUpload('playlists/3/cover', form))).message).toBe('too big');
 	});
 });

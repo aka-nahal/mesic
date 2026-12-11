@@ -1,43 +1,44 @@
 <script lang="ts">
-	// Settings, by category. Wide: category list on the left, the chosen panel on the right.
-	// Narrow: the list as grouped cards; a category opens as its own screen (Back returns).
-	// The category lives in the URL (/settings?s=playback) so links and Back work.
+	// Settings, by category. Wide: a category rail (account card on top) and the chosen panel.
+	// Narrow: the categories as grouped cards; each opens as its own screen (Back returns).
+	// The category lives in the URL (/settings?s=appearance) so links and Back work.
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
-	import { api } from '$lib/api';
 	import { persistSettings } from '$lib/settings.svelte';
-	import { hostOf } from '$lib/serverurl';
+	import { hostOf, session } from '$lib/session.svelte';
 	import { ui } from '$lib/ui.svelte';
-	import type { Session } from '$lib/types';
-	import Icon from '$lib/components/Icon.svelte';
+	import Avatar from '$lib/components/Avatar.svelte';
+	import Icon, { type IconName } from '$lib/components/Icon.svelte';
+	import AppearanceSettings from '$lib/components/settings/AppearanceSettings.svelte';
 	import PlaybackSettings from '$lib/components/settings/PlaybackSettings.svelte';
 	import StreamingSettings from '$lib/components/settings/StreamingSettings.svelte';
 	import PrivacySettings from '$lib/components/settings/PrivacySettings.svelte';
 	import ScrobbleSettings from '$lib/components/settings/ScrobbleSettings.svelte';
 	import AboutSettings from '$lib/components/settings/AboutSettings.svelte';
 
-	type Cat = 'playback' | 'streaming' | 'friends' | 'scrobbling' | 'about';
-	const cats: { id: Cat; label: string; icon: 'tune' | 'download' | 'friends' | 'radio' | 'info'; text: string; group: string }[] = [
-		{ id: 'playback', label: 'Playback', icon: 'tune', text: 'Volume, sleep timer', group: 'Listening' },
-		{ id: 'streaming', label: 'Streaming', icon: 'download', text: 'Quality on Wi-Fi and mobile data', group: 'Listening' },
+	type Cat = 'appearance' | 'quality' | 'playback' | 'friends' | 'scrobbling' | 'about';
+	const cats: { id: Cat; label: string; icon: IconName; text: string; group: string }[] = [
+		{ id: 'appearance', label: 'Appearance', icon: 'palette', text: 'Theme, full screen and visualizer', group: 'Look and sound' },
+		{ id: 'quality', label: 'Sound quality', icon: 'hq', text: 'Quality on Wi-Fi and mobile data', group: 'Look and sound' },
+		{ id: 'playback', label: 'Playback', icon: 'tune', text: 'Volume, sleep timer', group: 'Look and sound' },
 		{ id: 'friends', label: 'Friends & privacy', icon: 'friends', text: 'Share what you play, autoplay, history', group: 'Together' },
 		{ id: 'scrobbling', label: 'Scrobbling', icon: 'radio', text: 'ListenBrainz and Last.fm', group: 'Together' },
-		{ id: 'about', label: 'About & account', icon: 'info', text: 'Web player, log out', group: 'Mesic' }
+		{ id: 'about', label: 'About & account', icon: 'info', text: 'Web player, shortcuts, log out', group: 'Mesic' }
 	];
 	const groups = [...new Set(cats.map((c) => c.group))];
+	/** Old links (?s=streaming) still land on the right page. */
+	const ALIAS: Record<string, Cat> = { streaming: 'quality', sound: 'quality', account: 'about' };
 
 	const asked = $derived.by(() => {
-		const s = page.url.searchParams.get('s') || page.url.hash.slice(1);
+		const raw = page.url.searchParams.get('s') || page.url.hash.slice(1);
+		const s = ALIAS[raw] ?? raw;
 		return cats.some((c) => c.id === s) ? (s as Cat) : null;
 	});
 	/** Wide always shows a panel; narrow shows the list until a category is picked. */
-	const current = $derived<Cat | null>(asked ?? (ui.wide ? 'playback' : null));
+	const current = $derived<Cat | null>(asked ?? (ui.wide ? 'appearance' : null));
 	const cat = $derived(cats.find((c) => c.id === current));
+	const user = $derived(session.user);
 
-	let session = $state<Session | null>(null);
-	$effect(() => {
-		api.session().then((s) => (session = s)).catch(() => {});
-	});
 	$effect(() => persistSettings());
 
 	/** Narrow: Back steps over the history entry the list pushed, else goes to the list. */
@@ -55,64 +56,91 @@
 	}
 </script>
 
-{#snippet account()}
-	<div class="flex items-center gap-4 rounded-card bg-white p-4 shadow-pink sm:p-5">
-		<span class="grid h-14 w-14 shrink-0 place-items-center rounded-full bg-gradient-to-br from-hot to-primary text-2xl font-black text-white uppercase shadow-pink" aria-hidden="true">{session?.user.username.slice(0, 1) ?? ''}</span>
+<svelte:head><title>Mesic · {cat ? cat.label : 'Settings'}</title></svelte:head>
+
+{#snippet account(large: boolean)}
+	<a href="/settings?s=about" onclick={(e) => pick(e, 'about')} class="account press group flex items-center gap-4 rounded-lg border border-line {large ? 'p-5' : 'p-4'}">
+		{#if user}
+			<Avatar name={user.username} size={56} />
+		{:else}
+			<span class="skeleton h-14 w-14 shrink-0 rounded-full"></span>
+		{/if}
 		<div class="min-w-0 flex-1">
-			<p class="flex items-center gap-2 text-lg font-extrabold tracking-tight"><span class="truncate">{session?.user.username ?? ' '}</span>{#if session?.user.role === 'admin'}<span class="shrink-0 rounded-full bg-tint px-2 py-0.5 text-[11px] font-bold tracking-normal text-sea">Admin</span>{/if}</p>
-			<p class="flex items-center gap-1 truncate text-sm text-muted"><Icon name="server" size={14} class="shrink-0 text-pink-text" />{session ? hostOf(session.server) : ''}</p>
+			<p class="flex items-center gap-2">
+				<span class="truncate text-title">{user?.username ?? ' '}</span>
+				{#if user?.role === 'admin'}<span class="tag shrink-0 text-accent-strong">Admin</span>{/if}
+			</p>
+			<p class="mt-1 flex items-center gap-1.5 truncate text-body-sm text-fg-2"><Icon name="server" size={14} class="shrink-0" /><span class="truncate">{session.server ? hostOf(session.server) : ''}</span></p>
 		</div>
-	</div>
+		<Icon name="chevron" size={20} class="shrink-0 text-fg-3 transition-transform group-hover:translate-x-0.5" />
+	</a>
 {/snippet}
 
 {#snippet panel(c: Cat)}
-	{#if c === 'playback'}<PlaybackSettings />
-	{:else if c === 'streaming'}<StreamingSettings />
+	{#if c === 'appearance'}<AppearanceSettings />
+	{:else if c === 'quality'}<StreamingSettings />
+	{:else if c === 'playback'}<PlaybackSettings />
 	{:else if c === 'friends'}<PrivacySettings />
 	{:else if c === 'scrobbling'}<ScrobbleSettings />
 	{:else}<AboutSettings />{/if}
 {/snippet}
 
+{#snippet head(c: (typeof cats)[number])}
+	<div class="mb-7 flex items-center gap-4">
+		<span class="grid h-12 w-12 shrink-0 place-items-center rounded-md bg-accent-soft text-accent-strong" aria-hidden="true"><Icon name={c.icon} size={26} /></span>
+		<div class="min-w-0">
+			<h2 class="text-headline">{c.label}</h2>
+			<p class="mt-0.5 text-body text-fg-2">{c.text}</p>
+		</div>
+	</div>
+{/snippet}
+
 {#if ui.wide}
-	<h1 class="h-display mt-6 mb-5 text-4xl lg:text-5xl">Settings</h1>
-	<div class="grid grid-cols-[15rem_minmax(0,1fr)] gap-8 xl:grid-cols-[17rem_minmax(0,1fr)]">
-		<nav aria-label="Settings categories" class="sticky top-4 flex flex-col gap-1 self-start">
-			<div class="mb-4">{@render account()}</div>
-			{#each cats as c (c.id)}
-				{@const on = c.id === current}
-				<a href="/settings?s={c.id}" onclick={(e) => pick(e, c.id)} aria-current={on ? 'page' : undefined} class="flex items-center gap-3 rounded-full px-4 py-2.5 font-bold transition-colors {on ? 'bg-primary text-white shadow-pink' : 'text-ink hover:bg-mist hover:text-sea'}">
-					<Icon name={c.icon} size={20} />{c.label}
-				</a>
+	<div class="grid grid-cols-[260px_minmax(0,1fr)] gap-10 pt-8 wide:gap-14">
+		<nav aria-label="Settings categories" class="sticky top-8 flex flex-col self-start">
+			<h1 class="mb-6 text-headline-lg">Settings</h1>
+			<div class="mb-5">{@render account(false)}</div>
+			{#each groups as g (g)}
+				<p class="mt-4 mb-1.5 px-3 text-overline text-fg-3 uppercase">{g}</p>
+				{#each cats.filter((c) => c.group === g) as c (c.id)}
+					{@const on = c.id === current}
+					<a
+						href="/settings?s={c.id}"
+						onclick={(e) => pick(e, c.id)}
+						aria-current={on ? 'page' : undefined}
+						class="rail relative flex h-11 items-center gap-3 rounded-sm px-3 text-body-strong transition-colors {on ? 'on bg-accent-soft text-fg' : 'text-fg-2 hover:bg-fg/5 hover:text-fg'}"
+					>
+						<Icon name={c.icon} size={20} class={on ? 'text-accent-strong' : ''} />{c.label}
+					</a>
+				{/each}
 			{/each}
 		</nav>
 		{#if cat}
-			<div class="min-w-0 max-w-2xl">
-				<h2 class="mb-1 text-3xl font-black tracking-[-0.03em]">{cat.label}</h2>
-				<p class="mb-5 text-muted">{cat.text}</p>
-				{#key cat.id}{@render panel(cat.id)}{/key}
+			<div class="min-w-0 max-w-[680px] pb-6">
+				{@render head(cat)}
+				{#key cat.id}<div class="panel-in">{@render panel(cat.id)}</div>{/key}
 			</div>
 		{/if}
 	</div>
 {:else if cat}
-	<div class="mt-4 mb-5">
-		<button onclick={back} class="-ml-2 flex items-center gap-1 rounded-full py-1.5 pr-3 pl-1.5 font-bold text-pink-text transition-colors hover:bg-mist"><Icon name="back" />Settings</button>
-		<h1 class="h-display mt-3 text-4xl">{cat.label}</h1>
-		<p class="mt-1 text-sm text-muted">{cat.text}</p>
+	<div class="pt-3 pb-6">
+		<button onclick={back} class="press -ml-2 flex h-10 items-center gap-1 rounded-full pr-3 pl-1.5 text-body-strong text-fg-2 transition-colors hover:text-fg"><Icon name="back" />Settings</button>
+		<div class="mt-4">{@render head(cat)}</div>
+		{@render panel(cat.id)}
 	</div>
-	{@render panel(cat.id)}
 {:else}
-	<h1 class="h-display mt-6 mb-5 text-4xl">Settings</h1>
-	<div class="mb-6">{@render account()}</div>
+	<h1 class="pt-6 pb-6 text-headline">Settings</h1>
+	<div class="mb-7">{@render account(true)}</div>
 	{#each groups as g (g)}
-		<section class="mb-6">
-			<h2 class="eyebrow mb-2 px-1">{g}</h2>
-			<ul class="list-card overflow-hidden">
+		<section class="mb-7">
+			<h2 class="mb-2.5 px-1 text-overline text-fg-2 uppercase">{g}</h2>
+			<ul class="list-card">
 				{#each cats.filter((c) => c.group === g) as c (c.id)}
 					<li>
-						<a href="/settings?s={c.id}" onclick={(e) => pick(e, c.id)} class="flex items-center gap-3 px-4 py-3.5 transition-colors hover:bg-frost active:bg-mist">
-							<span class="grid h-10 w-10 shrink-0 place-items-center rounded-2xl bg-tint text-sea"><Icon name={c.icon} size={22} /></span>
-							<span class="min-w-0 flex-1"><span class="block font-bold">{c.label}</span><span class="block truncate text-sm text-muted">{c.text}</span></span>
-							<Icon name="chevron" class="shrink-0 text-pink-text" />
+						<a href="/settings?s={c.id}" onclick={(e) => pick(e, c.id)} class="flex items-center gap-4 px-4 py-3.5 transition-colors active:bg-fg/5">
+							<span class="grid h-10 w-10 shrink-0 place-items-center rounded-sm bg-accent-soft text-accent-strong" aria-hidden="true"><Icon name={c.icon} size={22} /></span>
+							<span class="min-w-0 flex-1"><span class="block text-body-strong">{c.label}</span><span class="mt-0.5 block truncate text-body-sm text-fg-2">{c.text}</span></span>
+							<Icon name="chevron" size={20} class="shrink-0 text-fg-3" />
 						</a>
 					</li>
 				{/each}
@@ -120,3 +148,30 @@
 		</section>
 	{/each}
 {/if}
+
+<style>
+	.account {
+		background:
+			radial-gradient(140% 160% at 0% 0%, color-mix(in srgb, var(--m-accent) 22%, transparent), transparent 55%),
+			radial-gradient(120% 140% at 100% 100%, color-mix(in srgb, #6b2bd9 18%, transparent), transparent 60%),
+			var(--m-raised);
+	}
+	.rail.on::before {
+		content: '';
+		position: absolute;
+		left: 0;
+		top: 12px;
+		bottom: 12px;
+		width: 3px;
+		border-radius: 999px;
+		background: var(--m-accent);
+	}
+	.panel-in {
+		animation: m-fade-in var(--dur-medium) var(--ease-emphasized);
+	}
+	@media (prefers-reduced-motion: reduce) {
+		.panel-in {
+			animation: none;
+		}
+	}
+</style>

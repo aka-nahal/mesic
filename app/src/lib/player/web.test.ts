@@ -16,6 +16,7 @@ class FakeAudio extends EventTarget {
 	defaultPlaybackRate = 1;
 	duration = 200;
 	preload = '';
+	canPlayType = (m: string) => (m === 'audio/flac' ? 'probably' : '');
 	get currentSrc() {
 		return this.src;
 	}
@@ -118,7 +119,7 @@ describe('web engine', () => {
 		audio.fire('error');
 		await flush();
 		expect(resign).toHaveBeenCalledTimes(1);
-		expect(err).toHaveBeenCalledWith('Network error while streaming');
+		expect(err).toHaveBeenCalledWith('Network error while streaming', 2);
 	});
 
 	it('reports pauses it did not ask for (interruptions), not its own', async () => {
@@ -151,5 +152,63 @@ describe('web engine', () => {
 		expect(audio.muted).toBe(false);
 		gestures.dispatchEvent(new Event('pointerdown'));
 		expect(audio.play).toHaveBeenCalledTimes(1);
+	});
+
+	it("ignores the unlock's late 'pause' once playback has started", async () => {
+		const ext = vi.fn();
+		p.onPausedExternally!(ext);
+		await p.load(URL1, 0, undefined, 600);
+		audio.ready();
+		gestures.dispatchEvent(new Event('pointerdown'));
+		await p.play();
+		// The unlock's queued 'pause' event arrives now, while the element is playing.
+		audio.fire('pause');
+		expect(ext).not.toHaveBeenCalled();
+		expect(session.playbackState).toBe('playing');
+		// A real external pause still counts.
+		audio.pause();
+		expect(ext).toHaveBeenCalledTimes(1);
+	});
+
+	it('reads the clock synchronously and asks the element about formats', async () => {
+		await p.load(URL1, 0, undefined, 500);
+		audio.ready();
+		audio.currentTime = 12.5;
+		expect(p.now()).toBe(12_500);
+		expect(p.rateNow()).toBe(0);
+		await p.play();
+		expect(p.rateNow()).toBe(1);
+		expect(p.canPlay('audio/flac')).toBe(true);
+		expect(p.canPlay('audio/x-ape')).toBe(false);
+		expect(p.canPlay('')).toBe(false);
+	});
+
+	it('reports stalls while playing, except right after a load or a seek', async () => {
+		let now = 0;
+		const a2 = new FakeAudio();
+		const p2 = webPlayer({ audio: a2 as unknown as HTMLAudioElement, resign, nowFn: () => now });
+		const stall = vi.fn();
+		const ready = vi.fn();
+		p2.onStall(stall);
+		p2.onPlaying(ready);
+		await p2.load(URL1, 0, undefined, 600);
+		a2.ready();
+		await p2.play();
+		a2.fire('playing');
+		expect(ready).toHaveBeenCalledTimes(1);
+		now = 1000;
+		a2.fire('waiting'); // the stream is starting
+		expect(stall).not.toHaveBeenCalled();
+		now = 5000;
+		a2.fire('waiting');
+		expect(stall).toHaveBeenCalledTimes(1);
+		await p2.seek(60_000);
+		now = 6000;
+		a2.fire('waiting'); // seeking
+		expect(stall).toHaveBeenCalledTimes(1);
+		await p2.pause();
+		now = 9000;
+		a2.fire('waiting'); // not playing
+		expect(stall).toHaveBeenCalledTimes(1);
 	});
 });

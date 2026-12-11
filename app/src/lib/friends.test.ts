@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ApiError } from './apierror';
-import { sharingOff, timeAgo, tintFor } from './friends';
+import { AVATAR_TONES, sharingOff, sinceLabel, timeAgo, tintFor } from './friends';
 
 describe('friends helpers', () => {
 	it('formats time ago', () => {
@@ -19,5 +19,7 @@ describe('friends helpers', () => {
 	});
 	it('picks a stable tint', () => {
 		expect(tintFor('ana')).toBe(tintFor('ana'));
+		expect(AVATAR_TONES).toContain(tintFor('bob'));
+		expect(sinceLabel(Date.UTC(2026, 2, 15) / 1000)).toBe('March 2026');
 	});
 });

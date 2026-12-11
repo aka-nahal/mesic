@@ -3,7 +3,7 @@
 	import { toastError } from '$lib/toast.svelte';
 	import Icon from './Icon.svelte';
 	// 1-5 star rating of a track; tapping the current rating clears it.
-	let { trackId }: { trackId: number } = $props();
+	let { trackId, size = 18 }: { trackId: number; size?: number } = $props();
 	let rating = $state(0);
 	$effect(() => {
 		const id = trackId;
@@ -20,8 +20,10 @@
 	}
 </script>
 
-<div class="flex" role="radiogroup" aria-label="Rating">
+<div class="flex items-center" role="radiogroup" aria-label="Rating">
 	{#each [1, 2, 3, 4, 5] as n (n)}
-		<button role="radio" aria-checked={rating === n} aria-label="{n} star{n > 1 ? 's' : ''}" onclick={() => rate(n)} class="p-0.5 {n <= rating ? 'text-primary' : 'text-logo/60'}"><Icon name="star" size={20} /></button>
+		<button type="button" role="radio" aria-checked={rating === n} aria-label="{n} star{n > 1 ? 's' : ''}" onclick={() => rate(n)} class="press rounded-full p-[3px] transition-colors {n <= rating ? 'text-accent-strong' : 'text-fg-3 hover:text-fg-2'}">
+			<Icon name={n <= rating ? 'star-fill' : 'star'} {size} />
+		</button>
 	{/each}
 </div>

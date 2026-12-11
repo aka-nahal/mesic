@@ -1,12 +1,23 @@
-// Playback controller around the browser engine: queue, preload, play reports, resume, sleep timer.
+// Playback controller around the browser engine: queue, preload, play reports, resume, sleep
+// timer, and the streaming quality (tier per network, mid-song switches, Auto's step-down).
 import { api } from './api';
 import { autoplayAfter } from './discovery';
 import { createPlayer, nextLoadToken, type MediaKey, type Player } from './player';
 import { preloadKey } from './player/gapless';
+import { codecMime, fromStream, type StreamQuality, type Tier } from './quality';
+import { onSwitch, plan, quality, reportStall, watchNetwork } from './quality.svelte';
 import * as Q from './queue';
-import { settings, streamTier } from './settings.svelte';
+import { persistSettings, settings } from './settings.svelte';
 import { load, save } from './store';
-import type { Id, Track } from './types';
+import { errorText } from './toast.svelte';
+import type { Id, PlayFrom, StreamUrl, Track } from './types';
+
+/** A stream URL plus what it plays. */
+interface Resolved {
+	url: string;
+	exp: number;
+	quality: StreamQuality;
+}
 
 const PRELOAD_MS = 10_000;
 const SKIP_MS = 30_000;
@@ -21,11 +32,16 @@ class Playback {
 	error = $state('');
 	/** Pause at this Date.now(), or at the end of the current track. */
 	sleep = $state<number | 'track' | null>(null);
+	/** Where the queue was started from ("PLAYING FROM ALBUM"); null when unknown. */
+	from = $state<PlayFrom | null>(null);
+	/** The stream is loading or ran dry while it should play. */
+	buffering = $state(false);
 	current = $derived(Q.current(this.q));
 
 	private player: Player | null = null;
 	private autoplayBusy = false;
-	private preloaded = new Map<Id, { url: string; exp: number }>();
+	/** Stream URLs fetched ahead, by `id:tier` (a tier change makes them useless). */
+	private preloaded = new Map<string, Resolved | null>();
 	/** What the engine has preloaded (see preloadKey); '-' forces a refresh after a load. */
 	private preloadedNext = '-';
 	private listened = 0;
@@ -37,25 +53,45 @@ class Playback {
 	private loadSeq = 0;
 	/** The queue ran out (or its playing track was removed): playback is stopped on `current`. */
 	private stopped = false;
+	/** A track load in flight: whether it will play (null when no load is pending). */
+	private pending: { autoplay: boolean; startMs: number } | null = null;
 
 	async init() {
 		if (this.player) return;
 		const p = (this.player = createPlayer());
 		p.onTimeUpdate((ms) => this.tick(ms));
 		p.onEnded(() => this.ended());
-		p.onError((m) => {
+		p.onError((m, code) => {
+			// An original this browser can't decode: play High instead.
+			if (code === 4 && quality.current?.tier === 'original' && !quality.current.unplayable) {
+				void this.switchTier({ unplayable: quality.current.codec });
+				return;
+			}
 			this.error = m;
 			this.playing = false;
+			this.buffering = false;
+			quality.switching = false;
 		});
+		p.onStall(() => {
+			this.buffering = true;
+			reportStall();
+		});
+		p.onPlaying(() => {
+			this.buffering = false;
+			quality.switching = false;
+		});
+		onSwitch(() => void this.switchTier());
+		watchNetwork();
 		await p.setVolume(settings.volume);
 		// OS media controls (Media Session actions).
 		p.onMediaKey((k) => this.mediaKey(k));
 		p.onPausedExternally(() => (this.playing = false));
 		// Resume where we left off (paused).
-		const r = load('mesic.resume', { tracks: [] as Track[], index: -1, pos: 0, repeat: 'off' as Q.Repeat });
+		const r = load('mesic.resume', { tracks: [] as Track[], index: -1, pos: 0, repeat: 'off' as Q.Repeat, from: null as PlayFrom | null });
 		if (r.tracks.length && r.index >= 0) {
 			Q.setTracks(this.q, r.tracks, Math.min(r.index, r.tracks.length - 1));
 			this.q.repeat = r.repeat;
+			this.from = r.from && typeof r.from === 'object' && typeof r.from.title === 'string' ? r.from : null;
 			await this.loadCurrent(r.pos, false).catch(() => {});
 		}
 	}
@@ -70,10 +106,12 @@ class Playback {
 	}
 
 	// ---------- queue actions ----------
-	playTracks(tracks: Track[], start = 0, shuffle = false) {
+	/** Replace the queue with `tracks` and play from `start`; `from` names where they came from. */
+	playTracks(tracks: Track[], start = 0, shuffle = false, from: PlayFrom | null = null) {
 		this.report(false);
 		Q.setTracks(this.q, tracks, start, shuffle);
 		this.shuffle = shuffle;
+		this.from = from;
 		return this.loadCurrent(0, true);
 	}
 	playNext(tracks: Track[]) {
@@ -130,8 +168,10 @@ class Playback {
 			await this.loadCurrent(0, true);
 			return;
 		}
-		if (this.playing) await this.player.pause();
-		else await this.player.play();
+		if (this.playing) {
+			await this.player.pause();
+			this.buffering = false;
+		} else await this.player.play();
 		this.playing = !this.playing;
 	}
 	next() {
@@ -154,17 +194,81 @@ class Playback {
 		await this.player?.setRate(r);
 	}
 	async setVolume(v: number) {
-		settings.volume = v;
-		await this.player?.setVolume(v);
+		settings.volume = Math.min(1, Math.max(0, v));
+		await this.player?.setVolume(settings.volume);
+		clearTimeout(this.volumeSave);
+		this.volumeSave = setTimeout(() => persistSettings(), 400);
+	}
+	private volumeSave: ReturnType<typeof setTimeout> | undefined;
+
+	/** Volume 0–1 (saved in settings). */
+	get volume() {
+		return settings.volume;
+	}
+
+	/** Position of the audio element right now in ms (the visualizer's clock). */
+	clockMs(): number {
+		return this.player?.now() ?? this.positionMs;
+	}
+	/** Playback rate right now (0 while paused). */
+	rateNow(): number {
+		return this.player?.rateNow() ?? 0;
+	}
+
+	/**
+	 * Mid-song quality switch: the current track again at the planned tier, from where it is,
+	 * keeping the play state. `unplayable` names a codec this browser can't play (High instead).
+	 */
+	async switchTier(o: { unplayable?: string } = {}) {
+		const t = this.current;
+		const p = this.player;
+		if (!t || !p || this.stopped) return;
+		const seq = (this.loadSeq = nextLoadToken());
+		this.preloaded.clear();
+		this.preloadedNext = '-';
+		// A track still loading (this switch replaces that load): its start and its play intent.
+		const loading = this.pending;
+		this.pending = null;
+		const resume = loading ? loading.autoplay : this.playing;
+		const at = () => (loading ? loading.startMs : p.now() || this.positionMs);
+		quality.switching = true;
+		try {
+			const r = await this.resolve(t, o.unplayable);
+			if (seq !== this.loadSeq) return;
+			// The server streams a tier it hasn't built yet without Range support, so the new stream
+			// could only start from 0:00. Have it built first (a ranged request waits for the file);
+			// the old stream keeps playing meanwhile.
+			if (at() > 1000) await p.preload(r.url).catch(() => {});
+			if (seq !== this.loadSeq) return;
+			this.error = '';
+			await p.load(r.url, at(), this.meta(t), seq);
+			if (seq !== this.loadSeq) return;
+			quality.current = r.quality;
+			if (this.rate !== 1) await p.setRate(this.rate);
+			if (resume) await p.play();
+			else {
+				if (this.playing) await p.pause();
+				quality.switching = false;
+				this.buffering = false;
+			}
+			this.playing = resume;
+		} catch (e) {
+			if (seq !== this.loadSeq) return;
+			quality.switching = false;
+			this.error = errorText(e);
+			this.playing = false;
+			this.buffering = false;
+		}
 	}
 
 	/** Fetch the next track's stream URL ahead of time, so the switch needs no request. */
 	private prefetch(t: Track) {
-		if (this.preloaded.has(t.id)) return;
-		this.preloaded.set(t.id, { url: '', exp: 0 });
-		api.streamUrl(t.id, streamTier())
-			.then((s) => this.preloaded.set(t.id, { url: s.url, exp: toMs(s.expires_at) }))
-			.catch(() => this.preloaded.delete(t.id));
+		const key = `${t.id}:${plan().tier}`;
+		if (this.preloaded.has(key)) return;
+		this.preloaded.set(key, null);
+		this.resolve(t)
+			.then((r) => this.preloaded.set(key, r))
+			.catch(() => this.preloaded.delete(key));
 	}
 	setSleep(minutes: number | 'track' | null) {
 		clearTimeout(this.sleepTimer);
@@ -190,19 +294,42 @@ class Playback {
 		this.preloadedNext = key;
 		if (!key || !next) return void p.preload(null).catch(() => {});
 		void (async () => {
-			const url = await this.url(next, true);
-			if (this.preloadedNext === key) await p.preload(url, next.gain_db);
+			const r = await this.url(next, true);
+			if (this.preloadedNext === key) await p.preload(r.url, next.gain_db);
 		})().catch(() => {});
 	}
 
 	/** `keep`: remember a fetched stream URL so the later load() uses the very same URL. */
-	private async url(t: Track, keep = false) {
-		const hit = this.preloaded.get(t.id);
-		if (!keep) this.preloaded.delete(t.id);
-		if (hit && hit.exp - Date.now() > 30_000) return hit.url;
-		const s = await api.streamUrl(t.id, streamTier());
-		if (keep) this.preloaded.set(t.id, { url: s.url, exp: toMs(s.expires_at) });
-		return s.url;
+	private async url(t: Track, keep = false): Promise<Resolved> {
+		const key = `${t.id}:${plan().tier}`;
+		const hit = this.preloaded.get(key);
+		if (!keep) this.preloaded.delete(key);
+		if (hit && hit.exp - Date.now() > 30_000) return hit;
+		const r = await this.resolve(t);
+		if (keep) this.preloaded.set(key, r);
+		return r;
+	}
+
+	/**
+	 * Stream URL for `t` at the planned tier. An original in a format this browser can't play
+	 * (or `unplayable`, after a decode error) is asked for again at High.
+	 */
+	private async resolve(t: Track, unplayable?: string): Promise<Resolved> {
+		const pl = plan();
+		let tier: Tier = unplayable && pl.tier === 'original' ? 'high' : pl.tier;
+		let s: StreamUrl = await api.streamUrl(t.id, tier);
+		let bad = unplayable;
+		if (!bad && tier === 'original' && s.codec && this.player && !this.player.canPlay(codecMime(s.codec))) {
+			bad = s.codec;
+			tier = 'high';
+			s = await api.streamUrl(t.id, tier);
+		}
+		const flags = bad ? { ...pl.flags, unplayable: bad } : pl.flags;
+		return { url: s.url, exp: toMs(s.expires_at), quality: fromStream(s, tier, pl.choice, pl.network, flags) };
+	}
+
+	private meta(t: Track) {
+		return { title: t.title, artist: t.artist, album: t.album, gainDb: t.gain_db, coverId: t.cover_id };
 	}
 
 	private async loadCurrent(startMs: number, autoplay: boolean) {
@@ -216,20 +343,30 @@ class Playback {
 		this.positionMs = this.lastPos = startMs;
 		this.listened = 0;
 		this.startedAt = Date.now();
+		this.buffering = autoplay;
+		quality.switching = false;
 		this.persist();
+		const pending = (this.pending = { autoplay, startMs });
+		const done = () => {
+			if (this.pending === pending) this.pending = null;
+		};
 		try {
-			const url = await this.url(t);
-			if (seq !== this.loadSeq) return;
-			await this.player.load(url, startMs, { title: t.title, artist: t.artist, album: t.album, gainDb: t.gain_db, coverId: t.cover_id }, seq);
-			if (seq !== this.loadSeq) return;
+			const r = await this.url(t);
+			if (seq !== this.loadSeq) return done();
+			await this.player.load(r.url, startMs, this.meta(t), seq);
+			if (seq !== this.loadSeq) return done();
+			done();
+			quality.current = r.quality;
 			if (this.rate !== 1) await this.player.setRate(this.rate);
 			if (autoplay) await this.player.play();
 			else if (this.playing) await this.player.pause();
 			this.playing = autoplay;
 		} catch (e) {
+			done();
 			if (seq !== this.loadSeq) return;
-			this.error = String(e);
+			this.error = errorText(e);
 			this.playing = false;
+			this.buffering = false;
 		}
 	}
 
@@ -240,10 +377,12 @@ class Playback {
 		this.listened = 0;
 		const was = this.playing;
 		this.playing = false;
+		this.buffering = false;
 		if (was) await this.player?.pause().catch(() => {});
 	}
 
 	private tick(ms: number) {
+		if (this.buffering && this.playing && ms !== this.lastPos) this.buffering = false;
 		const d = ms - this.lastPos;
 		if (d > 0 && d < 2000) this.listened += d;
 		this.lastPos = this.positionMs = ms;
@@ -296,7 +435,7 @@ class Playback {
 
 	private persist() {
 		this.lastSave = Date.now();
-		save('mesic.resume', { tracks: this.q.items.map((i) => i.track), index: this.q.index, pos: Math.round(this.positionMs), repeat: this.q.repeat });
+		save('mesic.resume', { tracks: this.q.items.map((i) => i.track), index: this.q.index, pos: Math.round(this.positionMs), repeat: this.q.repeat, from: this.from });
 	}
 }
 

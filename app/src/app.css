@@ -1,9 +1,11 @@
 @import 'tailwindcss';
 
-/* Mesic's light pink look, shared with the landing page and the admin panel
-   (landing/public/style.css, crates/server/assets/admin.css).
-   Contrast: small pink text uses pink-text (never primary); white text only on primary or sea;
-   on tint use sea or ink. */
+/* Mesic web player design tokens. Same values as the app (client/lib/core/theme/tokens.dart,
+   app_theme.dart): dark first, light and true black as options. Every colour is a CSS variable
+   set per theme on [data-theme], exposed to Tailwind below, so `bg-surface text-fg-2` follow the
+   theme with no dark: variants. A subtree can force a theme with its own data-theme attribute.
+   Contrast rules: small accent text and icons use accent-strong (never accent); white text only on
+   accent. */
 @font-face {
 	font-family: 'Figtree';
 	src: url('/fonts/figtree-latin.woff2') format('woff2');
@@ -12,142 +14,685 @@
 	font-display: swap;
 }
 
+/* Palette colours from the current artwork (lib/palette.ts). Registered so they cross-fade, even
+   inside gradients. Initial values are the brand palette (dark). */
+@property --pal-backdrop {
+	syntax: '<color>';
+	inherits: true;
+	initial-value: #701f3b;
+}
+@property --pal-deep {
+	syntax: '<color>';
+	inherits: true;
+	initial-value: #201354;
+}
+@property --pal-glow {
+	syntax: '<color>';
+	inherits: true;
+	initial-value: #c23768;
+}
+@property --pal-accent {
+	syntax: '<color>';
+	inherits: true;
+	initial-value: #ffa9be;
+}
+@property --pal-on-accent {
+	syntax: '<color>';
+	inherits: true;
+	initial-value: #32101a;
+}
+
+:root,
+[data-theme='dark'] {
+	--m-bg: #09090b;
+	--m-surface: #131316;
+	--m-raised: #1a1a1e;
+	--m-high: #26262b;
+	--m-overlay: rgb(0 0 0 / 0.7);
+	--m-line: rgb(255 255 255 / 0.1);
+	--m-fg: #f7f6f8;
+	--m-fg-2: #a9a6ae;
+	--m-fg-3: #85838a; /* the app has #6e6b74: lifted to 4.5:1 on raised surfaces (WCAG AA for small text) */
+	--m-accent: #d42a6c;
+	--m-accent-strong: #e0558a;
+	--m-on-accent: #ffffff;
+	--m-accent-soft: rgb(212 42 108 / 0.2);
+	--m-ok: #2fbf6a;
+	--m-warn: #f0b400;
+	--m-bad: #f0475b;
+	--m-shimmer: #17171a;
+	--m-shimmer-hi: #26262b;
+	--m-shadow-card: 0 12px 24px -8px rgb(0 0 0 / 0.18);
+	--m-shadow-art: 0 24px 40px -12px rgb(0 0 0 / 0.45), 0 30px 60px -20px var(--art-tint, rgb(212 42 108 / 0.25));
+	--m-shadow-bar: 0 -6px 30px -10px rgb(0 0 0 / 0.4);
+	--m-shadow-float: 0 16px 32px -8px rgb(0 0 0 / 0.5);
+	color-scheme: dark;
+}
+[data-theme='dark'][data-black] {
+	--m-bg: #000000;
+	--m-surface: #0e0e10;
+	--m-raised: #151518;
+}
+[data-theme='light'] {
+	--m-bg: #fbfafb;
+	--m-surface: #ffffff;
+	--m-raised: #ffffff;
+	--m-high: #f1eef1;
+	--m-overlay: rgb(20 10 16 / 0.4);
+	--m-line: rgb(20 10 16 / 0.08);
+	--m-fg: #1a1016;
+	--m-fg-2: #6a5d65;
+	--m-fg-3: #7c7077; /* the app has #a0949b: darkened to 4.5:1 on the page (WCAG AA) */
+	--m-accent: #d42a6c;
+	--m-accent-strong: #b01e58;
+	--m-on-accent: #ffffff;
+	--m-accent-soft: rgb(212 42 108 / 0.12);
+	--m-ok: #1f7a44;
+	--m-warn: #8a6400;
+	--m-bad: #b3261e;
+	--m-shimmer: #efebee;
+	--m-shimmer-hi: #faf8fa;
+	--m-shadow-card: 0 12px 24px -8px rgb(0 0 0 / 0.09);
+	--m-shadow-art: 0 24px 40px -12px rgb(0 0 0 / 0.22), 0 30px 60px -20px var(--art-tint, rgb(212 42 108 / 0.13));
+	--m-shadow-bar: 0 -6px 30px -10px rgb(0 0 0 / 0.2);
+	--m-shadow-float: 0 16px 32px -8px rgb(0 0 0 / 0.25);
+	color-scheme: light;
+}
+
+@theme inline {
+	--color-bg: var(--m-bg);
+	--color-surface: var(--m-surface);
+	--color-raised: var(--m-raised);
+	--color-high: var(--m-high);
+	--color-overlay: var(--m-overlay);
+	--color-line: var(--m-line);
+	--color-fg: var(--m-fg);
+	--color-fg-2: var(--m-fg-2);
+	--color-fg-3: var(--m-fg-3);
+	--color-accent: var(--m-accent);
+	--color-accent-strong: var(--m-accent-strong);
+	--color-on-accent: var(--m-on-accent);
+	--color-accent-soft: var(--m-accent-soft);
+	--color-ok: var(--m-ok);
+	--color-warn: var(--m-warn);
+	--color-bad: var(--m-bad);
+	--color-shimmer: var(--m-shimmer);
+	--color-shimmer-hi: var(--m-shimmer-hi);
+	/* Artwork palette (lib/palette.ts sets these on <html> for the playing track; heroes set their own). */
+	--color-pal-backdrop: var(--pal-backdrop);
+	--color-pal-deep: var(--pal-deep);
+	--color-pal-glow: var(--pal-glow);
+	--color-pal-accent: var(--pal-accent);
+	--color-pal-on-accent: var(--pal-on-accent);
+
+	--shadow-card: var(--m-shadow-card);
+	--shadow-art: var(--m-shadow-art);
+	--shadow-bar: var(--m-shadow-bar);
+	--shadow-float: var(--m-shadow-float);
+
+	/* legacy: do not use (old names, kept until every page moves over) */
+	--color-primary: var(--m-accent);
+	--color-pink-text: var(--m-accent-strong);
+	--color-sea: var(--m-accent-strong);
+	--color-hot: var(--m-accent-strong);
+	--color-logo: var(--m-accent);
+	--color-tint: var(--m-accent-soft);
+	--color-mist: var(--m-high);
+	--color-frost: var(--m-bg);
+	--color-peach-2: var(--m-high);
+	--color-ink: var(--m-fg);
+	--color-muted: var(--m-fg-2);
+	--color-field-line: var(--m-accent);
+	--color-ok-soft: color-mix(in srgb, var(--m-ok) 16%, transparent);
+	--color-warn-soft: color-mix(in srgb, var(--m-warn) 16%, transparent);
+	--color-bad-soft: color-mix(in srgb, var(--m-bad) 16%, transparent);
+	--color-ok-dot: var(--m-ok);
+	--color-warn-dot: var(--m-warn);
+	--color-bad-dot: var(--m-bad);
+	--shadow-pink: var(--m-shadow-card);
+	--shadow-pink-lg: var(--m-shadow-art);
+}
+
 @theme {
 	--font-sans: 'Figtree', -apple-system, 'Helvetica Neue', 'Segoe UI', system-ui, sans-serif;
 
-	--color-primary: #d42a6c;
-	--color-pink-text: #c0215e;
-	--color-sea: #b01e58;
-	--color-hot: #e0558a;
-	--color-tint: #fbd7e5;
-	--color-mist: #fdeaf2;
-	--color-frost: #fef3f7;
-	--color-peach: #ffd3bf;
-	--color-peach-2: #ffe6da;
-	--color-logo: #f28db5;
-	--color-ink: #33121f;
-	--color-muted: #6f5560;
-	--color-line: #f9dce8;
-	--color-field-line: #cf4f82;
-	--color-ok: #1f7a44;
-	--color-ok-soft: #e3f7ea;
-	--color-ok-dot: #2fbf6a;
-	--color-warn: #8a6400;
-	--color-warn-soft: #fff3c4;
-	--color-warn-dot: #f0b400;
-	--color-bad: #b3261e;
-	--color-bad-soft: #ffe5e8;
-	--color-bad-dot: #f0475b;
+	/* Brand colours, the same in every theme. */
+	--color-violet: #7b5cff;
+	--color-peach: #ffb199;
+	--color-lime: #a6e33f;
 
+	/* Type scale (app MesicText). `text-headline` sets size, line height, tracking and weight. */
+	--text-display: 56px;
+	--text-display--line-height: 1;
+	--text-display--letter-spacing: -2px;
+	--text-display--font-weight: 900;
+	--text-headline-lg: 40px;
+	--text-headline-lg--line-height: 1.05;
+	--text-headline-lg--letter-spacing: -1.2px;
+	--text-headline-lg--font-weight: 800;
+	--text-headline: 28px;
+	--text-headline--line-height: 1.15;
+	--text-headline--letter-spacing: -0.7px;
+	--text-headline--font-weight: 800;
+	--text-title-lg: 22px;
+	--text-title-lg--line-height: 1.2;
+	--text-title-lg--letter-spacing: -0.4px;
+	--text-title-lg--font-weight: 700;
+	--text-title: 16px;
+	--text-title--line-height: 1.25;
+	--text-title--letter-spacing: -0.1px;
+	--text-title--font-weight: 700;
+	--text-body: 15px;
+	--text-body--line-height: 1.4;
+	--text-body--font-weight: 500;
+	--text-body-strong: 15px;
+	--text-body-strong--line-height: 1.25;
+	--text-body-strong--letter-spacing: -0.1px;
+	--text-body-strong--font-weight: 600;
+	--text-body-sm: 13px;
+	--text-body-sm--line-height: 1.3;
+	--text-body-sm--font-weight: 500;
+	--text-label: 13px;
+	--text-label--line-height: 1.25;
+	--text-label--letter-spacing: 0.1px;
+	--text-label--font-weight: 600;
+	--text-caption: 12px;
+	--text-caption--line-height: 1.25;
+	--text-caption--font-weight: 500;
+	--text-overline: 11px;
+	--text-overline--line-height: 1.25;
+	--text-overline--letter-spacing: 1.4px;
+	--text-overline--font-weight: 700;
+
+	/* Radii (app Radii). */
+	--radius-xs: 6px;
+	--radius-sm: 10px;
+	--radius-md: 14px;
+	--radius-lg: 20px;
+	--radius-xl: 28px;
+	--radius-art-sm: 6px;
+	--radius-art: 12px;
+	--radius-art-hero: 18px;
+	/* legacy: do not use */
 	--radius-card: 20px;
-	--shadow-pink: 0 18px 40px -30px rgba(212, 42, 108, 0.5);
-	--shadow-pink-lg: 0 28px 56px -32px rgba(212, 42, 108, 0.65);
+
+	/* Motion (app Motion). */
+	--ease-emphasized: cubic-bezier(0.2, 0, 0, 1);
+	--ease-soft: cubic-bezier(0.22, 1, 0.36, 1);
+	--ease-standard: cubic-bezier(0.65, 0, 0.35, 1);
+	/* legacy: do not use */
 	--ease-out-soft: cubic-bezier(0.22, 1, 0.36, 1);
+
+	/* Shell breakpoints (app Breakpoints): `desk:` sidebar shell, `wide:` roomier panels. */
+	--breakpoint-desk: 900px;
+	--breakpoint-wide: 1280px;
+}
+
+:root {
+	--dur-instant: 90ms;
+	--dur-fast: 160ms;
+	--dur-medium: 280ms;
+	--dur-slow: 450ms;
+	--dur-colour: 900ms;
+	--grad-signature: linear-gradient(135deg, #ff6a8e 0%, #d42a6c 50%, #6b2bd9 100%);
+	/* Height of the bottom dock (mini player + tab bar, or the player bar); the layout keeps it current. */
+	--dock-h: 0px;
 }
 
 @layer base {
-	:root {
-		color-scheme: light;
-		/* Height of the narrow-screen dock (mini player + tab bar); the layout keeps it current. */
-		--dock-h: 0px;
+	html {
+		font-size: 16px;
+		background: #09090b;
+		transition:
+			--pal-backdrop var(--dur-colour) var(--ease-standard),
+			--pal-deep var(--dur-colour) var(--ease-standard),
+			--pal-glow var(--dur-colour) var(--ease-standard),
+			--pal-accent var(--dur-colour) var(--ease-standard),
+			--pal-on-accent var(--dur-colour) var(--ease-standard);
 	}
 	html,
 	body {
-		background: var(--color-frost);
-		color: var(--color-ink);
+		background: var(--m-bg);
+		color: var(--m-fg);
 		overscroll-behavior: none;
 	}
 	body {
 		padding-top: env(safe-area-inset-top);
 		font-family: var(--font-sans);
+		font-size: 15px;
+		line-height: 1.4;
+		font-weight: 500;
 		-webkit-font-smoothing: antialiased;
+		-moz-osx-font-smoothing: grayscale;
 		-webkit-tap-highlight-color: transparent;
 	}
 	::selection {
-		background: var(--color-tint);
-		color: var(--color-ink);
+		background: rgb(212 42 108 / 0.35);
 	}
 	::placeholder {
-		color: var(--color-muted);
+		color: var(--m-fg-3);
 		opacity: 1;
 	}
 	:focus-visible {
-		outline: 3px solid var(--color-primary);
+		outline: 2px solid var(--m-accent);
 		outline-offset: 2px;
-		border-radius: 6px;
 	}
-	button:focus-visible {
-		border-radius: 12px;
+	button,
+	[role='button'] {
+		cursor: pointer;
+	}
+	button:disabled {
+		cursor: default;
 	}
 
-	/* pink scrollbars */
+	/* Thin scrollbars: an fg-tinted pill on a transparent track. */
 	* {
 		scrollbar-width: thin;
-		scrollbar-color: var(--color-tint) transparent;
+		scrollbar-color: color-mix(in srgb, var(--m-fg) 22%, transparent) transparent;
 	}
 	::-webkit-scrollbar {
-		width: 10px;
-		height: 10px;
+		width: 6px;
+		height: 6px;
 	}
 	::-webkit-scrollbar-track {
 		background: transparent;
 	}
 	::-webkit-scrollbar-thumb {
-		background: var(--color-tint);
-		border: 3px solid transparent;
+		background: color-mix(in srgb, var(--m-fg) 22%, transparent);
 		border-radius: 999px;
-		background-clip: padding-box;
-	}
-	::-webkit-scrollbar-thumb:hover {
-		background-color: var(--color-logo);
 	}
 
-	/* Inputs: the admin's field outline. */
-	input[type='text'],
-	input[type='search'],
-	input[type='password'],
-	input[type='url'],
-	input[type='number'],
-	input[type='email'],
-	input:not([type]),
-	select,
-	textarea {
-		border: 1.5px solid var(--color-line);
-		background-color: #fff;
-		color: var(--color-ink);
-		transition: border-color 0.2s;
-	}
-	input[type='text']:hover,
-	input[type='search']:hover,
-	input[type='password']:hover,
-	input[type='url']:hover,
-	input[type='number']:hover,
-	input[type='email']:hover,
-	input:not([type]):hover,
-	select:hover,
-	textarea:hover,
-	input[type='text']:focus,
-	input[type='search']:focus,
-	input[type='password']:focus,
-	input[type='url']:focus,
-	input[type='number']:focus,
-	input[type='email']:focus,
-	input:not([type]):focus,
-	select:focus,
-	textarea:focus {
-		border-color: var(--color-field-line);
-	}
 	input[type='range'],
 	input[type='checkbox'],
 	input[type='radio'] {
-		accent-color: var(--color-primary);
+		accent-color: var(--m-accent);
+	}
+	/* legacy: do not use. Old pages' bare inputs get the new field look until they move to .field. */
+	input[type='text']:not(.field),
+	input[type='search']:not(.field),
+	input[type='password']:not(.field),
+	input[type='url']:not(.field),
+	input[type='number']:not(.field),
+	input:not([type]):not(.field),
+	select:not(.field),
+	textarea:not(.field) {
+		background-color: var(--m-high);
+		color: var(--m-fg);
+		border: 1px solid transparent;
 	}
 }
 
 @layer components {
-	/* Display headings: the landing's heavy, tight type. */
+	/* ---------- type helpers ---------- */
+	/* Not ".overline": Tailwind has an `overline` (text-decoration) utility of that name. */
+	.eyebrow {
+		font-size: var(--text-overline);
+		line-height: var(--text-overline--line-height);
+		letter-spacing: var(--text-overline--letter-spacing);
+		font-weight: 700;
+		text-transform: uppercase;
+		color: var(--m-fg-2);
+	}
+	.numeric {
+		font-size: 12px;
+		font-weight: 600;
+		font-variant-numeric: tabular-nums;
+		color: var(--m-fg-2);
+	}
+	.hero-title {
+		font-size: clamp(2.25rem, 1rem + 3.6vw, 3.5rem);
+		font-weight: 900;
+		letter-spacing: -0.035em;
+		line-height: 1.02;
+	}
+	/* Phones in landscape: keep content out from under the notch and the rounded corners. */
+	.gutter {
+		padding-left: max(16px, env(safe-area-inset-left));
+		padding-right: max(16px, env(safe-area-inset-right));
+	}
+	@media (min-width: 900px) {
+		.gutter {
+			padding-left: max(32px, env(safe-area-inset-left));
+			padding-right: max(32px, env(safe-area-inset-right));
+		}
+	}
+	.press {
+		transition: transform var(--dur-instant) var(--ease-emphasized);
+	}
+	.press:active:not(:disabled) {
+		transform: scale(0.96);
+	}
+
+	/* ---------- buttons ---------- */
+	.btn {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		gap: 8px;
+		height: 44px;
+		padding-inline: 20px;
+		border-radius: 999px;
+		font-size: 14px;
+		font-weight: 700;
+		letter-spacing: 0.1px;
+		white-space: nowrap;
+		transition:
+			background-color var(--dur-fast),
+			color var(--dur-fast),
+			filter var(--dur-fast),
+			transform var(--dur-instant) var(--ease-emphasized);
+	}
+	.btn:active:not(:disabled) {
+		transform: scale(0.96);
+	}
+	.btn:disabled {
+		opacity: 0.45;
+	}
+	.btn-primary {
+		background: var(--m-accent);
+		color: var(--m-on-accent);
+	}
+	.btn-primary:hover:not(:disabled) {
+		filter: brightness(1.08);
+	}
+	.btn-secondary {
+		background: var(--m-high);
+		color: var(--m-fg);
+	}
+	.btn-secondary:hover:not(:disabled) {
+		background: color-mix(in srgb, var(--m-fg) 10%, var(--m-high));
+	}
+	.btn-ghost {
+		background: transparent;
+		color: var(--m-fg);
+		box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--m-fg) 30%, transparent);
+	}
+	.btn-ghost:hover:not(:disabled) {
+		background: color-mix(in srgb, var(--m-fg) 8%, transparent);
+	}
+	.btn-danger {
+		background: transparent;
+		color: var(--m-bad);
+	}
+	.btn-danger:hover:not(:disabled) {
+		background: color-mix(in srgb, var(--m-bad) 12%, transparent);
+	}
+
+	.icon-btn {
+		position: relative;
+		display: inline-grid;
+		place-items: center;
+		flex-shrink: 0;
+		width: 40px;
+		height: 40px;
+		border-radius: 999px;
+		color: var(--m-fg-2);
+		transition:
+			background-color var(--dur-fast),
+			color var(--dur-fast),
+			transform var(--dur-instant) var(--ease-emphasized);
+	}
+	.icon-btn-sm {
+		width: 34px;
+		height: 34px;
+	}
+	.icon-btn-lg {
+		width: 48px;
+		height: 48px;
+	}
+	.icon-btn:hover:not(:disabled) {
+		color: var(--m-fg);
+		background: color-mix(in srgb, var(--m-fg) 8%, transparent);
+	}
+	.icon-btn:active:not(:disabled) {
+		transform: scale(0.92);
+	}
+	.icon-btn:disabled {
+		opacity: 0.35;
+	}
+	/* Active toggles (shuffle, repeat, lyrics): accent icon with a dot under it. */
+	.icon-btn[aria-pressed='true'] {
+		color: var(--m-accent-strong);
+	}
+	.icon-btn[aria-pressed='true']::after {
+		content: '';
+		position: absolute;
+		bottom: 1px;
+		left: 50%;
+		width: 4px;
+		height: 4px;
+		margin-left: -2px;
+		border-radius: 999px;
+		background: var(--m-accent);
+	}
+
+	.play-btn {
+		display: inline-grid;
+		place-items: center;
+		flex-shrink: 0;
+		border-radius: 999px;
+		background: var(--m-fg);
+		color: var(--m-bg);
+		transition:
+			transform var(--dur-instant) var(--ease-emphasized),
+			filter var(--dur-fast);
+	}
+	.play-btn:hover:not(:disabled) {
+		transform: scale(1.04);
+	}
+	.play-btn:active:not(:disabled) {
+		transform: scale(0.96);
+	}
+	.play-btn-accent {
+		background: var(--m-accent);
+		color: var(--m-on-accent);
+		box-shadow: 0 10px 24px -10px rgb(212 42 108 / 0.7);
+	}
+
+	/* ---------- chips and tags ---------- */
+	.chip {
+		display: inline-flex;
+		align-items: center;
+		gap: 6px;
+		height: 32px;
+		padding-inline: 12px;
+		border-radius: 999px;
+		background: var(--m-high);
+		color: var(--m-fg-2);
+		font-size: 13px;
+		font-weight: 600;
+		letter-spacing: 0.1px;
+		white-space: nowrap;
+		transition:
+			background-color var(--dur-fast),
+			color var(--dur-fast);
+	}
+	.chip:hover {
+		color: var(--m-fg);
+	}
+	.chip[aria-pressed='true'],
+	.chip[aria-selected='true'],
+	.chip[aria-current='page'] {
+		background: var(--m-fg);
+		color: var(--m-bg);
+	}
+	/* Touch: small controls (34 px icon buttons, 32 px chips, `.hit` on links and dots) get an
+	   invisible 44 px hit area around them. ::after is the pressed dot, so this uses ::before. */
+	@media (pointer: coarse) {
+		.chip,
+		.hit {
+			position: relative;
+		}
+		.icon-btn::before,
+		.chip::before,
+		.hit::before {
+			content: '';
+			position: absolute;
+			top: 50%;
+			left: 50%;
+			width: max(100%, 44px);
+			height: max(100%, 44px);
+			transform: translate(-50%, -50%);
+		}
+	}
+	.tag {
+		display: inline-flex;
+		align-items: center;
+		height: 18px;
+		padding-inline: 6px;
+		border-radius: 4px;
+		font-size: 10px;
+		font-weight: 800;
+		letter-spacing: 0.9px;
+		line-height: 1;
+		text-transform: uppercase;
+		white-space: nowrap;
+		box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 45%, transparent);
+	}
+
+	/* ---------- surfaces ---------- */
+	.card {
+		background: var(--m-surface);
+		border: 1px solid var(--m-line);
+		border-radius: var(--radius-lg);
+	}
+	.list-card {
+		background: var(--m-surface);
+		border: 1px solid var(--m-line);
+		border-radius: var(--radius-lg);
+		overflow: hidden;
+	}
+	.list-card > * + * {
+		border-top: 1px solid var(--m-line);
+	}
+
+	/* ---------- form controls ---------- */
+	.field {
+		width: 100%;
+		background: var(--m-high);
+		color: var(--m-fg);
+		border: none;
+		border-radius: var(--radius-md);
+		padding: 14px 18px;
+		font-size: 15px;
+		font-weight: 500;
+		outline: none;
+		transition: box-shadow var(--dur-fast);
+	}
+	/* iOS zooms the page into a focused field under 16 px (and leaves it zoomed). */
+	@media (pointer: coarse) {
+		.field {
+			font-size: 16px;
+		}
+	}
+	.field:focus,
+	.field:focus-visible {
+		outline: none;
+		box-shadow: inset 0 0 0 1.6px var(--m-accent);
+	}
+	.field-error,
+	.field-error:focus {
+		box-shadow: inset 0 0 0 1.6px var(--m-bad);
+	}
+	.field:disabled {
+		opacity: 0.5;
+	}
+
+	/* On/off switch: <input type="checkbox" class="switch" role="switch">. */
+	.switch {
+		appearance: none;
+		position: relative;
+		flex-shrink: 0;
+		width: 44px;
+		height: 26px;
+		border-radius: 999px;
+		background: var(--m-high);
+		box-shadow: inset 0 0 0 1px var(--m-line);
+		cursor: pointer;
+		transition: background-color var(--dur-fast);
+	}
+	.switch::before {
+		content: '';
+		position: absolute;
+		top: 3px;
+		left: 3px;
+		width: 20px;
+		height: 20px;
+		border-radius: 999px;
+		background: #fff;
+		box-shadow: 0 2px 6px -2px rgb(0 0 0 / 0.45);
+		transition: transform var(--dur-medium) var(--ease-emphasized);
+	}
+	.switch:checked {
+		background: var(--m-accent);
+		box-shadow: none;
+	}
+	.switch:checked::before {
+		transform: translateX(18px);
+	}
+	.switch:disabled {
+		opacity: 0.45;
+		cursor: not-allowed;
+	}
+	.switch:focus-visible {
+		border-radius: 999px;
+	}
+
+	/* Segmented control (radio group or tablist). */
+	.seg {
+		display: inline-flex;
+		gap: 2px;
+		padding: 4px;
+		border-radius: 999px;
+		background: color-mix(in srgb, var(--m-fg) 6%, transparent);
+	}
+	.seg-option {
+		display: inline-flex;
+		flex: 1 1 0;
+		align-items: center;
+		justify-content: center;
+		gap: 6px;
+		min-height: 40px;
+		padding-inline: 16px;
+		border-radius: 999px;
+		color: var(--m-fg-2);
+		font-size: 14px;
+		font-weight: 700;
+		white-space: nowrap;
+		cursor: pointer;
+		transition:
+			background-color var(--dur-fast),
+			color var(--dur-fast);
+	}
+	.seg-option:hover {
+		color: var(--m-fg);
+	}
+	.seg-option[aria-selected='true'],
+	.seg-option[aria-checked='true'],
+	.seg-option:has(input:checked) {
+		background: var(--m-high);
+		color: var(--m-fg);
+		box-shadow: var(--m-shadow-card);
+	}
+	.seg-option:disabled,
+	.seg-option[aria-disabled='true'] {
+		opacity: 0.4;
+		cursor: default;
+	}
+	.seg-option:has(input:focus-visible) {
+		outline: 2px solid var(--m-accent);
+		outline-offset: 2px;
+	}
+
+	/* Loading placeholders. */
+	.skeleton {
+		background: linear-gradient(90deg, var(--m-shimmer) 0%, var(--m-shimmer-hi) 50%, var(--m-shimmer) 100%) 0 0 / 200% 100%;
+		animation: m-shimmer 1.2s linear infinite;
+	}
+
+	/* ---------- legacy: do not use (old helper classes) ---------- */
 	.h-display {
-		color: var(--color-primary);
+		color: var(--m-fg);
 		font-weight: 900;
 		letter-spacing: -0.04em;
 		line-height: 1;
@@ -160,79 +705,115 @@
 		border-radius: 999px;
 		font-weight: 700;
 		transition:
-			background-color 0.24s,
-			color 0.24s,
-			transform 0.25s var(--ease-out-soft);
+			background-color 0.2s,
+			color 0.2s;
 	}
 	.pill-primary {
-		background: var(--color-primary);
+		background: var(--m-accent);
 		color: #fff;
 	}
 	.pill-primary:hover:not(:disabled) {
-		background: var(--color-sea);
+		filter: brightness(1.08);
 	}
 	.pill-ghost {
-		background: var(--color-mist);
-		color: var(--color-pink-text);
+		background: var(--m-high);
+		color: var(--m-fg);
 	}
 	.pill-ghost:hover:not(:disabled) {
-		background: var(--color-tint);
-		color: var(--color-sea);
-	}
-
-	/* On/off switch: <input type="checkbox" class="switch"> (role="switch" where it reads better). */
-	.switch {
-		appearance: none;
-		position: relative;
-		flex-shrink: 0;
-		width: 2.75rem;
-		height: 1.625rem;
-		border-radius: 999px;
-		background: var(--color-tint);
-		cursor: pointer;
-		transition: background-color 0.24s;
-	}
-	.switch::before {
-		content: '';
-		position: absolute;
-		top: 3px;
-		left: 3px;
-		width: 1.25rem;
-		height: 1.25rem;
-		border-radius: 999px;
-		background: #fff;
-		box-shadow: 0 2px 6px -2px rgba(51, 18, 31, 0.35);
-		transition: transform 0.25s var(--ease-out-soft);
-	}
-	.switch:checked {
-		background: var(--color-primary);
-	}
-	.switch:checked::before {
-		transform: translateX(1.125rem);
-	}
-	.switch:disabled {
-		opacity: 0.45;
-		cursor: not-allowed;
-	}
-	.switch:focus-visible {
-		border-radius: 999px;
-	}
-	/* Settings-style card: rows split by hairlines. */
-	.list-card {
-		border-radius: var(--radius-card);
-		background: #fff;
-		box-shadow: var(--shadow-pink);
-	}
-	.list-card > * + * {
-		border-top: 1px solid var(--color-line);
+		background: color-mix(in srgb, var(--m-fg) 10%, var(--m-high));
 	}
 	.eyebrow {
-		font-size: 0.75rem;
+		font-size: 11px;
 		font-weight: 700;
-		letter-spacing: 0.16em;
+		letter-spacing: 1.4px;
 		text-transform: uppercase;
-		color: var(--color-pink-text);
+		color: var(--m-fg-2);
 	}
+}
+
+@keyframes m-shimmer {
+	from {
+		background-position: 100% 0;
+	}
+	to {
+		background-position: -100% 0;
+	}
+}
+@keyframes m-fade-in {
+	from {
+		opacity: 0;
+	}
+}
+@keyframes m-rise {
+	from {
+		opacity: 0;
+		transform: translateY(12px);
+	}
+}
+@keyframes m-pop {
+	from {
+		opacity: 0;
+		transform: scale(0.96);
+	}
+}
+@keyframes m-pulse {
+	0%,
+	100% {
+		opacity: 1;
+		transform: scale(1);
+	}
+	50% {
+		opacity: 0.45;
+		transform: scale(0.8);
+	}
+}
+@keyframes m-spin {
+	to {
+		transform: rotate(360deg);
+	}
+}
+@keyframes m-drift-a {
+	0%,
+	100% {
+		transform: translate(-10%, -6%) scale(1);
+	}
+	50% {
+		transform: translate(12%, 8%) scale(1.15);
+	}
+}
+@keyframes m-drift-b {
+	0%,
+	100% {
+		transform: translate(8%, 10%) scale(1.1);
+	}
+	50% {
+		transform: translate(-12%, -8%) scale(0.95);
+	}
+}
+
+/* legacy: do not use. White cards of the old pages follow the theme until those pages move over. */
+.bg-white {
+	background-color: var(--m-surface);
+}
+.bg-white\/55,
+.bg-white\/60,
+.bg-white\/70,
+.bg-white\/80,
+.bg-white\/85,
+.bg-white\/90,
+.bg-white\/92 {
+	background-color: color-mix(in srgb, var(--m-surface) 85%, transparent);
+}
+.hover\:bg-white:hover,
+.hover\:bg-white\/70:hover,
+.hover\:bg-white\/80:hover {
+	background-color: var(--m-high);
+}
+
+/* The full-screen stage is open: the shell's own animations rest. */
+html[data-stage] .shell-anim,
+html[data-stage] .shell-anim * {
+	animation-play-state: paused !important;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -241,8 +822,23 @@
 	*::after {
 		scroll-behavior: auto !important;
 	}
+	.press,
+	.btn,
+	.icon-btn,
+	.play-btn,
 	.switch,
 	.switch::before {
-		transition: none;
+		transition-property: background-color, color, opacity, filter;
+	}
+	.press:active:not(:disabled),
+	.btn:active:not(:disabled),
+	.icon-btn:active:not(:disabled),
+	.play-btn:hover:not(:disabled),
+	.play-btn:active:not(:disabled) {
+		transform: none;
+	}
+	.skeleton {
+		animation: none;
+		background: var(--m-shimmer);
 	}
 }
