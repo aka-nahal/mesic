@@ -63,7 +63,7 @@
         <li><b>Fast streaming</b> Tracks are pre-encoded to AAC <code>.m4a</code> (faststart), so pressing play only reads a file.</li>
         <li><b>Private</b> Your files, your server. Stream links are signed and expire after 10 minutes.</li>
       </ul>
-      <figure class="doc-shot"><img src="/img/docs/admin-dashboard.webp" width="1440" height="570" alt="The Mesic admin dashboard: getting-started checklist and library totals"></figure>
+      <figure class="doc-shot"><img src="/img/docs/admin-dashboard.webp" width="1440" height="900" alt="The Mesic admin dashboard: library totals, listening activity, live streams and background jobs"></figure>
     </section>
 
     <section id="docker">
@@ -137,7 +137,7 @@ ADMIN_USER=admin ADMIN_PASSWORD=change-me docker compose up -d</code></pre>
     <section id="admin">
       <h2>Admin panel</h2>
       <p>Open <code>/admin</code> and sign in with an admin account. It has a dashboard, a library browser (artists, albums, tracks and a <i>Missing metadata</i> filter), the file manager, online metadata lookup, users and their devices, listening stats, playlists, share links, the transcode queue, logs and settings.</p>
-      <figure class="doc-shot"><img src="/img/docs/admin-library.webp" width="1440" height="440" alt="An album in the admin library: cover, tracks, and Edit tags and Look up buttons" loading="lazy"></figure>
+      <figure class="doc-shot"><img src="/img/docs/admin-library.webp" width="1440" height="660" alt="An album in the admin library: cover, tracks, and per-track tag editing and online lookup" loading="lazy"></figure>
     </section>
 
     <section id="files">
@@ -152,7 +152,7 @@ ADMIN_USER=admin ADMIN_PASSWORD=change-me docker compose up -d</code></pre>
       <p><b>Look up online</b> (on a track page, an album page, or selected tracks in the Library’s <i>Missing metadata</i> filter) searches MusicBrainz, the iTunes Search API and Deezer for each track (no API keys). It uses the track’s tags or, for untagged files, a guess from the file name such as <code>Artist/Album/NN - Title.ext</code> or <code>Artist - Title.ext</code>. Decorations like <code>(feat. X)</code>, <code>- Remastered 2011</code> or <code>(Official Video)</code> are left out of the search.</p>
       <p>Candidates from all three are ranked together by title and artist match, by how close their duration is to the file’s, and official albums before compilations and bootlegs. Each is labelled by source. You see the changes field by field and choose which ones to apply. Tags and the cover (Cover Art Archive first, else the official iTunes or Deezer artwork) are written into writable files. For read-only files they are stored in the library database.</p>
       <p>MusicBrainz gets at most one request per second, iTunes one per three seconds. The <b>Metadata</b> setting turns the feature off. <code>MUSICBRAINZ_URL</code>, <code>COVERART_URL</code>, <code>ITUNES_URL</code> and <code>DEEZER_URL</code> override the service URLs.</p>
-      <figure class="doc-shot"><img src="/img/docs/admin-lookup.webp" width="1440" height="1240" alt="Look up online for one track: candidates from MusicBrainz and iTunes, ranked by score" loading="lazy"></figure>
+      <figure class="doc-shot"><img src="/img/docs/admin-lookup.webp" width="1440" height="1180" alt="Look up online for one track: candidates from MusicBrainz, iTunes and Deezer, ranked by match, and the changes field by field" loading="lazy"></figure>
     </section>
 
     <section id="subsonic">

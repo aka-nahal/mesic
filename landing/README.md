@@ -16,7 +16,7 @@ landing/
     fonts/           self-hosted fonts and their licences
     vendor/          pinned third-party scripts and their licences
     img/             image slots (WebP, see below)
-    img/docs/        admin panel screenshots, shared with the repo README
+    img/docs/        admin panel and app screenshots, shared with the repo README
 ```
 
 ## Preview locally

@@ -6,11 +6,31 @@ Linux, Windows and macOS. Existing Subsonic apps (Symfonium, Feishin, Tempo) wor
 
 [Website](https://mesic.lonedetective.moe) · [Docs](https://mesic.lonedetective.moe/docs/) · [Download](https://github.com/aka-nahal/mesic/releases/latest)
 
-![The Mesic admin dashboard: getting-started checklist and library totals](landing/public/img/docs/admin-dashboard.webp)
+![The Mesic admin dashboard: library totals, listening activity, live streams and background jobs](landing/public/img/docs/admin-dashboard.webp)
 
 - **Small:** about 17 MB of RAM at idle and a ~72 MB Docker image (audio-only ffmpeg built in).
 - **Fast streaming:** tracks are pre-encoded to AAC `.m4a` (faststart), so pressing play only reads a file.
 - **Private:** your files, your server. Stream links are signed and expire after 10 minutes.
+
+## Screenshots
+
+The app on the desktop and on a phone:
+
+<p>
+  <img src="landing/public/img/docs/app-home.webp" width="72%" alt="The Mesic app on the desktop: home with shortcuts, new albums and Jump back in, a song playing">
+  <img src="landing/public/img/docs/app-phone.webp" width="25%" alt="The Mesic app on a phone: Now Playing with the cover, controls and stream quality">
+</p>
+
+Full screen, with the Halo visualizer around the cover:
+
+![The full-screen player: the cover ringed by the Halo visualizer, with the song, progress and controls](landing/public/img/docs/app-fullscreen.webp)
+
+<p>
+  <img src="landing/public/img/docs/app-album.webp" width="49%" alt="An album in the app: cover, tracks and the song playing">
+  <img src="landing/public/img/docs/app-quality.webp" width="49%" alt="The sound quality selector: Auto, Low, Normal, High and Original, per network">
+</p>
+
+<!-- web player screenshots -->
 
 ## Run it
 
@@ -77,13 +97,14 @@ remove the variables afterwards.
 - Home feed, liked songs, saved albums, followed artists, playlists.
 
 **Admin panel** at `/admin`
-- Dashboard, library browser (artists, albums, tracks, a *Missing metadata* filter), file manager, online metadata lookup.
+- Dashboard with live listening activity, library browser (artists, albums, tracks, a *Missing metadata* filter), file manager, online metadata lookup, and a **Ctrl K** jump-to search.
 - Users and their devices, listening stats, playlists, share links, transcode queue, logs and settings.
 
-![An album in the admin library: cover, tracks, and Edit tags and Look up buttons](landing/public/img/docs/admin-library.webp)
+![An album in the admin library: cover, tracks, and per-track tag editing and online lookup](landing/public/img/docs/admin-library.webp)
 
 **App** (Flutter, in `client/`)
 - Login to any server URL, then a short first-run setup; browse, search, queue (reorder, shuffle, repeat), Now Playing with synced lyrics and cover-tinted background.
+- Full-screen player with visualizers that follow the music (Halo, Bars, Ribbons, Aurora, Embers), or a calm mode with less motion.
 - Playback via just_audio (ExoPlayer on Android, libmpv on Linux and Windows, AVPlayer on macOS) with media keys, MPRIS, Windows media controls and Android lock-screen controls.
 - Encrypted offline downloads (AES-256-GCM, key in the OS keychain), served to the player by a local decrypting server; downloads lock if the device doesn't check in for 30 days or is revoked.
 - Quality per network, sleep timer, resume where you left off, listen together with a tap-to-calibrate latency offset.
@@ -101,7 +122,7 @@ Deleted items go to the Trash (one folder per delete). To restore an item, move 
 Trash is never scanned. If `/music` is mounted with `:ro`, the music folder shows a read-only
 badge: you can browse it and copy files from it, but you can't change it.
 
-![Look up online for one track: candidates from MusicBrainz and iTunes, ranked by score](landing/public/img/docs/admin-lookup.webp)
+![Look up online for one track: candidates from MusicBrainz, iTunes and Deezer, ranked by match, and the changes field by field](landing/public/img/docs/admin-lookup.webp)
 
 **Look up online** (on a track page, an album page, or selected tracks in the Library's
 *Missing metadata* filter) searches MusicBrainz, the iTunes Search API and Deezer for each
