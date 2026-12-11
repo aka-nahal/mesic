@@ -29,9 +29,9 @@ import '../../features/social/wrapped_screen.dart';
 import '../auth/session.dart';
 import '../shell/app_shell.dart';
 import '../storage/prefs.dart';
-import '../theme/tokens.dart';
 import '../widgets/offline_banner.dart';
 import 'routes.dart';
+import 'transitions.dart';
 
 final rootNavigatorKey = GlobalKey<NavigatorState>(debugLabel: 'root');
 final shellNavigatorKey = GlobalKey<NavigatorState>(debugLabel: 'shell');
@@ -77,9 +77,12 @@ final routerProvider = Provider<GoRouter>((ref) {
       return null;
     },
     routes: [
-      GoRoute(path: AppRoutes.login, pageBuilder: (context, state) => _fade(state, const LoginScreen())),
-      GoRoute(path: AppRoutes.setup, pageBuilder: (context, state) => _fade(state, const SetupScreen())),
-      GoRoute(path: AppRoutes.calibrate, pageBuilder: (context, state) => _fade(state, const CalibrateScreen())),
+      GoRoute(path: AppRoutes.login, pageBuilder: (context, state) => fadeThroughPage(state, const LoginScreen())),
+      GoRoute(path: AppRoutes.setup, pageBuilder: (context, state) => fadeThroughPage(state, const SetupScreen())),
+      GoRoute(
+        path: AppRoutes.calibrate,
+        pageBuilder: (context, state) => fadeThroughPage(state, const CalibrateScreen()),
+      ),
       ShellRoute(
         navigatorKey: shellNavigatorKey,
         builder: (context, state, child) => ref.read(sessionProvider).isSignedIn
@@ -117,25 +120,4 @@ final routerProvider = Provider<GoRouter>((ref) {
 int _id(GoRouterState s) => int.tryParse(s.pathParameters['id'] ?? '') ?? -1;
 
 GoRoute _r(String path, Widget Function(GoRouterState) build) =>
-    GoRoute(path: path, pageBuilder: (context, state) => _fade(state, build(state)));
-
-/// Shared page transition: a quick fade with a slight rise. Keyed by go_router's per-match
-/// page key, which stays unique when the same location is pushed more than once (a
-/// location-based key made the navigator assert on duplicate keys).
-Page<void> _fade(GoRouterState state, Widget child) => CustomTransitionPage<void>(
-  key: state.pageKey,
-  name: state.name,
-  child: child,
-  transitionDuration: Motion.medium,
-  reverseTransitionDuration: Motion.fast,
-  transitionsBuilder: (context, anim, secondary, child) {
-    final curved = CurvedAnimation(parent: anim, curve: Motion.emphasized, reverseCurve: Curves.easeIn);
-    return FadeTransition(
-      opacity: curved,
-      child: SlideTransition(
-        position: Tween(begin: const Offset(0, 0.015), end: Offset.zero).animate(curved),
-        child: child,
-      ),
-    );
-  },
-);
+    GoRoute(path: path, pageBuilder: (context, state) => fadeThroughPage(state, build(state)));
