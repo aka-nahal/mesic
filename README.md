@@ -1,36 +1,67 @@
-# Mesic
+<p align="center">
+  <img src="landing/public/favicon.svg" width="72" alt="Mesic logo">
+</p>
 
-Self-hosted music streaming, written in Rust. One small server binary scans your library,
-streams it, and serves an admin panel and a browser web player. A Flutter app runs on Android,
-Linux, Windows and macOS. Existing Subsonic apps (Symfonium, Feishin, Tempo) work too.
+<h1 align="center">Mesic</h1>
 
-[Website](https://mesic.lonedetective.moe) · [Docs](https://mesic.lonedetective.moe/docs/) · [Download](https://github.com/aka-nahal/mesic/releases/latest)
+<p align="center">
+  <b>Your own music streaming service.</b><br>
+  One small Rust server for your library, with apps for Android and desktop and a player in the browser.
+</p>
 
-![The Mesic admin dashboard: library totals, listening activity, live streams and background jobs](landing/public/img/docs/admin-dashboard.webp)
+<p align="center">
+  <a href="https://github.com/aka-nahal/mesic/releases/latest"><img src="https://img.shields.io/github/v/release/aka-nahal/mesic?label=release&color=d42a6c" alt="Latest release"></a>
+  <a href="https://github.com/aka-nahal/mesic/actions/workflows/ci.yml"><img src="https://github.com/aka-nahal/mesic/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://github.com/aka-nahal/mesic/pkgs/container/mesic"><img src="https://img.shields.io/badge/docker-ghcr.io-2496ed" alt="Docker image"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT license"></a>
+</p>
 
-- **Small:** about 17 MB of RAM at idle and a ~72 MB Docker image (audio-only ffmpeg built in).
-- **Fast streaming:** tracks are pre-encoded to AAC `.m4a` (faststart), so pressing play only reads a file.
-- **Private:** your files, your server. Stream links are signed and expire after 10 minutes.
+<p align="center">
+  <a href="https://mesic.lonedetective.moe">Website</a> ·
+  <a href="https://mesic.lonedetective.moe/docs/">Docs</a> ·
+  <a href="https://github.com/aka-nahal/mesic/releases/latest">Download</a> ·
+  <a href="#run-it">Run it</a>
+</p>
+
+![The Mesic app on the desktop: home with shortcuts, new albums and Jump back in, a song playing](landing/public/img/docs/app-home.webp)
+
+## Why Mesic
+
+- **Small.** About 17 MB of RAM at idle and a ~72 MB Docker image, ffmpeg included.
+- **Instant play.** Songs are encoded ahead of time, so pressing play only reads a file.
+- **Pick your quality.** Low, Normal, High or the original file, set per network, with an Auto mode that steps down on a bad connection.
+- **Better together.** Friends, listening activity, and group sessions where everyone hears the same second.
+- **Works with what you have.** Any Subsonic app (Symfonium, Feishin, Tempo) can connect too.
+- **Private.** Your files on your server. Stream links are signed and expire after 10 minutes.
+
+## Get the app
+
+| Platform | Download |
+|---|---|
+| Android | [`mesic-android.apk`](https://github.com/aka-nahal/mesic/releases/latest/download/mesic-android.apk) |
+| Linux | [`.deb`](https://github.com/aka-nahal/mesic/releases/latest/download/mesic-linux-amd64.deb) or [`.tar.gz`](https://github.com/aka-nahal/mesic/releases/latest/download/mesic-linux-x64.tar.gz) |
+| Windows | [`mesic-windows-x64.zip`](https://github.com/aka-nahal/mesic/releases/latest/download/mesic-windows-x64.zip) |
+| macOS | [`mesic-macos.dmg`](https://github.com/aka-nahal/mesic/releases/latest/download/mesic-macos.dmg) |
+| Browser | Open your server's address: the web player is built in |
+
+The apps update themselves. Windows and macOS builds are not code-signed, so the first launch
+needs a click through the system warning.
 
 ## Screenshots
 
-The app on the desktop and on a phone:
-
 <p>
-  <img src="landing/public/img/docs/app-home.webp" width="72%" alt="The Mesic app on the desktop: home with shortcuts, new albums and Jump back in, a song playing">
+  <img src="landing/public/img/docs/app-fullscreen.webp" width="72%" alt="The full-screen player: the cover ringed by the Halo visualizer, with the song, progress and controls">
   <img src="landing/public/img/docs/app-phone.webp" width="25%" alt="The Mesic app on a phone: Now Playing with the cover, controls and stream quality">
 </p>
-
-Full screen, with the Halo visualizer around the cover:
-
-![The full-screen player: the cover ringed by the Halo visualizer, with the song, progress and controls](landing/public/img/docs/app-fullscreen.webp)
 
 <p>
   <img src="landing/public/img/docs/app-album.webp" width="49%" alt="An album in the app: cover, tracks and the song playing">
   <img src="landing/public/img/docs/app-quality.webp" width="49%" alt="The sound quality selector: Auto, Low, Normal, High and Original, per network">
 </p>
 
-The web player, served by the server itself at `/`, has the same look:
+<details>
+<summary><b>The web player</b> (built into the server, at <code>/</code>)</summary>
+<br>
 
 <p>
   <img src="landing/public/img/docs/web-home.webp" width="72%" alt="The web player in a browser: home with greeting, quick picks, a spotlight album and a song playing">
@@ -41,6 +72,16 @@ The web player, served by the server itself at `/`, has the same look:
   <img src="landing/public/img/docs/web-fullscreen.webp" width="49%" alt="The web player in full screen with the Halo visualizer">
   <img src="landing/public/img/docs/web-quality.webp" width="49%" alt="The web player's sound quality selector">
 </p>
+
+</details>
+
+<details>
+<summary><b>The admin panel</b> (at <code>/admin</code>)</summary>
+<br>
+
+![The Mesic admin dashboard: library totals, listening activity, live streams and background jobs](landing/public/img/docs/admin-dashboard.webp)
+
+</details>
 
 ## Run it
 
@@ -118,7 +159,16 @@ remove the variables afterwards.
 - Playback via just_audio (ExoPlayer on Android, libmpv on Linux and Windows, AVPlayer on macOS) with media keys, MPRIS, Windows media controls and Android lock-screen controls.
 - Encrypted offline downloads (AES-256-GCM, key in the OS keychain), served to the player by a local decrypting server; downloads lock if the device doesn't check in for 30 days or is revoked.
 - Quality per network, sleep timer, resume where you left off, listen together with a tap-to-calibrate latency offset.
+- Friends: send and accept friend requests, see what friends are playing, and play along.
+- Playlists with descriptions and custom covers.
 - `mesic://join/CODE` invite links open the app on Android and desktop.
+
+**Web player** at `/` (SvelteKit, built into the server)
+- The same design as the app: sidebar on the desktop, bottom tabs and a swipeable player on phones, dark, light and true-black themes, colours taken from the cover.
+- Home, search (Ctrl K), albums, artists, mixes, library, history, Wrapped, queue and lyrics.
+- Quality selector that switches mid-song without restarting it.
+- Full screen with visualizers (Halo, Bars, Ribbons, Embers) and keyboard shortcuts.
+- Friends and friend requests, playlist editing with cover upload.
 
 ## File manager & metadata lookup
 
@@ -185,10 +235,12 @@ Restore steps: [`deploy/README.md`](deploy/README.md#restore).
 | Server core, streaming, transcoding, lyrics | Done, tested |
 | OpenSubsonic `/rest` | Done, tested with a third-party client library |
 | Admin panel | Done, tested in a browser |
-| Web player at `/` (browse, search, play; no downloads, Connect or group play) | Done, tested in Chrome (desktop and phone-sized) |
+| Web player at `/` (no downloads, Connect or group play) | Done, tested in Chromium (desktop and phone-sized) |
 | Connect + group play (Jam, listen together) | Done; server tested with scripted clients, sync simulated within ~60 ms |
 | Radio, autoplay, daily mixes, Discover Weekly | Done, tested on a 120-track library |
 | Smart/collaborative playlists, share links, scrobbling, Wrapped | Done, tested |
+| Friends and friend requests | Done, tested |
+| Full-screen visualizers (server-side spectrum) | Done, tested; real GPU frame times not yet measured |
 | Docker image + Coolify deploy | Done: 72 MB image, ~17 MB idle RAM |
 | App (Android, Linux, Windows, macOS) | Built and widget-tested; Linux and Android debug builds run; not yet run on real phones, Windows or macOS |
 
