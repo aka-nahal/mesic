@@ -216,6 +216,11 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@v6
+      # Newer windows-2025 images have no unzip, which flutter-action needs to unpack the SDK.
+      - name: Install unzip
+        shell: pwsh
+        working-directory: .
+        run: if (-not (Get-Command unzip -ErrorAction SilentlyContinue)) { choco install unzip -y --no-progress }
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
