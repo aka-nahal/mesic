@@ -19,7 +19,7 @@ bool get isDesktopWindow =>
 
 @immutable
 class DesktopWindowPrefs {
-  const DesktopWindowPrefs({this.closeToTray = true, this.miniOnTop = true});
+  const DesktopWindowPrefs({this.closeToTray = true, this.miniOnTop = true, this.globalHotkeys = true});
 
   /// The close button hides Mesic to the tray (music keeps playing) instead of quitting.
   final bool closeToTray;
@@ -27,22 +27,36 @@ class DesktopWindowPrefs {
   /// The mini player stays above other windows.
   final bool miniOnTop;
 
-  DesktopWindowPrefs copyWith({bool? closeToTray, bool? miniOnTop}) =>
-      DesktopWindowPrefs(closeToTray: closeToTray ?? this.closeToTray, miniOnTop: miniOnTop ?? this.miniOnTop);
+  /// Keyboard shortcuts that work while another app has focus (Windows and macOS).
+  final bool globalHotkeys;
 
-  Map<String, dynamic> toJson() => {'close_to_tray': closeToTray, 'mini_on_top': miniOnTop};
+  DesktopWindowPrefs copyWith({bool? closeToTray, bool? miniOnTop, bool? globalHotkeys}) => DesktopWindowPrefs(
+    closeToTray: closeToTray ?? this.closeToTray,
+    miniOnTop: miniOnTop ?? this.miniOnTop,
+    globalHotkeys: globalHotkeys ?? this.globalHotkeys,
+  );
+
+  Map<String, dynamic> toJson() => {
+    'close_to_tray': closeToTray,
+    'mini_on_top': miniOnTop,
+    'global_hotkeys': globalHotkeys,
+  };
 
   factory DesktopWindowPrefs.fromJson(Map<String, dynamic>? j) => DesktopWindowPrefs(
     closeToTray: j?['close_to_tray'] is bool ? j!['close_to_tray'] as bool : true,
     miniOnTop: j?['mini_on_top'] is bool ? j!['mini_on_top'] as bool : true,
+    globalHotkeys: j?['global_hotkeys'] is bool ? j!['global_hotkeys'] as bool : true,
   );
 
   @override
   bool operator ==(Object other) =>
-      other is DesktopWindowPrefs && other.closeToTray == closeToTray && other.miniOnTop == miniOnTop;
+      other is DesktopWindowPrefs &&
+      other.closeToTray == closeToTray &&
+      other.miniOnTop == miniOnTop &&
+      other.globalHotkeys == globalHotkeys;
 
   @override
-  int get hashCode => Object.hash(closeToTray, miniOnTop);
+  int get hashCode => Object.hash(closeToTray, miniOnTop, globalHotkeys);
 }
 
 final desktopWindowPrefsProvider = NotifierProvider<DesktopWindowPrefsNotifier, DesktopWindowPrefs>(

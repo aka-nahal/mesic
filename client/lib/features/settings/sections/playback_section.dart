@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/platform/desktop_window.dart';
+import '../../../core/platform/global_hotkeys.dart';
 import '../../../core/player/player_providers.dart';
 import '../../../core/realtime/sync_settings.dart';
 import '../../../core/router/routes.dart';
@@ -199,7 +200,52 @@ class _WindowGroup extends ConsumerWidget {
           value: prefs.miniOnTop,
           onChanged: (v) => set(prefs.copyWith(miniOnTop: v)),
         ),
+        if (globalHotkeysSupported) ...[
+          SettingsSwitch(
+            icon: Icons.keyboard_rounded,
+            title: 'Global shortcuts',
+            subtitle: 'Control Mesic from any app with the shortcuts below',
+            value: prefs.globalHotkeys,
+            onChanged: (v) => set(prefs.copyWith(globalHotkeys: v)),
+          ),
+          if (prefs.globalHotkeys) const _HotkeyList(),
+        ],
       ],
+    );
+  }
+}
+
+class _HotkeyList extends ConsumerWidget {
+  const _HotkeyList();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final c = context.colors;
+    final held = ref.watch(globalHotkeysProvider);
+    final mac = Theme.of(context).platform == TargetPlatform.macOS;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(56, 0, 16, 12),
+      child: Column(
+        children: [
+          for (final h in globalHotkeys)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 3),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(h.label, style: context.text.bodySmall.copyWith(color: c.textSecondary)),
+                  ),
+                  Text(
+                    held.contains(h.action) ? h.display(mac: mac) : '${h.display(mac: mac)} · taken by another app',
+                    style: context.text.bodySmall.copyWith(
+                      color: held.contains(h.action) ? c.textPrimary : c.textTertiary,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+        ],
+      ),
     );
   }
 }

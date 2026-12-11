@@ -10,6 +10,7 @@ import 'package:mesic/core/api/mesic_api.dart';
 import 'package:mesic/core/auth/session.dart';
 import 'package:mesic/core/models/models.dart';
 import 'package:mesic/core/platform/desktop_window.dart';
+import 'package:mesic/core/platform/global_hotkeys.dart';
 import 'package:mesic/core/platform/tray.dart';
 import 'package:mesic/core/platform/window_mode.dart';
 import 'package:mesic/core/player/player_providers.dart';
@@ -18,19 +19,20 @@ import 'package:mesic/core/router/routes.dart';
 import 'package:mesic/core/storage/cover_cache.dart';
 import 'package:mesic/core/storage/prefs.dart';
 import 'package:mesic/core/storage/session_store.dart';
+import 'package:mesic/core/widgets/track_actions.dart' show likeOverridesProvider;
 import 'package:mesic/features/mini_window/mini_player_window.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../helpers.dart';
 import '../app_smoke_test.dart' show fakeServer;
 
-Future<ProviderContainer> _pump(WidgetTester tester) async {
+Future<ProviderContainer> _pump(WidgetTester tester, {HotkeyBackend? hotkeys}) async {
   tester.view.physicalSize = const Size(1280, 800);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
   SharedPreferences.setMockInitialValues({});
   final prefs = await SharedPreferences.getInstance();
-  final adapter = fakeServer();
+  final adapter = fakeServer()..routes['PUT tracks/2/like'] = (_) => (204, null);
   CoverImage.debugFetch = (_) async => Uint8List(0);
   addTearDown(() => CoverImage.debugFetch = null);
   WindowMode.debugCalls.clear();
@@ -54,6 +56,7 @@ Future<ProviderContainer> _pump(WidgetTester tester) async {
         ),
       ),
       audioEngineProvider.overrideWithValue(FakeEngine()),
+      if (hotkeys != null) hotkeyBackendProvider.overrideWithValue(hotkeys),
     ],
     retry: (_, _) => null,
   );
@@ -153,7 +156,7 @@ void main() {
 
   test('window prefs: defaults and round trip', () {
     expect(DesktopWindowPrefs.fromJson(null), const DesktopWindowPrefs());
-    const p = DesktopWindowPrefs(closeToTray: false, miniOnTop: false);
+    const p = DesktopWindowPrefs(closeToTray: false, miniOnTop: false, globalHotkeys: false);
     expect(DesktopWindowPrefs.fromJson(p.toJson()), p);
   });
 
@@ -174,4 +177,60 @@ void main() {
     await Future<void>.delayed(Duration.zero);
     expect(WindowMode.debugCalls.last, 'setCloseToTray(false)');
   });
+
+  group('global shortcuts', () {
+    test('read as each platform writes them', () {
+      final next = globalHotkeys.firstWhere((h) => h.action == HotkeyAction.next);
+      expect(next.accelerator, 'Ctrl+Alt+Shift+Right');
+      expect(next.display(mac: true), '⌃⌥⇧→');
+      expect(next.display(mac: false), 'Ctrl+Alt+Shift+Right arrow');
+      expect(globalHotkeys.map((h) => h.accelerator).toSet(), hasLength(globalHotkeys.length));
+    });
+
+    testWidgets('registered with the setting on, and they drive the player', (tester) async {
+      final keys = _FakeHotkeys(taken: {'Ctrl+Alt+Shift+M'});
+      final c = await _pump(tester, hotkeys: keys);
+      c.listen(globalHotkeysProvider, (_, _) {});
+      expect(
+        keys.held.keys,
+        unorderedEquals(['Ctrl+Alt+Shift+Space', 'Ctrl+Alt+Shift+Right', 'Ctrl+Alt+Shift+Left', 'Ctrl+Alt+Shift+L']),
+      );
+      expect(c.read(globalHotkeysProvider), isNot(contains(HotkeyAction.mini)), reason: 'another app holds it');
+
+      unawaited(c.read(playerProvider.notifier).playTracks([track(1), track(2)]));
+      await _pumpFor(tester);
+      keys.press('Ctrl+Alt+Shift+Right');
+      await _pumpFor(tester);
+      expect(c.read(playerProvider).track!.id, 2);
+      keys.press('Ctrl+Alt+Shift+L');
+      await _pumpFor(tester);
+      expect(c.read(likeOverridesProvider)[2], isTrue);
+      keys.press('Ctrl+Alt+Shift+Space');
+      await _pumpFor(tester);
+      expect(c.read(playerProvider).playing, isFalse);
+
+      c.read(desktopWindowPrefsProvider.notifier).set(const DesktopWindowPrefs(globalHotkeys: false));
+      await _pumpFor(tester);
+      expect(keys.held, isEmpty, reason: 'turning the setting off lets the keys go');
+      expect(c.read(globalHotkeysProvider), isEmpty);
+    });
+  });
+}
+
+class _FakeHotkeys implements HotkeyBackend {
+  _FakeHotkeys({this.taken = const {}});
+  final Set<String> taken;
+  final held = <String, void Function()>{};
+
+  @override
+  bool register(String accelerator, void Function() onPressed) {
+    if (taken.contains(accelerator)) return false;
+    held[accelerator] = onPressed;
+    return true;
+  }
+
+  @override
+  void unregister(String accelerator) => held.remove(accelerator);
+
+  void press(String accelerator) => held[accelerator]!();
 }

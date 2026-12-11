@@ -14,6 +14,7 @@ import 'app.dart';
 import 'core/auth/session.dart';
 import 'core/platform/android_widgets.dart';
 import 'core/platform/desktop_window.dart';
+import 'core/platform/global_hotkeys.dart';
 import 'core/platform/platform_bootstrap.dart';
 import 'core/platform/tray.dart';
 import 'core/player/engine.dart';
@@ -76,6 +77,7 @@ Future<void> main() async {
   if (isDesktopWindow) {
     container.read(trayProvider);
     container.read(closeToTrayBindingProvider);
+    container.read(globalHotkeysProvider);
   }
   // Deep links, update checks, onboarding flags (core/platform/platform_bootstrap.dart).
   container.read(platformBootstrapProvider);
