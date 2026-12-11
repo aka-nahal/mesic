@@ -142,4 +142,51 @@ void main() {
     await lib.rescan();
     expect(c.read(localLibraryProvider).tracks, isEmpty);
   });
+
+  test('desktop: a song dropped into a watched folder shows up on its own', () async {
+    final c = container();
+    final lib = c.read(localLibraryProvider.notifier);
+    await lib.ready;
+    await lib.rescan();
+    expect(c.read(localLibraryProvider).tracks, isEmpty);
+    File('${music.path}/new.ogg').writeAsBytesSync([0]);
+    final until = DateTime.now().add(LocalLibrary.watchSettle + const Duration(seconds: 5));
+    while (c.read(localLibraryProvider).tracks.isEmpty && DateTime.now().isBefore(until)) {
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+    }
+    expect(c.read(localLibraryProvider).tracks.single.title, 'new');
+    await lib.rescan(); // let any follow-up scan finish before the folder goes
+  });
+
+  group('real files', () {
+    // Made with ffmpeg: an ID3v2.3 MP3 with a cover and LRC in USLT, and a FLAC with plain
+    // LYRICS plus a SYNCEDLYRICS comment.
+    const dir = 'test/core/local/fixtures';
+
+    test('ID3v2.3: tags, the embedded cover and synced USLT lyrics', () {
+      final t = readOne(const DeviceFile(path: '$dir/id3v23.mp3'), '${data.path}/covers')!;
+      expect(t.title, 'Sine Song');
+      expect(t.artist, 'Test Band');
+      expect(t.album, 'Test Album');
+      expect(t.trackNo, 2);
+      expect(t.year, 2024);
+      expect(t.genre, 'Electronic');
+      expect(t.codec, 'MP3');
+      expect(t.hasLyrics, isTrue);
+      expect(t.cover, isNotNull);
+      expect(File(t.cover!).lengthSync(), greaterThan(0));
+      final l = Lyrics.parseLrc(readEmbeddedLyrics(t.path)!);
+      expect([for (final x in l.lines) (x.timeMs, x.text)], [(1000, 'Hello there'), (3000, 'Second line')]);
+    });
+
+    test('Vorbis comments: synced lyrics win over plain ones; MediaStore length wins', () {
+      final t = readOne(const DeviceFile(path: '$dir/vorbis.flac', durationMs: 1000), '${data.path}/covers')!;
+      expect(t.title, 'Flac Tune');
+      expect(t.trackNo, 1);
+      expect(t.durationMs, 1000);
+      final l = Lyrics.parseLrc(readEmbeddedLyrics(t.path)!);
+      expect(l.synced, isTrue);
+      expect(l.lines.single.text, 'Synced flac');
+    });
+  });
 }

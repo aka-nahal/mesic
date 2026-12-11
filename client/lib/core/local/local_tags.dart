@@ -71,8 +71,11 @@ LocalTrack? readOne(DeviceFile f, String coverDir) {
   }
   final year = m?.year?.year ?? ((f.year ?? 0) > 0 ? f.year : null);
   final genres = m?.genres ?? const <String>[];
-  final duration = m?.duration?.inMilliseconds ?? f.durationMs ?? 0;
-  final lyrics = _clean(m?.lyrics);
+  // MediaStore measured the file; the tag reader only estimates some formats (MP3 without a
+  // Xing header).
+  final hinted = f.durationMs;
+  final duration = hinted != null && hinted > 0 ? hinted : (m?.duration?.inMilliseconds ?? 0);
+  final lyrics = _bestLyrics(_clean(m?.lyrics), file);
 
   String? cover;
   try {
@@ -147,11 +150,49 @@ void _writeAtomically(File out, Uint8List bytes) {
 
 /// The lyrics in [path]'s tags (null when there are none or they can't be read).
 String? readEmbeddedLyrics(String path) {
+  final file = File(path);
+  String? main;
   try {
-    return _clean(readMetadata(File(path)).lyrics);
+    main = _clean(readMetadata(file).lyrics);
   } catch (_) {
-    return null;
+    main = null;
   }
+  return _bestLyrics(main, file);
+}
+
+final _lrcStamp = RegExp(r'\[\d{1,3}:\d{1,2}([.:]\d{1,3})?\]');
+
+/// Tag names taggers use for lyrics besides the standard ones (ID3 USLT, Vorbis LYRICS, MP4
+/// ©lyr): TXXX frames or Vorbis comments, synced ones first.
+/// USLT is here too: on ID3v2.3 files the reader files it with the unknown frames.
+const _extraLyricTags = ['SYNCEDLYRICS', 'SYNCED LYRICS', 'USLT', 'LYRICS', 'UNSYNCEDLYRICS', 'UNSYNCED LYRICS'];
+
+/// Frame text with the descriptor's terminator and other control bytes trimmed off.
+String? _cleanFrame(String? s) => _clean(s?.replaceAll(RegExp(r'^[\x00-\x08\x0b-\x1f]+|[\x00-\x08\x0b-\x1f]+$'), ''));
+
+/// [main] (the standard lyrics tag) unless it is missing or unsynced and another lyrics tag
+/// in [file] has something better.
+String? _bestLyrics(String? main, File file) {
+  if (main != null && _lrcStamp.hasMatch(main)) return main;
+  Map<String, String> extra;
+  try {
+    extra = switch (readAllMetadata(file, getImage: false)) {
+      final Mp3Metadata m => m.customMetadata,
+      final VorbisMetadata v => v.unknowns,
+      _ => const {},
+    };
+  } catch (_) {
+    return main;
+  }
+  final upper = {for (final e in extra.entries) e.key.toUpperCase(): e.value};
+  String? plain;
+  for (final tag in _extraLyricTags) {
+    final v = _cleanFrame(upper[tag]);
+    if (v == null) continue;
+    if (_lrcStamp.hasMatch(v)) return v;
+    plain ??= v;
+  }
+  return main ?? plain;
 }
 
 /// Every song file under [roots] (hidden folders and Android's app data skipped).

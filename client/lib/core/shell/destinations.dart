@@ -40,12 +40,7 @@ abstract final class Destinations {
     Icons.download_rounded,
     AppRoutes.downloads,
   );
-  static const device = Destination(
-    'On this device',
-    Icons.phone_android_outlined,
-    Icons.phone_android_rounded,
-    AppRoutes.device,
-  );
+  static const device = Destination('On this device', Icons.devices_outlined, Icons.devices_rounded, AppRoutes.device);
   static const yourMusic = [liked, history, downloads, device];
 
   static const friends = Destination('Friends', Icons.people_alt_outlined, Icons.people_alt_rounded, AppRoutes.friends);

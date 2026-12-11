@@ -109,11 +109,7 @@ List<MenuAction> _defaultActions(BuildContext context, WidgetRef ref, Track t, P
       onSelected: () => toggleLike(context, ref, t),
     ),
     if (local)
-      MenuAction(
-        label: 'On this device',
-        icon: Icons.phone_android_rounded,
-        onSelected: () => context.open(AppRoutes.device),
-      )
+      MenuAction(label: 'On this device', icon: Icons.devices_rounded, onSelected: () => context.open(AppRoutes.device))
     else ...[
       MenuAction(label: 'Go to album', icon: Icons.album_rounded, onSelected: () => context.openAlbum(t.albumId)),
       MenuAction(label: 'Go to artist', icon: Icons.person_rounded, onSelected: () => context.openArtist(t.artistId)),

@@ -196,6 +196,12 @@ class LocalLibrary extends Notifier<LocalLibraryState> {
   final _byId = <Id, LocalTrack>{};
   Completer<void>? _ready;
   Future<void>? _scan;
+  bool _rescanAgain = false;
+
+  /// Desktop: folder watchers, and the pause before a change triggers a rescan.
+  final _watches = <StreamSubscription<FileSystemEvent>>[];
+  Timer? _changed;
+  static const watchSettle = Duration(seconds: 3);
 
   DeviceMusicPlatform get _platform => ref.read(deviceMusicPlatformProvider);
 
@@ -203,6 +209,7 @@ class LocalLibrary extends Notifier<LocalLibraryState> {
   LocalLibraryState build() {
     final p = _platform;
     _ready = Completer<void>();
+    ref.onDispose(_unwatch);
     if (!p.supported) {
       _ready!.complete();
       return const LocalLibraryState(loaded: true, access: LocalAccess.unsupported);
@@ -268,6 +275,7 @@ class LocalLibrary extends Notifier<LocalLibraryState> {
     if (!_ready!.isCompleted) _ready!.complete();
     // Pick up new and changed songs in the background, at most once per launch on its own.
     if (access == LocalAccess.granted) unawaited(rescan());
+    _watch();
   }
 
   void _setTracks(List<LocalTrack> tracks) {
@@ -315,8 +323,57 @@ class LocalLibrary extends Notifier<LocalLibraryState> {
     return ok;
   }
 
-  /// Looks for new, changed and removed songs (one scan at a time).
-  Future<void> rescan() => _scan ??= _rescan().whenComplete(() => _scan = null);
+  /// Looks for new, changed and removed songs (one scan at a time; asked again mid-scan, it
+  /// runs once more after).
+  Future<void> rescan() {
+    if (_scan != null) {
+      _rescanAgain = true;
+      return _scan!;
+    }
+    return _scan = _rescan().whenComplete(() {
+      _scan = null;
+      if (_rescanAgain && ref.mounted) {
+        _rescanAgain = false;
+        unawaited(rescan());
+      }
+    });
+  }
+
+  // ---------- watching folders (desktop) ----------
+
+  /// Rescans a few seconds after songs appear, change or go in the scanned folders. Windows
+  /// and macOS watch whole trees; Linux only each folder's top level (subfolders are picked
+  /// up by the scan at launch or by hand).
+  void _watch() {
+    _unwatch();
+    if (!_platform.usesFolders) return;
+    for (final f in state.folders) {
+      try {
+        final d = Directory(f);
+        if (!d.existsSync()) continue;
+        _watches.add(
+          d.watch(recursive: !Platform.isLinux).listen((e) {
+            final moved = e is FileSystemMoveEvent && isLocalAudioPath(e.destination ?? '');
+            if (!e.isDirectory && !isLocalAudioPath(e.path) && !moved) return;
+            _changed?.cancel();
+            _changed = Timer(watchSettle, () {
+              if (ref.mounted) unawaited(rescan());
+            });
+          }, onError: (Object e) => debugPrint('Watching $f stopped: $e')),
+        );
+      } catch (e) {
+        debugPrint("Can't watch $f: $e");
+      }
+    }
+  }
+
+  void _unwatch() {
+    _changed?.cancel();
+    for (final w in _watches) {
+      unawaited(w.cancel());
+    }
+    _watches.clear();
+  }
 
   Future<void> _rescan() async {
     await ready;
@@ -420,6 +477,7 @@ class LocalLibrary extends Notifier<LocalLibraryState> {
   Future<void> addFolder(String path) async {
     if (state.folders.contains(path)) return;
     state = state.copyWith(folders: [...state.folders, path]);
+    _watch();
     await _save();
     await rescan();
   }
@@ -431,6 +489,7 @@ class LocalLibrary extends Notifier<LocalLibraryState> {
           if (f != path) f,
       ],
     );
+    _watch();
     final sep = Platform.pathSeparator;
     final left = [
       for (final t in state.tracks)
