@@ -19,8 +19,18 @@ import 'sheet.dart';
 import 'toast.dart';
 
 /// Opens the picker for [tracks]. Resolves to the playlist they were added to (null if cancelled).
-Future<Playlist?> showAddToPlaylist(BuildContext context, List<Track> tracks) async {
-  if (tracks.isEmpty) return null;
+Future<Playlist?> showAddToPlaylist(BuildContext context, List<Track> all) async {
+  // Playlists live on the server: songs that are only on this device stay out.
+  final tracks = [
+    for (final t in all)
+      if (!isLocalId(t.id)) t,
+  ];
+  if (tracks.isEmpty) {
+    if (all.isNotEmpty) {
+      showToast(context, 'Songs on this device can’t go in playlists', icon: Icons.info_outline_rounded);
+    }
+    return null;
+  }
   final added = await showMesicSheet<_Added>(
     context,
     title: 'Add to playlist',

@@ -359,14 +359,18 @@ class ConnectController extends Notifier<ConnectState> {
     final s = p.state;
     final t = s.track;
     final client = _client;
-    if (t == null || client == null) return null;
+    // Songs from this device's own storage can't play anywhere else: they stay private.
+    if (t == null || client == null || isLocalId(t.id)) return null;
     final from = s.index < 0 ? 0 : s.index;
     return PlaybackState(
       trackId: t.id,
       state: s.playing ? PlayState.playing : PlayState.paused,
       positionMs: p.position.inMilliseconds < 0 ? 0 : p.position.inMilliseconds,
       serverTimeMs: client.serverNow(),
-      queue: [for (final e in s.queue.skip(from > 20 ? from - 20 : 0).take(_queueSent)) e.track.id],
+      queue: [
+        for (final e in s.queue.skip(from > 20 ? from - 20 : 0).take(_queueSent))
+          if (!isLocalId(e.track.id)) e.track.id,
+      ],
       volume: s.volume.clamp(0.0, 1.0),
     );
   }

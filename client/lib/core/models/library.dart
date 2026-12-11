@@ -1,10 +1,23 @@
 // Library DTOs, mirroring crates/core/src/lib.rs (the API contract).
+import 'dart:math' as math;
+
 import 'package:flutter/foundation.dart';
 
 import 'json.dart';
 import 'tier.dart';
 
 typedef Id = int;
+
+/// Songs from this device's own storage (core/local) have negative ids; the server's are
+/// positive, so the two never collide and anything server-side can tell them apart.
+bool isLocalId(Id id) => id < 0;
+
+/// Cover ids of local songs: this prefix and the image file's path on this device.
+const localCoverPrefix = 'local:';
+
+/// The image file behind a local cover id (null for the server's covers).
+String? localCoverPath(String? coverId) =>
+    coverId != null && coverId.startsWith(localCoverPrefix) ? coverId.substring(localCoverPrefix.length) : null;
 
 @immutable
 class Artist {
@@ -367,13 +380,71 @@ class PlaylistDetail {
       PlaylistDetail(playlist: Playlist.fromJson(asJson(j['playlist'])), tracks: asList(j['tracks'], Track.fromJson));
 }
 
+/// One word (or syllable) of a word-synced line ("enhanced LRC": `<mm:ss.xx>word`).
+@immutable
+class LyricWord {
+  const LyricWord({required this.timeMs, required this.text});
+  final int timeMs;
+
+  /// The word with the space that follows it, so joining [LyricLine.words] gives the line.
+  final String text;
+}
+
 @immutable
 class LyricLine {
-  const LyricLine({this.timeMs, required this.text});
+  const LyricLine({this.timeMs, required this.text, this.words = const []});
   final int? timeMs;
+
+  /// The text as shown (word stamps taken out).
   final String text;
 
-  factory LyricLine.fromJson(Json j) => LyricLine(timeMs: asIntOrNull(j['time_ms']), text: asString(j['text']));
+  /// Word timings when the line has them; empty otherwise.
+  final List<LyricWord> words;
+
+  bool get wordSynced => words.isNotEmpty;
+
+  /// Reads the server's line; word stamps it passes through in the text become [words].
+  factory LyricLine.fromJson(Json j) => LyricLine.parse(asIntOrNull(j['time_ms']), asString(j['text']));
+
+  /// A line from [raw] text that may carry `<mm:ss.xx>` word stamps.
+  factory LyricLine.parse(int? timeMs, String raw) {
+    final (text, words) = parseWordStamps(raw, timeMs);
+    return LyricLine(timeMs: timeMs, text: text, words: words);
+  }
+}
+
+final _wordStamp = RegExp(r'<(\d{1,3}):(\d{1,2}(?:[.:]\d{1,3})?)>');
+
+/// Splits [raw] at its `<mm:ss.xx>` word stamps: the clean text and the words with their
+/// start times (none when [raw] has no stamps). Text before the first stamp starts at [lineMs].
+(String, List<LyricWord>) parseWordStamps(String raw, int? lineMs) {
+  final matches = _wordStamp.allMatches(raw).toList();
+  if (matches.isEmpty) return (raw, const []);
+  final words = <LyricWord>[];
+  final buf = StringBuffer();
+  void add(int? at, String text) {
+    if (text.isEmpty) return;
+    buf.write(text);
+    if (text.trim().isEmpty && words.isNotEmpty) {
+      // Spacing between stamps belongs to the word before it.
+      final last = words.removeLast();
+      words.add(LyricWord(timeMs: last.timeMs, text: last.text + text));
+      return;
+    }
+    words.add(LyricWord(timeMs: at ?? lineMs ?? 0, text: text));
+  }
+
+  add(lineMs, raw.substring(0, matches.first.start));
+  for (var i = 0; i < matches.length; i++) {
+    final m = matches[i];
+    final end = i + 1 < matches.length ? matches[i + 1].start : raw.length;
+    final secs = double.tryParse(m.group(2)!.replaceAll(':', '.')) ?? 0;
+    final ms = int.parse(m.group(1)!) * 60000 + (secs * 1000).round();
+    add(ms, raw.substring(m.end, end));
+  }
+  final text = buf.toString().trim();
+  // Trailing stamps with no text (the end of the last word) leave nothing to show.
+  return (text, words.where((w) => w.text.trim().isNotEmpty).toList());
 }
 
 @immutable
@@ -383,8 +454,72 @@ class Lyrics {
   final List<LyricLine> lines;
   final String source;
 
+  /// Some lines carry word timings (sung word by word).
+  bool get wordSynced => lines.any((l) => l.wordSynced);
+
   factory Lyrics.fromJson(Json j) =>
       Lyrics(synced: asBool(j['synced']), lines: asList(j['lines'], LyricLine.fromJson), source: asString(j['source']));
+
+  /// Parses LRC like the server does (`[mm:ss.xx]` line stamps, several per line, `[offset:ms]`,
+  /// `<mm:ss.xx>` word stamps); text without stamps gives unsynced lyrics.
+  factory Lyrics.parseLrc(String src, {String source = ''}) {
+    final lines = <LyricLine>[];
+    final plain = <String>[];
+    var offset = 0;
+    final stamp = RegExp(r'^\[([^\]]*)\]');
+    for (final raw in src.split(RegExp(r'\r?\n'))) {
+      var rest = raw.trim();
+      final stamps = <int>[];
+      var tagged = false;
+      for (var m = stamp.firstMatch(rest); m != null; m = stamp.firstMatch(rest)) {
+        tagged = true;
+        final tag = m.group(1)!;
+        if (tag.startsWith('offset:')) {
+          offset = int.tryParse(tag.substring(7).trim()) ?? 0;
+        } else {
+          final ms = _lineStamp(tag);
+          if (ms != null) stamps.add(ms);
+        }
+        rest = rest.substring(m.end).trimLeft();
+      }
+      if (stamps.isEmpty) {
+        if (!tagged && rest.isNotEmpty) plain.add(rest);
+        continue;
+      }
+      for (final ms in stamps) {
+        final at = math.max(0, ms - offset);
+        final l = LyricLine.parse(at, rest);
+        lines.add(
+          offset == 0
+              ? l
+              : LyricLine(
+                  timeMs: at,
+                  text: l.text,
+                  words: [for (final w in l.words) LyricWord(timeMs: math.max(0, w.timeMs - offset), text: w.text)],
+                ),
+        );
+      }
+    }
+    if (lines.isEmpty) {
+      return Lyrics(
+        synced: false,
+        lines: [for (final t in plain) LyricLine(text: t)],
+        source: source,
+      );
+    }
+    lines.sort((a, b) => a.timeMs!.compareTo(b.timeMs!));
+    return Lyrics(synced: true, lines: lines, source: source);
+  }
+}
+
+/// "mm:ss.xx" / "mm:ss" → ms (null for metadata tags such as "ar:Artist").
+int? _lineStamp(String t) {
+  final i = t.indexOf(':');
+  if (i <= 0) return null;
+  final m = int.tryParse(t.substring(0, i).trim());
+  final s = double.tryParse(t.substring(i + 1).trim().replaceAll(':', '.'));
+  if (m == null || s == null || s < 0) return null;
+  return m * 60000 + (s * 1000).round();
 }
 
 /// A search hit inside song lyrics; `snippet` marks matches with `[` `]`.

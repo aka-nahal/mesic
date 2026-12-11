@@ -15,6 +15,7 @@ import '../../features/collections/history_screen.dart';
 import '../../features/collections/library_screen.dart';
 import '../../features/collections/liked_screen.dart';
 import '../../features/collections/playlist_screen.dart';
+import '../../features/local/device_music_screen.dart';
 import '../../features/now_playing/lyrics_screen.dart';
 import '../../features/now_playing/queue_screen.dart';
 import '../../features/onboarding/login_screen.dart';
@@ -98,6 +99,7 @@ final routerProvider = Provider<GoRouter>((ref) {
           _r(AppRoutes.liked, (s) => const LikedScreen()),
           _r(AppRoutes.history, (s) => const HistoryScreen()),
           _r(AppRoutes.downloads, (s) => const DownloadsScreen()),
+          _r(AppRoutes.device, (s) => const DeviceMusicScreen()),
           _r(AppRoutes.queue, (s) => const QueueScreen()),
           _r(AppRoutes.lyrics, (s) => const LyricsScreen()),
           _r(AppRoutes.friends, (s) => const FriendsScreen()),

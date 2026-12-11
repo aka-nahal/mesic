@@ -181,6 +181,21 @@ void main() {
       expect(isSynced(const Lyrics(synced: true, lines: [LyricLine(text: 'a')])), isFalse);
       expect(isSynced(const Lyrics(synced: false, lines: lines)), isFalse);
     });
+
+    test('a long intro gets an instrumental line; a short one does not', () {
+      const late = [LyricLine(timeMs: 9000, text: 'late')];
+      expect(displayLines(late).map((l) => (l.timeMs, l.text)), [(0, ''), (9000, 'late')]);
+      const early = [LyricLine(timeMs: 1200, text: 'early')];
+      expect(displayLines(early), early);
+      expect(displayLines(const [LyricLine(text: 'plain')]).length, 1);
+    });
+
+    test('word and interlude progress', () {
+      expect(spanProgress(500, 1000, 2000), 0);
+      expect(spanProgress(1500, 1000, 2000), 0.5);
+      expect(spanProgress(9000, 1000, 2000), 1);
+      expect(spanProgress(1000, 1000, 1000), 1);
+    });
   });
 
   test('sleep label', () {

@@ -17,6 +17,7 @@ import 'aurora_painter.dart';
 import 'bars_painter.dart';
 import 'embers_painter.dart';
 import 'halo_painter.dart';
+import 'pulse_painter.dart';
 import 'ribbons_painter.dart';
 import 'style_enum.dart';
 
@@ -123,6 +124,48 @@ abstract class VisualizerPainter extends CustomPainter {
     return k;
   }
 
+  /// A horizontal gradient of [colors] at [stops] across [width], dipped to
+  /// [VisualizerPainter.textDim] behind the text that crosses the lane.
+  Shader textMaskedShader(double width, double laneTop, double laneBottom, List<Color> colors, List<double> stops) {
+    final at = <double>{...stops};
+    const f = VisualizerPainter.textFeather;
+    for (final t in text) {
+      if (t.top >= laneBottom || t.bottom <= laneTop) continue;
+      for (final x in [
+        t.left - f,
+        t.left - f * 2 / 3,
+        t.left - f / 3,
+        t.left,
+        t.right,
+        t.right + f / 3,
+        t.right + f * 2 / 3,
+        t.right + f,
+      ]) {
+        if (x > 0 && x < width) at.add(x / width);
+      }
+    }
+    final pos = at.toList()..sort();
+    Color base(double u) {
+      for (var i = 1; i < stops.length; i++) {
+        if (u <= stops[i]) {
+          final span = stops[i] - stops[i - 1];
+          return Color.lerp(colors[i - 1], colors[i], span <= 0 ? 1 : (u - stops[i - 1]) / span)!;
+        }
+      }
+      return colors.last;
+    }
+
+    final out = [
+      for (final u in pos)
+        () {
+          final c = base(u);
+          final x = u * width;
+          return c.withValues(alpha: c.a * textFade(x, laneTop, x, laneBottom));
+        }(),
+    ];
+    return LinearGradient(colors: out, stops: pos).createShader(Rect.fromLTWH(0, 0, width, 1));
+  }
+
   /// A full-width strip under the artwork and all the text, above the bottom of [bounds] (the
   /// dock), at least [min] tall; null when there isn't one. Phones use it when the artwork
   /// fills the width.
@@ -183,6 +226,7 @@ VisualizerPainter createVisualizerPainter(
           VisualizerStyle.aurora when aurora != null => AuroraPainter(engine: engine, colors: colors, program: aurora),
           VisualizerStyle.aurora => RibbonsPainter(engine: engine, colors: colors),
           VisualizerStyle.embers => EmbersPainter(engine: engine, colors: colors, capacity: powerSave ? 160 : 360),
+          VisualizerStyle.pulse => PulsePainter(engine: engine, colors: colors),
         };
   return p..layout(
     focus: focus,

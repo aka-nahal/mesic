@@ -8,12 +8,14 @@
 // connection are queued in the offline database and sent when the server answers again;
 // Liked Songs falls back to the last list seen.
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../api/api_error.dart';
 import '../auth/session.dart';
+import '../local/local_library.dart';
 import '../models/models.dart';
 import '../player/player_providers.dart' show networkKindProvider, qualityPrefsProvider;
 import 'download_manager.dart';
@@ -90,6 +92,7 @@ class OfflineSource {
   /// What the player plays: the download when there is one, else a signed stream URL.
   /// Offline without a playable download, the error says why.
   Future<StreamUrl> streamUrl(Track track, Tier tier) async {
+    if (isLocalId(track.id)) return deviceStream(track);
     final local = await localStream(track, tier);
     if (local != null) return local;
     try {
@@ -97,6 +100,26 @@ class OfflineSource {
     } on NetworkException {
       throw NetworkException(_unavailable(track));
     }
+  }
+
+  /// A song from this device's own storage (core/local): its file, as it is.
+  Future<StreamUrl> deviceStream(Track track) async {
+    final t = await _ref.read(localLibraryProvider.notifier).lookup(track.id);
+    if (t == null || !await File(t.path).exists()) {
+      throw const NotFoundException(serverMessage: 'This song is no longer on this device.');
+    }
+    final expires = DateTime.now().add(_localLifetime).millisecondsSinceEpoch ~/ 1000;
+    const lossless = {'FLAC', 'WAV', 'AIFF', 'ALAC'};
+    return StreamUrl(
+      url: Uri.file(t.path).toString(),
+      expiresAt: expires,
+      tier: Tier.original,
+      codec: t.codec,
+      bitrateKbps: t.bitrateKbps,
+      sampleRate: t.sampleRate,
+      lossless: lossless.contains(t.codec),
+      downloaded: true,
+    );
   }
 
   String _unavailable(Track track) {
@@ -114,6 +137,7 @@ class OfflineSource {
 
   /// Reports a play (queued while offline).
   Future<void> reportPlay(PlayReport report) async {
+    if (isLocalId(report.trackId)) return; // the server doesn't know this device's songs
     final m = _manager;
     Future<void> send() => _ref.read(apiProvider).reportPlay(report);
     return m == null ? send() : m.reportPlay(report, send);
@@ -121,6 +145,7 @@ class OfflineSource {
 
   /// Likes or unlikes a track (queued while offline).
   Future<void> setLiked(Id trackId, bool liked) async {
+    if (isLocalId(trackId)) return _ref.read(localLibraryProvider.notifier).setLiked(trackId, liked);
     final m = _manager;
     Future<void> send() => _ref.read(apiProvider).setLiked(trackId, liked);
     return m == null ? send() : m.setLiked(trackId, liked, send);

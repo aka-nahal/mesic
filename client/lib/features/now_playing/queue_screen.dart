@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/auth/session.dart';
+import '../../core/models/models.dart';
 import '../../core/player/player_providers.dart';
 import '../../core/router/routes.dart';
 import '../../core/shell/sidebar.dart' show sidebarPlaylistsProvider;
@@ -96,7 +97,10 @@ class QueueScreen extends ConsumerWidget {
 /// Asks for a name and saves the current song plus everything after it as a new playlist.
 Future<void> saveQueueAsPlaylist(BuildContext context, WidgetRef ref) async {
   final s = ref.read(playerProvider);
-  final tracks = [for (final e in s.queue.skip(s.index < 0 ? 0 : s.index)) e.track.id];
+  final tracks = [
+    for (final e in s.queue.skip(s.index < 0 ? 0 : s.index))
+      if (!isLocalId(e.track.id)) e.track.id, // playlists live on the server
+  ];
   if (tracks.isEmpty) return;
   final now = DateTime.now();
   const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];

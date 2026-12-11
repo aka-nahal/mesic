@@ -2,6 +2,7 @@
 import 'dart:typed_data';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart' show Size;
 import 'package:mesic/app.dart';
@@ -53,6 +54,7 @@ Future<(ProviderContainer, FakeAdapter)> pumpCollections(
   required Map<String, Handler> routes,
   Size size = const Size(1440, 900),
   Map<String, Object> prefs = const {},
+  List<Override> overrides = const [],
 }) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
@@ -79,6 +81,7 @@ Future<(ProviderContainer, FakeAdapter)> pumpCollections(
         ),
       ),
       audioEngineProvider.overrideWithValue(FakeEngine()),
+      ...overrides,
     ],
     retry: (_, _) => null,
   );

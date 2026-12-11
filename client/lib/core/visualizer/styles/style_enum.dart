@@ -6,7 +6,8 @@ enum VisualizerStyle {
   bars('Bars', Icons.equalizer_rounded),
   ribbons('Ribbons', Icons.waves_rounded),
   aurora('Aurora', Icons.auto_awesome_rounded),
-  embers('Embers', Icons.local_fire_department_rounded);
+  embers('Embers', Icons.local_fire_department_rounded),
+  pulse('Pulse', Icons.graphic_eq_rounded);
 
   const VisualizerStyle(this.label, this.icon);
   final String label;

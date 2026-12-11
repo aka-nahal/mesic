@@ -22,6 +22,9 @@ abstract final class AppRoutes {
   static const liked = '/liked';
   static const history = '/history';
   static const downloads = '/downloads';
+
+  /// Music stored on this device itself (not on the server).
+  static const device = '/device';
   static const friends = '/friends';
   static const group = '/group';
   static const wrapped = '/wrapped';
@@ -62,8 +65,9 @@ extension MesicNavigation on BuildContext {
     router.push(location);
   }
 
-  void openAlbum(Id id) => open(AppRoutes.album(id));
-  void openArtist(Id id) => open(AppRoutes.artist(id));
+  // Songs on this device have no album or artist page on the server: their list instead.
+  void openAlbum(Id id) => open(isLocalId(id) ? AppRoutes.device : AppRoutes.album(id));
+  void openArtist(Id id) => open(isLocalId(id) ? AppRoutes.device : AppRoutes.artist(id));
   void openPlaylist(Id id) => open(AppRoutes.playlist(id));
   void openMix(String id) => open(AppRoutes.mix(id));
 

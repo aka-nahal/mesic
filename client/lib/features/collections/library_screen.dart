@@ -266,6 +266,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
                 for (final (label, icon, route) in [
                   ('History', Icons.history_rounded, AppRoutes.history),
                   ('Downloads', Icons.download_rounded, AppRoutes.downloads),
+                  ('On this device', Icons.phone_android_rounded, AppRoutes.device),
                   ('Friends', Icons.people_alt_rounded, AppRoutes.friends),
                   ('Wrapped', Icons.auto_graph_rounded, AppRoutes.wrapped),
                 ])

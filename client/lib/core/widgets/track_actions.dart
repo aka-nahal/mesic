@@ -3,9 +3,9 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../features/local/local_actions.dart' show localTrackMenuActions;
 import '../../features/social/group/group_controller.dart' show groupProvider;
 import '../../features/social/group/lobby.dart' show showStartGroupSheet;
-
 import '../auth/session.dart';
 import '../models/models.dart';
 import '../offline/offline_source.dart';
@@ -77,6 +77,7 @@ List<MenuAction> trackMenuActions(BuildContext context, WidgetRef ref, Track t, 
 }
 
 List<MenuAction> _defaultActions(BuildContext context, WidgetRef ref, Track t, PlayerNotifier player, bool liked) {
+  final local = isLocalId(t.id);
   return [
     MenuAction(
       label: 'Play next',
@@ -94,32 +95,46 @@ List<MenuAction> _defaultActions(BuildContext context, WidgetRef ref, Track t, P
         showToast(context, 'Added to queue', icon: Icons.queue_music_rounded);
       },
     ),
-    MenuAction(
-      label: 'Add to playlist',
-      icon: Icons.playlist_add_rounded,
-      onSelected: () => showAddToPlaylist(context, [t]),
-    ),
+    // Playlists, downloads, radio, sharing and groups live on the server: not for songs that
+    // are only on this device.
+    if (!local)
+      MenuAction(
+        label: 'Add to playlist',
+        icon: Icons.playlist_add_rounded,
+        onSelected: () => showAddToPlaylist(context, [t]),
+      ),
     MenuAction(
       label: liked ? 'Remove from Liked Songs' : 'Add to Liked Songs',
       icon: liked ? Icons.favorite_rounded : Icons.favorite_border_rounded,
       onSelected: () => toggleLike(context, ref, t),
     ),
-    MenuAction(label: 'Go to album', icon: Icons.album_rounded, onSelected: () => context.openAlbum(t.albumId)),
-    MenuAction(label: 'Go to artist', icon: Icons.person_rounded, onSelected: () => context.openArtist(t.artistId)),
-    ...downloadMenuActions(context, ref, t),
-    // Same mix id as browse's openRadio (features/browse/browse_cards.dart radioMixId).
-    MenuAction(
-      label: 'Start radio',
-      icon: Icons.sensors_rounded,
-      onSelected: () => context.openMix('radio-track-${t.id}'),
-    ),
-    MenuAction(label: 'Share', icon: Icons.ios_share_rounded, onSelected: () => _shareTrack(context, ref, t)),
-    if (!ref.read(groupProvider).active)
+    if (local)
       MenuAction(
-        label: 'Start group session',
-        icon: Icons.groups_rounded,
-        onSelected: () => showStartGroupSheet(context, tracks: [t], from: t.title),
+        label: 'On this device',
+        icon: Icons.phone_android_rounded,
+        onSelected: () => context.open(AppRoutes.device),
+      )
+    else ...[
+      MenuAction(label: 'Go to album', icon: Icons.album_rounded, onSelected: () => context.openAlbum(t.albumId)),
+      MenuAction(label: 'Go to artist', icon: Icons.person_rounded, onSelected: () => context.openArtist(t.artistId)),
+      ...downloadMenuActions(context, ref, t),
+    ],
+    if (local) ...localTrackMenuActions(context, ref, t),
+    if (!local) ...[
+      // Same mix id as browse's openRadio (features/browse/browse_cards.dart radioMixId).
+      MenuAction(
+        label: 'Start radio',
+        icon: Icons.sensors_rounded,
+        onSelected: () => context.openMix('radio-track-${t.id}'),
       ),
+      MenuAction(label: 'Share', icon: Icons.ios_share_rounded, onSelected: () => _shareTrack(context, ref, t)),
+      if (!ref.read(groupProvider).active)
+        MenuAction(
+          label: 'Start group session',
+          icon: Icons.groups_rounded,
+          onSelected: () => showStartGroupSheet(context, tracks: [t], from: t.title),
+        ),
+    ],
   ];
 }
 

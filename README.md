@@ -155,7 +155,9 @@ remove the variables afterwards.
 
 **App** (Flutter, in `client/`)
 - Login to any server URL, then a short first-run setup; browse, search, queue (reorder, shuffle, repeat), Now Playing with synced lyrics and cover-tinted background.
-- Full-screen player with visualizers that follow the music (Halo, Bars, Ribbons, Aurora, Embers), or a calm mode with less motion.
+- Lyrics that follow the song frame by frame: a smooth scroll to the line being sung, word-by-word fill for enhanced LRC (`<mm:ss.xx>` word stamps), and dots that fill through instrumental breaks.
+- **On this device**: the music already on the phone (Android, through MediaStore) or in your folders (desktop) plays next to the server's, with its tags, cover art and lyrics read from the files (embedded or a `.lrc` next to them). You can also import an `.lrc` file or look lyrics up on LRCLIB. These songs stay on the device: no play reports, playlists or Connect.
+- Full-screen player with visualizers that follow the music (Halo, Bars, Ribbons, Aurora, Embers, Pulse), smoothed between analysis frames and auto-levelled so quiet masters move too, or a calm mode with less motion.
 - Playback via just_audio (ExoPlayer on Android, libmpv on Linux and Windows, AVPlayer on macOS) with media keys, MPRIS, Windows media controls and Android lock-screen controls.
 - Encrypted offline downloads (AES-256-GCM, key in the OS keychain), served to the player by a local decrypting server; downloads lock if the device doesn't check in for 30 days or is revoked.
 - Quality per network, sleep timer, resume where you left off, listen together with a tap-to-calibrate latency offset.

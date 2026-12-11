@@ -41,6 +41,8 @@ class CoverImage extends ImageProvider<CoverImage> {
   /// Raw bytes of a cover (cached). Used by palette extraction too.
   static Future<Uint8List> bytes(Uri url, String cacheKey) async {
     if (debugFetch != null) return debugFetch!(url);
+    // Covers of songs on this device (core/local) are files already.
+    if (url.scheme == 'file') return File.fromUri(url).readAsBytes();
     final dir = await _cacheDir();
     final file = dir == null ? null : File('${dir.path}${Platform.pathSeparator}$cacheKey');
     if (file != null && await file.exists()) {

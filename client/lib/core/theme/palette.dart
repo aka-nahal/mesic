@@ -8,6 +8,7 @@ import 'package:material_color_utilities/material_color_utilities.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../auth/session.dart';
+import '../models/models.dart';
 import '../storage/cover_cache.dart';
 import 'tokens.dart';
 
@@ -160,7 +161,10 @@ class PaletteExtractor {
 
 final paletteExtractorProvider = Provider<PaletteExtractor>((ref) {
   final api = ref.watch(apiProvider);
-  return PaletteExtractor((id, size) => api.coverUrl(id, size: size));
+  return PaletteExtractor((id, size) {
+    final local = localCoverPath(id);
+    return local != null ? Uri.file(local) : api.coverUrl(id, size: size);
+  });
 });
 
 /// Palette of a cover (brand palette for null). Cached across the app.

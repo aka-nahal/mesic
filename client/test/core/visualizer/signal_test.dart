@@ -39,6 +39,28 @@ void main() {
     expect(fall, greaterThan(rise * 2), reason: 'release τ 180 ms vs attack τ 35 ms');
   });
 
+  test('a quietly mastered song is lifted towards full height; the level keeps the truth', () {
+    // Every band at 30 % for 6 s.
+    final e = VisualizerEngine()..setTrack(1, data: timeline(150, band: (_) => 77));
+    var t = 0.0;
+    while (t < 5.5) {
+      e.tick(dt, position: t, playing: true);
+      t += dt;
+    }
+    expect(e.gain, greaterThan(1.3));
+    expect(e.bands[16], greaterThan(0.3 * 1.3));
+    expect(e.bands[16], lessThanOrEqualTo(1));
+    expect(e.level, closeTo(77 / 255, 0.03), reason: 'brightness inputs are not boosted');
+  });
+
+  test('ambient songs get no gain', () {
+    final e = VisualizerEngine()..setTrack(9);
+    for (var i = 0; i < 300; i++) {
+      e.tick(dt, position: i * dt, playing: true);
+    }
+    expect(e.gain, 1);
+  });
+
   test('beats are never closer than 280 ms on a 10 Hz onset train', () {
     // Onset spikes every 100 ms (every 2.5 frames, so every other or third frame).
     final e = VisualizerEngine()

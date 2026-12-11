@@ -1,9 +1,13 @@
 package app.mesic.player
 
+import android.Manifest
+import android.content.ContentUris
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.PowerManager
+import android.provider.MediaStore
 import android.provider.Settings
 import android.view.WindowManager
 import androidx.core.content.FileProvider
@@ -14,6 +18,8 @@ import java.io.File
 
 // Shares the FlutterEngine with the background audio service (media notification, lock screen).
 class MainActivity : AudioServiceActivity() {
+    private var pendingPermission: MethodChannel.Result? = null
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         // In-app updates (lib/core/platform/updates.dart): install a downloaded release APK.
@@ -30,6 +36,37 @@ class MainActivity : AudioServiceActivity() {
                             } catch (e: Exception) {
                                 result.error("install", e.message, null)
                             }
+                        }
+                    }
+                    else -> result.notImplemented()
+                }
+            }
+        // On this device (lib/core/local/local_library.dart): the songs already on the phone.
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "mesic/local_music")
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "hasPermission" -> result.success(hasAudioPermission())
+                    "requestPermission" -> {
+                        if (hasAudioPermission()) {
+                            result.success(true)
+                        } else {
+                            pendingPermission?.success(false)
+                            pendingPermission = result
+                            requestPermissions(arrayOf(audioPermission), AUDIO_PERMISSION_REQUEST)
+                        }
+                    }
+                    "query" -> {
+                        if (!hasAudioPermission()) {
+                            result.error("permission", "No access to music", null)
+                        } else {
+                            Thread {
+                                try {
+                                    val rows = queryAudio()
+                                    runOnUiThread { result.success(rows) }
+                                } catch (e: Exception) {
+                                    runOnUiThread { result.error("query", e.message, null) }
+                                }
+                            }.start()
                         }
                     }
                     else -> result.notImplemented()
@@ -62,6 +99,64 @@ class MainActivity : AudioServiceActivity() {
             }
     }
 
+    private val audioPermission: String
+        get() = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            Manifest.permission.READ_MEDIA_AUDIO
+        } else {
+            Manifest.permission.READ_EXTERNAL_STORAGE
+        }
+
+    private fun hasAudioPermission(): Boolean =
+        checkSelfPermission(audioPermission) == PackageManager.PERMISSION_GRANTED
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode != AUDIO_PERMISSION_REQUEST) return
+        val r = pendingPermission ?: return
+        pendingPermission = null
+        r.success(hasAudioPermission())
+    }
+
+    /** Every song MediaStore knows about: where it is and what the system read from its tags. */
+    private fun queryAudio(): List<Map<String, Any?>> {
+        val out = ArrayList<Map<String, Any?>>()
+        val uri = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
+        @Suppress("DEPRECATION")
+        val cols = arrayOf(
+            MediaStore.Audio.Media._ID,
+            MediaStore.Audio.Media.DATA,
+            MediaStore.Audio.Media.TITLE,
+            MediaStore.Audio.Media.ARTIST,
+            MediaStore.Audio.Media.ALBUM,
+            MediaStore.Audio.Media.DURATION,
+            MediaStore.Audio.Media.TRACK,
+            MediaStore.Audio.Media.YEAR,
+            MediaStore.Audio.Media.DATE_MODIFIED,
+            MediaStore.Audio.Media.SIZE,
+        )
+        val where = "${MediaStore.Audio.Media.IS_MUSIC} != 0"
+        contentResolver.query(uri, cols, where, null, null)?.use { c ->
+            while (c.moveToNext()) {
+                val id = c.getLong(0)
+                out.add(
+                    mapOf(
+                        "uri" to ContentUris.withAppendedId(uri, id).toString(),
+                        "path" to c.getString(1),
+                        "title" to c.getString(2),
+                        "artist" to c.getString(3),
+                        "album" to c.getString(4),
+                        "durationMs" to c.getLong(5),
+                        "track" to c.getInt(6),
+                        "year" to c.getInt(7),
+                        "modified" to c.getLong(8),
+                        "size" to c.getLong(9),
+                    ),
+                )
+            }
+        }
+        return out
+    }
+
     /** "started", or "permission" after sending the user to allow installs from Mesic. */
     private fun installApk(apk: File): String {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !packageManager.canRequestPackageInstalls()) {
@@ -77,5 +172,9 @@ class MainActivity : AudioServiceActivity() {
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
         startActivity(intent)
         return "started"
+    }
+
+    companion object {
+        private const val AUDIO_PERMISSION_REQUEST = 4207
     }
 }

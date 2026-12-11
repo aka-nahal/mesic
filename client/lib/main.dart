@@ -12,6 +12,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'app.dart';
 import 'core/auth/session.dart';
+import 'core/models/models.dart';
 import 'core/platform/platform_bootstrap.dart';
 import 'core/player/engine.dart';
 import 'core/player/media_session.dart';
@@ -53,7 +54,10 @@ Future<void> main() async {
   final controller = container.read(playerControllerProvider);
   final handler = MesicAudioHandler(
     controller,
-    coverUrl: (id) => container.read(sessionProvider).api?.coverUrl(id, size: 512),
+    coverUrl: (id) {
+      final local = localCoverPath(id);
+      return local != null ? Uri.file(local) : container.read(sessionProvider).api?.coverUrl(id, size: 512);
+    },
   );
   unawaited(initMediaSession(handler));
   unawaited(_configureAudioSession());

@@ -88,47 +88,8 @@ class RibbonsPainter extends VisualizerPainter {
     );
   }
 
-  /// A horizontal gradient of [colors] at [stops] across [width], dipped to
-  /// [VisualizerPainter.textDim] behind the text that crosses the lane.
-  Shader _masked(double width, double laneTop, double laneBottom, List<Color> colors, List<double> stops) {
-    final at = <double>{...stops};
-    const f = VisualizerPainter.textFeather;
-    for (final t in text) {
-      if (t.top >= laneBottom || t.bottom <= laneTop) continue;
-      for (final x in [
-        t.left - f,
-        t.left - f * 2 / 3,
-        t.left - f / 3,
-        t.left,
-        t.right,
-        t.right + f / 3,
-        t.right + f * 2 / 3,
-        t.right + f,
-      ]) {
-        if (x > 0 && x < width) at.add(x / width);
-      }
-    }
-    final pos = at.toList()..sort();
-    Color base(double u) {
-      for (var i = 1; i < stops.length; i++) {
-        if (u <= stops[i]) {
-          final span = stops[i] - stops[i - 1];
-          return Color.lerp(colors[i - 1], colors[i], span <= 0 ? 1 : (u - stops[i - 1]) / span)!;
-        }
-      }
-      return colors.last;
-    }
-
-    final out = [
-      for (final u in pos)
-        () {
-          final c = base(u);
-          final x = u * width;
-          return c.withValues(alpha: c.a * textFade(x, laneTop, x, laneBottom));
-        }(),
-    ];
-    return LinearGradient(colors: out, stops: pos).createShader(Rect.fromLTWH(0, 0, width, 1));
-  }
+  Shader _masked(double width, double laneTop, double laneBottom, List<Color> colors, List<double> stops) =>
+      textMaskedShader(width, laneTop, laneBottom, colors, stops);
 
   @override
   void paint(Canvas canvas, Size size) {

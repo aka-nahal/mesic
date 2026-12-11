@@ -1032,7 +1032,13 @@ class PlayerController {
     _autoplayBusy = true;
     try {
       final items = _q.items;
-      final recent = [for (final e in items.skip(math.max(0, items.length - 10))) e.track.id];
+      // Songs from this device mean nothing to the server: they don't seed autoplay, and a
+      // queue of only those just ends.
+      final recent = [
+        for (final e in items.skip(math.max(0, items.length - 10)))
+          if (!isLocalId(e.track.id)) e.track.id,
+      ];
+      if (recent.isEmpty) return await _stop();
       final known = {for (final e in items) e.track.id};
       final more = (await resolver(recent)).where((t) => !known.contains(t.id)).toList();
       if (more.isEmpty) return await _stop();

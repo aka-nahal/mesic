@@ -19,6 +19,8 @@ final spectrumProvider = FutureProvider.autoDispose.family<SpectrumData?, Id>((r
   final code = ref.watch(groupProvider.select((g) => g.code));
   final store = ref.watch(spectrumStoreProvider);
   final api = ref.watch(sessionProvider.select((s) => s.api));
+  // Songs on this device have no server analysis: the ambient look.
+  if (isLocalId(id)) return null;
   final hit = store.peek(id);
   if (hit != null) return hit;
   return store.load(id, () {

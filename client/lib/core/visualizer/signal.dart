@@ -142,7 +142,16 @@ class VisualizerEngine extends ChangeNotifier {
   double _onVar = 0;
   double _sinceBeat = 10;
 
+  /// Running peak of the live bands (fast up, slow down): quiet songs get more gain.
+  double _ceiling = _ceilingStart;
+  static const _ceilingStart = 0.7;
+
+  /// Gain applied to the live bands' shape (1 = as analysed; at most [maxGain]).
+  double gain = 1;
+  static const maxGain = 1.7;
+
   final _target = Float32List(kVisualizerBands);
+  final _smooth = Float32List(kVisualizerBands);
   final _targetX = Float32List(2);
   final _amb = Float32List(kVisualizerBands);
   final _ambX = Float32List(2);
@@ -169,6 +178,8 @@ class VisualizerEngine extends ChangeNotifier {
     live = data != null;
     missing = false;
     _sinceTrack = 0;
+    _ceiling = _ceilingStart;
+    gain = 1;
     _onMean = 0;
     _onVar = 0;
     if (id != null) idle = false;
@@ -203,6 +214,7 @@ class VisualizerEngine extends ChangeNotifier {
     time += dt * (calm ? 0.5 : 1.0) * (0.15 + 0.85 * _gate);
 
     final onset = _sampleTarget(position, dt);
+    _shape(dt);
 
     final amp = _gate * (calm ? 0.5 : 1.0);
     final attack = calm ? 0.25 : 0.035;
@@ -271,7 +283,7 @@ class VisualizerEngine extends ChangeNotifier {
       } else {
         cur.mix = math.min(1.0, cur.mix + dt / 0.6);
         final m = cur.mix;
-        data.sample(position, _target, _targetX);
+        data.sampleSmooth(position, _target, _targetX);
         for (var b = 0; b < kVisualizerBands; b++) {
           _target[b] = _amb[b] + (_target[b] - _amb[b]) * m;
         }
@@ -300,6 +312,33 @@ class VisualizerEngine extends ChangeNotifier {
       }
     }
     return onset;
+  }
+
+  /// Evens out the analysed bands: a light blur across neighbours (no lone spikes) and an
+  /// adaptive gain so a quietly mastered song moves as much as a loud one. Only the shape
+  /// changes: [level] and [glow] (the photosensitivity guard) keep the true loudness.
+  void _shape(double dt) {
+    final live = _cur?.data != null ? (_cur!.mix) : 0.0;
+    const n = kVisualizerBands;
+    var peak = 0.0;
+    for (var b = 0; b < n; b++) {
+      final l = _target[b > 0 ? b - 1 : 0];
+      final r = _target[b < n - 1 ? b + 1 : n - 1];
+      final v = _target[b] * 0.64 + (l + r) * 0.18;
+      _smooth[b] = v;
+      if (v > peak) peak = v;
+    }
+    if (live > 0 && dt > 0) {
+      final k = peak > _ceiling ? 1 - math.exp(-dt / 0.06) : 1 - math.exp(-dt / 4.0);
+      _ceiling = math.max(0.32, _ceiling + (peak - _ceiling) * k);
+    }
+    final want = (0.92 / _ceiling).clamp(1.0, maxGain);
+    gain = 1 + (want - 1) * live * (calm ? 0.5 : 1.0);
+    for (var b = 0; b < n; b++) {
+      final v = _smooth[b] * gain;
+      // Soft knee near the top instead of flattening against 1.
+      _target[b] = v <= 0.9 ? v : 0.9 + 0.1 * _tanh((v - 0.9) / 0.1);
+    }
   }
 
   void _detectBeat(double onset, double dt) {
@@ -332,6 +371,12 @@ class VisualizerEngine extends ChangeNotifier {
     mid = sum(6, 19);
     treble = sum(20, 31);
   }
+}
+
+double _tanh(double x) {
+  if (x > 10) return 1;
+  final e = math.exp(2 * x);
+  return (e - 1) / (e + 1);
 }
 
 /// Catmull-Rom interpolation of [values] at fractional index [x] (clamped to the ends).

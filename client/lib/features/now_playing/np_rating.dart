@@ -17,6 +17,7 @@ class TrackRating extends Notifier<int> {
 
   @override
   int build() {
+    if (isLocalId(id)) return 0; // ratings live on the server
     ref.read(apiProvider).rating(id).then((r) {
       if (ref.mounted) state = r;
     }, onError: (_) {});
@@ -44,6 +45,7 @@ class StarRating extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    if (isLocalId(track.id)) return const SizedBox.shrink();
     final c = context.colors;
     final r = ref.watch(trackRatingProvider(track.id));
     return Semantics(

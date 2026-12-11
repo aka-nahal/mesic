@@ -51,6 +51,46 @@ class SpectrumData {
     return SpectrumData._(bytes, rate: rate, hop: hop, frameCount: frames, refDb: refDb.isFinite ? refDb : 0);
   }
 
+  /// Like [sample], but the bands follow a monotone cubic through the neighbouring frames, so
+  /// at 60-120 fps they glide instead of turning a corner every 40 ms (the server's 25 fps).
+  /// The extras (level, onset) stay linear: onsets must stay sharp.
+  void sampleSmooth(double seconds, Float32List bandsOut, Float32List extraOut) {
+    if (frameCount < 3) return sample(seconds, bandsOut, extraOut);
+    var f = seconds.isFinite ? seconds * fps : 0.0;
+    if (f < 0) f = 0;
+    final last = frameCount - 1;
+    if (f > last) f = last.toDouble();
+    final i1 = f.floor();
+    final i0 = i1 > 0 ? i1 - 1 : 0;
+    final i2 = i1 < last ? i1 + 1 : last;
+    final i3 = i2 < last ? i2 + 1 : last;
+    final t = f - i1;
+    final t2 = t * t;
+    final t3 = t2 * t;
+    final a = i0 * frameBytes, b = i1 * frameBytes, c = i2 * frameBytes, d = i3 * frameBytes;
+    const k = 1 / 255;
+    final nb = bandsOut.length < bandCount ? bandsOut.length : bandCount;
+    for (var i = 0; i < nb; i++) {
+      final p0 = _frames[a + i].toDouble();
+      final p1 = _frames[b + i].toDouble();
+      final p2 = _frames[c + i].toDouble();
+      final p3 = _frames[d + i].toDouble();
+      var v =
+          0.5 * (2 * p1 + (-p0 + p2) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t2 + (-p0 + 3 * p1 - 3 * p2 + p3) * t3);
+      // No overshoot past the two frames it lies between.
+      final lo = p1 < p2 ? p1 : p2;
+      final hi = p1 < p2 ? p2 : p1;
+      if (v < lo) v = lo;
+      if (v > hi) v = hi;
+      bandsOut[i] = v * k;
+    }
+    final ne = extraOut.length < extraCount ? extraOut.length : extraCount;
+    for (var i = 0; i < ne; i++) {
+      final x = _frames[b + bandCount + i];
+      extraOut[i] = (x + (_frames[c + bandCount + i] - x) * t) * k;
+    }
+  }
+
   /// Fills [bandsOut] (32) and [extraOut] (level, onset) with values in 0..1 at [seconds],
   /// interpolating between frames and holding the first/last frame outside the song.
   void sample(double seconds, Float32List bandsOut, Float32List extraOut) {

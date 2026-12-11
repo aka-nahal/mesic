@@ -7,7 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../models/models.dart';
 import 'player_providers.dart';
 
-enum PlayContextKind { album, playlist, liked, artist, mix, downloads }
+enum PlayContextKind { album, playlist, liked, artist, mix, downloads, device }
 
 @immutable
 class PlayContext {
@@ -18,6 +18,7 @@ class PlayContext {
   const PlayContext.mix(String id) : this(PlayContextKind.mix, id);
   static const liked = PlayContext(PlayContextKind.liked, '');
   static const downloads = PlayContext(PlayContextKind.downloads, '');
+  static const device = PlayContext(PlayContextKind.device, '');
 
   final PlayContextKind kind;
   final String id;

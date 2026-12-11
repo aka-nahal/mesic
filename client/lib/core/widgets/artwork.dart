@@ -1,9 +1,12 @@
 // Cover art: disk-cached, fades in, hero-capable, with a deterministic gradient placeholder
 // (so a missing cover still looks designed).
+import 'dart:io';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../auth/session.dart';
+import '../models/models.dart';
 import '../storage/cover_cache.dart';
 import '../theme/app_theme.dart';
 import '../theme/tokens.dart';
@@ -47,10 +50,15 @@ class Artwork extends ConsumerWidget {
         final api = ref.watch(sessionProvider.select((s) => s.api));
         final id = coverId;
         final placeholder = ArtworkPlaceholder(seed: seed ?? id ?? '', icon: icon, iconSize: edge * 0.32);
-        if (id == null || api == null) return placeholder;
+        if (id == null) return placeholder;
         final bucket = coverBucket(edge, dpr);
+        final local = localCoverPath(id);
+        if (local == null && api == null) return placeholder;
         return Image(
-          image: CoverImage(api.coverUrl(id, size: bucket), cacheKey: '${id}_$bucket'),
+          image: local != null
+              // A song on this device: its cover file, decoded at the size shown.
+              ? ResizeImage(FileImage(File(local)), width: bucket, policy: ResizeImagePolicy.fit)
+              : CoverImage(api!.coverUrl(id, size: bucket), cacheKey: '${id}_$bucket'),
           fit: BoxFit.cover,
           gaplessPlayback: true,
           filterQuality: FilterQuality.medium,

@@ -41,12 +41,13 @@ dependencies:
   audio_service_mpris: ^0.2.1
   audio_service_win: ^0.1.0 # Windows SMTC (media keys, volume flyout, lock screen)
   audio_session: ^0.2.4
+  audio_metadata_reader: ^1.8.1 # tags, covers and lyrics of the songs on this device (pure Dart)
 
   # Design
   dynamic_color: ^2.1.0 # optional system accent (Android 12+, Windows, macOS)
   material_color_utilities: ^0.13.0
   qr_flutter: ^4.1.0 # group session invite QR code
-  file_selector: ^1.1.0 # custom playlist covers (system picker on Android and desktop)
+  file_selector: ^1.1.0 # custom playlist covers, lyrics files, music folders (system pickers)
 
 dev_dependencies:
   flutter_test:
