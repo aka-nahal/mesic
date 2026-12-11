@@ -15,6 +15,7 @@ import 'package:mesic/core/offline/mcache.dart';
 import 'package:mesic/core/player/quality.dart' show NetworkKind;
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
+import '../../helpers.dart';
 import 'fake_server.dart';
 
 const day = 86400;
@@ -440,6 +441,69 @@ void main() {
     server.likedTracks = [t2];
     await m.syncLiked();
     expect(m.snapshot.items.map((i) => i.id), [2]);
+  });
+
+  group('keep recently played', () {
+    test('off: plays keep nothing', () async {
+      final t = server.add(1, 1000);
+      final m = await start();
+      await m.keepPlayed(t);
+      expect(m.snapshot.items, isEmpty);
+    });
+
+    test('keeps played songs within their space, least recently played first', () async {
+      final tracks = [for (var i = 1; i <= 3; i++) server.add(i, 400 * 1024)];
+      final m = await start();
+      await m.setSettings(m.settings.copyWith(autoRecent: true, recentMb: 1, concurrency: 1));
+      await m.keepPlayed(tracks[0]);
+      await waitFor(m, (s) => s.item(1)?.isDone ?? false);
+      await m.keepPlayed(tracks[1]);
+      await waitFor(m, (s) => s.item(2)?.isDone ?? false);
+      expect(m.snapshot.items.every((i) => i.source == DownloadSource.recent), isTrue);
+      await m.keepPlayed(tracks[0]); // played again: now the most recent
+      await m.keepPlayed(tracks[2]);
+      await waitFor(m, (s) => s.item(3)?.isDone ?? false);
+      expect(m.snapshot.items.map((i) => i.id).toSet(), {1, 3}, reason: '2 was played least recently');
+      expect(await m.localFile(2), isNull);
+    });
+
+    test('songs on this device are never downloaded', () async {
+      final m = await start();
+      await m.setSettings(m.settings.copyWith(autoRecent: true));
+      await m.keepPlayed(Track.fromJson(trackJson(-5)));
+      expect(m.snapshot.items, isEmpty);
+    });
+
+    test('under the storage limit, kept plays go before chosen downloads', () async {
+      final a = server.add(1, 600 * 1024), b = server.add(2, 600 * 1024);
+      final m = await start();
+      await m.setSettings(m.settings.copyWith(autoRecent: true, limitMb: 1, concurrency: 1));
+      await m.keepPlayed(a);
+      await waitFor(m, (s) => s.item(1)?.isDone ?? false);
+      now += 10;
+      await m.addTracks([b]);
+      await waitFor(m, (s) => s.item(2)?.isDone ?? false);
+      expect(m.snapshot.items.map((i) => i.id), [2]);
+    });
+
+    test('a manual download outranks it; turning it off removes only kept plays', () async {
+      final a = server.add(1, 1000), b = server.add(2, 1000);
+      final m = await start();
+      await m.setSettings(m.settings.copyWith(autoRecent: true));
+      await m.keepPlayed(a);
+      await m.keepPlayed(b);
+      await waitFor(m, (s) => s.doneCount == 2);
+      await m.addTracks([b]);
+      expect(m.snapshot.item(2)!.source, DownloadSource.manual);
+      await m.setSettings(m.settings.copyWith(autoRecent: false));
+      expect(m.snapshot.items.map((i) => i.id), [2]);
+    });
+  });
+
+  test('settings round-trip', () {
+    const s = DownloadSettings(autoRecent: true, recentMb: 5120);
+    expect(DownloadSettings.fromJson(s.toJson()), s);
+    expect(DownloadSettings.fromJson(const {}).autoRecent, isFalse);
   });
 
   test('sign-out wipes downloads, the key and the queue', () async {

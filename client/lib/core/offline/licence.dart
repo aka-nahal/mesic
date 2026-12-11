@@ -139,6 +139,20 @@ List<int> pickEvictions(List<(int, int, int)> done, int limit, {int? keep}) {
   return out;
 }
 
+/// Songs kept for being played lately to remove so they fit in [budget] bytes: the least
+/// recently played first (lowest seq). [keep] is never picked. Entries are (trackId, seq, size).
+List<int> pickRecentEvictions(List<(int, int, int)> recent, int budget, {int? keep}) {
+  var total = recent.fold<int>(0, (s, d) => s + d.$3);
+  final byAge = recent.where((d) => d.$1 != keep).toList()..sort((a, b) => a.$2.compareTo(b.$2));
+  final out = <int>[];
+  for (final d in byAge) {
+    if (total <= budget) break;
+    total -= d.$3;
+    out.add(d.$1);
+  }
+  return out;
+}
+
 /// Exponential backoff for failed downloads: 30 s, 1 min, 2 min ... capped at an hour.
 Duration retryDelay(int attempts) => Duration(seconds: min(30 << min(attempts, 7), 3600));
 

@@ -150,6 +150,9 @@ class PlayerController {
   /// Fetches a signed stream URL. Replaceable (a group session hands out its own URLs).
   StreamResolver resolveStreamUrl;
   final PlayReporter reportPlay;
+
+  /// A play that wasn't a skip ended (offline: keep recently played songs on the device).
+  void Function(Track track, PlayReport report)? onPlayed;
   final MediaProbe? probe;
   final AutoplayResolver? autoplayResolver;
 
@@ -1102,6 +1105,7 @@ class PlayerController {
       playedAt: _startedAt.millisecondsSinceEpoch ~/ 1000,
     );
     unawaited(reportPlay(report).catchError((_) {}));
+    if (!report.skipped) onPlayed?.call(t, report);
   }
 
   String _message(Object e) => switch (e) {

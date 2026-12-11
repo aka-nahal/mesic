@@ -1,5 +1,5 @@
 // Download settings: quality (the download tier from the quality preferences), Wi-Fi only,
-// auto-download Liked Songs, storage limit, parallel downloads, remove everything.
+// auto-download Liked Songs, keep recently played (and its space), storage limit, parallel downloads, remove everything.
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -14,6 +14,9 @@ import 'offline_format.dart';
 
 Future<void> showDownloadSettings(BuildContext context) =>
     showMesicSheet<void>(context, title: 'Download settings', builder: (_) => const DownloadSettingsPanel());
+
+/// Space for recently played songs, in MiB.
+const recentSpacePresets = [512, 1024, 2048, 5120, 10240];
 
 /// Storage limit presets in MiB (0 = no limit).
 const storageLimitPresets = [0, 1024, 2048, 5120, 10240, 20480, 51200];
@@ -91,6 +94,32 @@ class DownloadSettingsPanel extends ConsumerWidget {
           s.autoLiked,
           (v) => update(s.copyWith(autoLiked: v)),
         ),
+        toggle(
+          Icons.history_rounded,
+          'Keep recently played',
+          s.autoRecent
+              ? 'Songs you play stay on this device, up to ${formatBytes(s.recentMb * 1024 * 1024)}; '
+                    'the least recently played make room'
+              : 'Songs you play stay on this device, so they still play offline',
+          s.autoRecent,
+          (v) => update(s.copyWith(autoRecent: v)),
+        ),
+        if (s.autoRecent)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(Space.xxl, 0, Space.xxl, Space.sm),
+            child: Wrap(
+              spacing: Space.sm,
+              runSpacing: Space.sm,
+              children: [
+                for (final mb in recentSpacePresets)
+                  Pill(
+                    label: formatBytes(mb * 1024 * 1024),
+                    selected: s.recentMb == mb,
+                    onTap: () => update(s.copyWith(recentMb: mb)),
+                  ),
+              ],
+            ),
+          ),
         SheetTile(
           icon: Icons.layers_rounded,
           label: 'Parallel downloads',

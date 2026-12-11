@@ -319,7 +319,8 @@ class _GroupTracks extends ConsumerWidget {
   }
 }
 
-/// Songs downloaded on their own (a song's menu, or Liked Songs auto-download).
+/// Songs downloaded on their own (a song's menu, Liked Songs auto-download, or kept because
+/// they were played lately).
 class SinglesSection extends ConsumerWidget {
   const SinglesSection({super.key, required this.items, required this.snap});
   final List<DownloadItem> items;
@@ -330,6 +331,7 @@ class SinglesSection extends ConsumerWidget {
     final g = Space.gutter(context);
     final tracks = [for (final i in items) i.track];
     final liked = items.where((i) => i.source == DownloadSource.liked).length;
+    final recent = items.where((i) => i.source == DownloadSource.recent).length;
     return Padding(
       padding: const EdgeInsets.only(top: Space.xl),
       child: Column(
@@ -342,6 +344,7 @@ class SinglesSection extends ConsumerWidget {
               subtitle: dotJoin([
                 plural(items.length, 'song'),
                 if (liked > 0) '$liked from Liked Songs',
+                if (recent > 0) '$recent recently played',
                 formatBytes(items.fold<int>(0, (s, i) => s + i.bytes)),
               ]),
             ),
@@ -360,6 +363,13 @@ class SinglesSection extends ConsumerWidget {
                         MenuAction(
                           label: 'Downloaded from Liked Songs',
                           icon: Icons.favorite_rounded,
+                          enabled: false,
+                          onSelected: () {},
+                        ),
+                      if (items[i].source == DownloadSource.recent)
+                        MenuAction(
+                          label: 'Kept because you played it lately',
+                          icon: Icons.history_rounded,
                           enabled: false,
                           onSelected: () {},
                         ),

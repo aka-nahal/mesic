@@ -481,8 +481,11 @@ class DownloadManager {
 
   Future<void> setSettings(DownloadSettings s) async {
     await _ready();
+    final was = _settings;
     _settings = s;
     await _db.set('settings', jsonEncode(s.toJson()));
+    // Turned off: the songs kept only for being played lately go.
+    if (was.autoRecent && !s.autoRecent) await _removeRows(await _db.recentSourced());
     await _enforceLimit();
     if (s.autoLiked) unawaited(syncLiked().catchError((_) {}));
     await _refresh();
@@ -623,11 +626,41 @@ class DownloadManager {
     }
   }
 
+  /// Makes room: songs kept for being played lately stay within their own space, and over
+  /// the storage limit they go first (least recently played), then the oldest downloads.
   Future<void> _enforceLimit({Id? keep}) async {
-    final limit = _settings.limitMb;
+    final rows = await _db.doneRows();
+    final recent = [
+      for (final r in rows)
+        if (r.$4 == DownloadSource.recent) (r.$1, r.$5, r.$3),
+    ];
+    final others = [
+      for (final r in rows)
+        if (r.$4 != DownloadSource.recent) (r.$1, r.$2, r.$3),
+    ];
+    var budget = _settings.recentMb * 1024 * 1024;
+    final limit = _settings.limitMb * 1024 * 1024;
+    if (limit > 0) {
+      final othersTotal = others.fold<int>(0, (s, d) => s + d.$3);
+      budget = min(budget, max(0, limit - othersTotal));
+    }
+    final dropRecent = pickRecentEvictions(recent, budget, keep: keep);
+    if (dropRecent.isNotEmpty) await _removeRows(dropRecent);
     if (limit <= 0) return;
-    final ids = pickEvictions(await _db.doneSizes(), limit * 1024 * 1024, keep: keep);
+    final ids = pickEvictions(others, limit, keep: keep);
     if (ids.isNotEmpty) await _deleteFiles(await _db.evict(ids));
+  }
+
+  /// A song was played through on this device: with "keep recently played" on, keep it (or
+  /// mark it as just played when it is kept already).
+  Future<void> keepPlayed(Track t) async {
+    if (!_settings.autoRecent || isLocalId(t.id)) return;
+    await _ready();
+    await _db.enqueue([t], DownloadSource.recent);
+    await _db.touchRecent(t.id);
+    _prefetch([t.coverId]);
+    await _refresh();
+    unawaited(_pump());
   }
 
   /// Why the queue can't run right now.

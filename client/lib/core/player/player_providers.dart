@@ -11,6 +11,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../auth/session.dart';
 import '../models/models.dart';
+import '../offline/offline_providers.dart';
 import '../offline/offline_source.dart';
 import '../storage/prefs.dart';
 import 'audio_settings.dart';
@@ -126,6 +127,11 @@ final playerControllerProvider = Provider<PlayerController>((ref) {
     quality: ref.read(qualityPrefsProvider),
     network: ref.read(networkKindProvider),
   );
+  // Keep recently played (core/offline: DownloadSettings.autoRecent); not a guest's plays.
+  c.onPlayed = (t, _) {
+    if (ref.read(sessionProvider).isGuest) return;
+    unawaited(ref.read(downloadManagerProvider)?.keepPlayed(t).catchError((_) {}));
+  };
   c.autoplay = ref.read(sharedPreferencesProvider).getBool(PrefKeys.autoplay) ?? true;
   final audio = ref.read(audioSettingsProvider);
   c.normalize = audio.normalize;

@@ -146,11 +146,12 @@ class OfflineDb {
   static int _rank(String source) => switch (source) {
     DownloadSource.manual => 3,
     DownloadSource.collection => 2,
-    _ => 1,
+    DownloadSource.liked => 1,
+    _ => 0,
   };
 
   /// Queues tracks. Finished ones stay; failed/evicted ones are queued again; the source only
-  /// ever moves up (manual > collection > liked).
+  /// ever moves up (manual > collection > liked > recent).
   Future<void> enqueue(List<Track> tracks, String source) => _db.transaction((tx) async {
     for (final t in tracks) {
       await tx.insert('tracks', {
@@ -394,6 +395,29 @@ class OfflineDb {
   Future<List<(int, int, int)>> doneSizes() async {
     final r = await _db.rawQuery("SELECT track_id, IFNULL(done_at, 0) AS d, size FROM downloads WHERE state = 'done'");
     return [for (final x in r) (x['track_id'] as int, x['d'] as int, x['size'] as int)];
+  }
+
+  /// Finished downloads as (trackId, doneAt, size, source, seq).
+  Future<List<(int, int, int, String, int)>> doneRows() async {
+    final r = await _db.rawQuery(
+      "SELECT track_id, IFNULL(done_at, 0) AS d, size, source, seq FROM downloads WHERE state = 'done'",
+    );
+    return [
+      for (final x in r)
+        (x['track_id'] as int, x['d'] as int, x['size'] as int, x['source'] as String, x['seq'] as int),
+    ];
+  }
+
+  /// Marks a song kept for being played lately as just played (it goes last when making room).
+  Future<void> touchRecent(Id id) => _db.rawUpdate(
+    "UPDATE downloads SET seq = (SELECT IFNULL(MAX(seq), 0) + 1 FROM downloads) WHERE track_id = ? AND source = 'recent'",
+    [id],
+  );
+
+  /// Every row kept only for being played lately (any state).
+  Future<List<Id>> recentSourced() async {
+    final r = await _db.rawQuery("SELECT track_id FROM downloads WHERE source = 'recent'");
+    return [for (final x in r) x['track_id'] as int];
   }
 
   /// Tracks downloaded automatically because they are liked.

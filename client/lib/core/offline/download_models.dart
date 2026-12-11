@@ -47,11 +47,14 @@ enum DownloadState {
 }
 
 /// Why a track is in the downloads table (a manual add outranks a collection, which
-/// outranks an automatic Liked Songs download).
+/// outranks an automatic Liked Songs download, which outranks keeping a recent play).
 abstract final class DownloadSource {
   static const manual = 'manual';
   static const collection = 'collection';
   static const liked = 'liked';
+
+  /// Kept because it was played lately (DownloadSettings.autoRecent); the first to go.
+  static const recent = 'recent';
 }
 
 @immutable
@@ -157,6 +160,8 @@ class DownloadSettings {
     this.limitMb = 0,
     this.concurrency = 2,
     this.paused = false,
+    this.autoRecent = false,
+    this.recentMb = 2048,
   });
 
   /// Download only on Wi-Fi / Ethernet (never on mobile data).
@@ -174,14 +179,30 @@ class DownloadSettings {
   /// All downloads paused by the user.
   final bool paused;
 
-  DownloadSettings copyWith({bool? wifiOnly, bool? autoLiked, int? limitMb, int? concurrency, bool? paused}) =>
-      DownloadSettings(
-        wifiOnly: wifiOnly ?? this.wifiOnly,
-        autoLiked: autoLiked ?? this.autoLiked,
-        limitMb: limitMb ?? this.limitMb,
-        concurrency: concurrency ?? this.concurrency,
-        paused: paused ?? this.paused,
-      );
+  /// Keep songs played lately on this device automatically, within [recentMb].
+  final bool autoRecent;
+
+  /// Space for songs kept because they were played lately, in MiB; the least recently played
+  /// go first. Within [limitMb] too, when that is set.
+  final int recentMb;
+
+  DownloadSettings copyWith({
+    bool? wifiOnly,
+    bool? autoLiked,
+    int? limitMb,
+    int? concurrency,
+    bool? paused,
+    bool? autoRecent,
+    int? recentMb,
+  }) => DownloadSettings(
+    wifiOnly: wifiOnly ?? this.wifiOnly,
+    autoLiked: autoLiked ?? this.autoLiked,
+    limitMb: limitMb ?? this.limitMb,
+    concurrency: concurrency ?? this.concurrency,
+    paused: paused ?? this.paused,
+    autoRecent: autoRecent ?? this.autoRecent,
+    recentMb: recentMb ?? this.recentMb,
+  );
 
   Map<String, Object?> toJson() => {
     'wifi_only': wifiOnly,
@@ -189,6 +210,8 @@ class DownloadSettings {
     'limit_mb': limitMb,
     'concurrency': concurrency,
     'paused': paused,
+    'auto_recent': autoRecent,
+    'recent_mb': recentMb,
   };
 
   factory DownloadSettings.fromJson(Object? j) {
@@ -200,6 +223,8 @@ class DownloadSettings {
       limitMb: asInt(j['limit_mb'], 0).clamp(0, 1 << 30),
       concurrency: asInt(j['concurrency'], 2).clamp(1, 4),
       paused: j['paused'] == true,
+      autoRecent: j['auto_recent'] == true,
+      recentMb: asInt(j['recent_mb'], 2048).clamp(64, 1 << 30),
     );
   }
 
@@ -210,10 +235,12 @@ class DownloadSettings {
       other.autoLiked == autoLiked &&
       other.limitMb == limitMb &&
       other.concurrency == concurrency &&
-      other.paused == paused;
+      other.paused == paused &&
+      other.autoRecent == autoRecent &&
+      other.recentMb == recentMb;
 
   @override
-  int get hashCode => Object.hash(wifiOnly, autoLiked, limitMb, concurrency, paused);
+  int get hashCode => Object.hash(wifiOnly, autoLiked, limitMb, concurrency, paused, autoRecent, recentMb);
 }
 
 /// Why nothing is downloading right now although items are queued.
