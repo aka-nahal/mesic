@@ -12,13 +12,14 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'app.dart';
 import 'core/auth/session.dart';
-import 'core/models/models.dart';
 import 'core/platform/platform_bootstrap.dart';
 import 'core/player/engine.dart';
+import 'core/player/media_art.dart';
 import 'core/player/media_session.dart';
 import 'core/player/player_providers.dart';
 import 'core/storage/prefs.dart';
 import 'core/storage/session_store.dart';
+import 'core/widgets/track_actions.dart' show likeOverridesProvider;
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -52,12 +53,17 @@ Future<void> main() async {
 
   // The player lives for the whole process (queue and position are restored lazily).
   final controller = container.read(playerControllerProvider);
+  final likeChanges = StreamController<void>.broadcast();
+  container.listen(likeOverridesProvider, (_, _) => likeChanges.add(null));
   final handler = MesicAudioHandler(
     controller,
-    coverUrl: (id) {
-      final local = localCoverPath(id);
-      return local != null ? Uri.file(local) : container.read(sessionProvider).api?.coverUrl(id, size: 512);
-    },
+    art: MediaArtCache(coverUrl: (id, size) => container.read(sessionProvider).api?.coverUrl(id, size: size)),
+    likes: MediaLikes(
+      available: () => container.read(sessionProvider).isSignedIn,
+      isLiked: (t) => container.read(likeOverridesProvider.notifier).isLiked(t),
+      toggle: (t) => container.read(likeOverridesProvider.notifier).toggle(t),
+      changes: likeChanges.stream,
+    ),
   );
   unawaited(initMediaSession(handler));
   unawaited(_configureAudioSession());

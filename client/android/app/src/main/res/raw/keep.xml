@@ -1,2 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources xmlns:tools="http://schemas.android.com/tools" tools:keep="@drawable/ic_stat_mesic" />
+<!-- Drawables only referenced by name from Dart (audio_service resolves them at runtime), so
+     resource shrinking must not drop them: a missing icon is a crash in the media service. -->
+<resources xmlns:tools="http://schemas.android.com/tools"
+    tools:keep="@drawable/ic_stat_mesic,@drawable/ic_media_*" />
