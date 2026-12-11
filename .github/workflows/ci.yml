@@ -67,7 +67,7 @@ jobs:
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
-          java-version: 17
+          java-version: 21
           # Gradle downloads (plugins and dependencies) are cached: CI once failed on a Maven
           # Central 429 while resolving them.
           cache: gradle
