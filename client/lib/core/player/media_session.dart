@@ -17,7 +17,7 @@ import 'queue.dart';
 class MediaLikes {
   const MediaLikes({required this.available, required this.isLiked, required this.toggle, required this.changes});
 
-  /// Whether liking is possible at all right now (signed in, not a guest).
+  /// Whether server songs can be liked right now (signed in, not a guest).
   final bool Function() available;
   final bool Function(Track t) isLiked;
   final Future<void> Function(Track t) toggle;
@@ -26,10 +26,12 @@ class MediaLikes {
   final Stream<void> changes;
 }
 
-/// Whether [t] is liked; null when it can't be liked at all (no song, a song on this device,
-/// signed out, guest). Shared by the media controls and the home-screen widgets.
+/// Whether [t] is liked; null when it can't be liked at all (no song; a server song while
+/// signed out or as a guest). Songs on this device are liked on the device, always.
+/// Shared by the media controls and the home-screen widgets.
 bool? likedState(Track? t, MediaLikes? likes) {
-  if (t == null || likes == null || isLocalId(t.id) || !likes.available()) return null;
+  if (t == null || likes == null) return null;
+  if (!isLocalId(t.id) && !likes.available()) return null;
   return likes.isLiked(t);
 }
 

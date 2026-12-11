@@ -85,6 +85,21 @@ void main() {
     });
   });
 
+  test('who can like what', () {
+    MediaLikes likes({required bool signedIn}) => MediaLikes(
+      available: () => signedIn,
+      isLiked: (t) => t.id == -3,
+      toggle: (_) async {},
+      changes: const Stream.empty(),
+    );
+    final device = localTrack(-3, '/m/c.jpg');
+    expect(likedState(null, likes(signedIn: true)), isNull);
+    expect(likedState(track(1), null), isNull);
+    expect(likedState(track(1), likes(signedIn: true)), isFalse);
+    expect(likedState(track(1), likes(signedIn: false)), isNull, reason: 'server songs need an account');
+    expect(likedState(device, likes(signedIn: false)), isTrue, reason: 'device songs are liked on the device');
+  });
+
   test('media item carries title, artist, album, length and the art file', () {
     final i = mediaItemFor(track(4), artPath: '/cache/media_art/x.img', position: 3, count: 12);
     expect(i.extras, {'android.media.metadata.TRACK_NUMBER': 3, 'android.media.metadata.NUM_TRACKS': 12});
