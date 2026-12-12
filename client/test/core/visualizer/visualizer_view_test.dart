@@ -22,7 +22,7 @@ import 'package:mesic/core/visualizer/spectrum_store.dart';
 import 'package:mesic/core/visualizer/styles/bars_painter.dart';
 import 'package:mesic/core/visualizer/styles/embers_painter.dart';
 import 'package:mesic/core/visualizer/styles/halo_painter.dart';
-import 'package:mesic/core/visualizer/styles/ribbons_painter.dart';
+import 'package:mesic/core/visualizer/styles/scope_painter.dart';
 import 'package:mesic/core/visualizer/styles/styles.dart';
 import 'package:mesic/core/visualizer/visualizer_providers.dart';
 import 'package:mesic/core/visualizer/visualizer_settings.dart';
@@ -196,7 +196,7 @@ void main() {
       tester,
       () => MediaQuery(
         data: const MediaQueryData(disableAnimations: true, size: Size(800, 600)),
-        child: VisualizerView(style: VisualizerStyle.ribbons, engine: engine),
+        child: VisualizerView(style: VisualizerStyle.pulse, engine: engine),
       ),
     );
     unawaited(c.read(playerProvider.notifier).playTracks([track(1)]));
@@ -342,17 +342,17 @@ void main() {
     expect(fades.where((f) => f == 1), isNotEmpty);
     bars.dispose();
 
-    // A phone: the cover spans the width, so the ribbons run in the strip under the title.
+    // A phone: the cover spans the width, so the scope runs in the strip under the title.
     const phone = Size(400, 860);
     final ribbons = createVisualizerPainter(
-      VisualizerStyle.ribbons,
+      VisualizerStyle.scope,
       engine: engine,
       colors: colors,
       focus: const Rect.fromLTWH(24, 108, 352, 352),
       avoid: const Rect.fromLTWH(24, 480, 352, 70),
       bounds: const Rect.fromLTWH(0, 56, 400, 624),
       text: const [Rect.fromLTWH(24, 480, 352, 70)],
-    ) as RibbonsPainter;
+    ) as ScopePainter;
     paintOnce(ribbons, phone);
     final (top, bottom) = ribbons.debugLane!;
     expect(top, greaterThanOrEqualTo(550), reason: 'below the title');

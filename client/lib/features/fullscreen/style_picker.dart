@@ -150,8 +150,8 @@ class _StyleTileState extends ConsumerState<StyleTile> {
   }
 }
 
-/// The six choices in order: the five looks, then Off.
-const List<VisualizerStyle?> styleChoices = [...VisualizerStyle.values, null];
+/// The choices in order: the looks offered (with or without the classic ones), then Off.
+List<VisualizerStyle?> styleChoices(VisualizerSettings s) => [...s.styles, null];
 
 /// The popover. Arrow keys move, Enter picks, Esc closes (see [StylePicker.handleKey]).
 class StylePicker extends ConsumerStatefulWidget {
@@ -184,9 +184,12 @@ class _StylePickerState extends ConsumerState<StylePicker> {
     super.dispose();
   }
 
+  List<VisualizerStyle?> get _choices => styleChoices(ref.read(visualizerSettingsProvider));
+
   int get _selected {
     final s = ref.read(visualizerSettingsProvider);
-    return s.on ? s.style.index : styleChoices.length - 1;
+    final i = _choices.indexOf(s.style);
+    return s.on && i >= 0 ? i : _choices.length - 1;
   }
 
   void _choose(VisualizerStyle? style) {
@@ -196,21 +199,22 @@ class _StylePickerState extends ConsumerState<StylePicker> {
   }
 
   bool _key(KeyEvent e) {
+    final choices = _choices;
     if (e is KeyUpEvent) return false;
     final k = e.logicalKey;
     final cur = _focus ?? _selected;
     int? to;
-    if (k == LogicalKeyboardKey.arrowRight) to = (cur + 1) % styleChoices.length;
-    if (k == LogicalKeyboardKey.arrowLeft) to = (cur - 1 + styleChoices.length) % styleChoices.length;
+    if (k == LogicalKeyboardKey.arrowRight) to = (cur + 1) % choices.length;
+    if (k == LogicalKeyboardKey.arrowLeft) to = (cur - 1 + choices.length) % choices.length;
     final n = widget.columns;
-    if (k == LogicalKeyboardKey.arrowDown) to = (cur + n) % styleChoices.length;
-    if (k == LogicalKeyboardKey.arrowUp) to = (cur - n + styleChoices.length) % styleChoices.length;
+    if (k == LogicalKeyboardKey.arrowDown) to = (cur + n) % choices.length;
+    if (k == LogicalKeyboardKey.arrowUp) to = (cur - n + choices.length) % choices.length;
     if (to != null) {
       setState(() => _focus = to);
       return true;
     }
     if (k == LogicalKeyboardKey.enter || k == LogicalKeyboardKey.numpadEnter || k == LogicalKeyboardKey.space) {
-      _choose(styleChoices[cur]);
+      _choose(choices[cur]);
       return true;
     }
     if (k == LogicalKeyboardKey.escape) {
@@ -225,7 +229,9 @@ class _StylePickerState extends ConsumerState<StylePicker> {
     final c = context.colors;
     final t = context.text;
     final s = ref.watch(visualizerSettingsProvider);
-    final selected = s.on ? s.style.index : styleChoices.length - 1;
+    final choices = styleChoices(s);
+    final picked = choices.indexOf(s.style);
+    final selected = s.on && picked >= 0 ? picked : choices.length - 1;
     return TapRegion(
       onTapOutside: (_) => widget.onClose(),
       child: Material(
@@ -255,12 +261,12 @@ class _StylePickerState extends ConsumerState<StylePicker> {
                 spacing: Space.sm,
                 runSpacing: Space.sm,
                 children: [
-                  for (var i = 0; i < styleChoices.length; i++)
+                  for (var i = 0; i < choices.length; i++)
                     StyleTile(
-                      style: styleChoices[i],
+                      style: choices[i],
                       selected: i == selected,
                       focused: i == _focus,
-                      onTap: () => _choose(styleChoices[i]),
+                      onTap: () => _choose(choices[i]),
                     ),
                 ],
               ),

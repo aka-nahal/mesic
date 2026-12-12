@@ -18,6 +18,7 @@ class VisualizerSettings {
     this.accent = true,
     this.calm = false,
     this.osFullscreen = true,
+    this.classic = true,
   });
 
   /// Visuals in full screen at all.
@@ -33,14 +34,27 @@ class VisualizerSettings {
   /// Desktop: full screen takes the whole screen (off keeps it inside the window).
   final bool osFullscreen;
 
-  VisualizerSettings copyWith({bool? on, VisualizerStyle? style, bool? accent, bool? calm, bool? osFullscreen}) =>
-      VisualizerSettings(
-        on: on ?? this.on,
-        style: style ?? this.style,
-        accent: accent ?? this.accent,
-        calm: calm ?? this.calm,
-        osFullscreen: osFullscreen ?? this.osFullscreen,
-      );
+  /// The classic, retro looks (Scope, Kaleido, Tunnel) are offered.
+  final bool classic;
+
+  /// The looks offered with these settings.
+  List<VisualizerStyle> get styles => VisualizerStyle.available(classic: classic);
+
+  VisualizerSettings copyWith({
+    bool? on,
+    VisualizerStyle? style,
+    bool? accent,
+    bool? calm,
+    bool? osFullscreen,
+    bool? classic,
+  }) => VisualizerSettings(
+    on: on ?? this.on,
+    style: style ?? this.style,
+    accent: accent ?? this.accent,
+    calm: calm ?? this.calm,
+    osFullscreen: osFullscreen ?? this.osFullscreen,
+    classic: classic ?? this.classic,
+  );
 
   Map<String, dynamic> toJson() => {
     'on': on,
@@ -48,6 +62,7 @@ class VisualizerSettings {
     'accent': accent,
     'calm': calm,
     'osFullscreen': osFullscreen,
+    'classic': classic,
   };
 
   factory VisualizerSettings.fromJson(Map<String, dynamic>? j) => j == null
@@ -58,6 +73,7 @@ class VisualizerSettings {
           accent: j['accent'] != false,
           calm: j['calm'] == true,
           osFullscreen: j['osFullscreen'] != false,
+          classic: j['classic'] != false,
         );
 
   @override
@@ -67,10 +83,11 @@ class VisualizerSettings {
       other.style == style &&
       other.accent == accent &&
       other.calm == calm &&
-      other.osFullscreen == osFullscreen;
+      other.osFullscreen == osFullscreen &&
+      other.classic == classic;
 
   @override
-  int get hashCode => Object.hash(on, style, accent, calm, osFullscreen);
+  int get hashCode => Object.hash(on, style, accent, calm, osFullscreen, classic);
 }
 
 final visualizerSettingsProvider = NotifierProvider<VisualizerSettingsNotifier, VisualizerSettings>(
@@ -96,10 +113,17 @@ class VisualizerSettingsNotifier extends Notifier<VisualizerSettings> {
   void setCalm(bool on) => _set(state.copyWith(calm: on));
   void setOsFullscreen(bool on) => _set(state.copyWith(osFullscreen: on));
 
+  /// Hiding the classic looks while one is on moves to Halo.
+  void setClassic(bool on) =>
+      _set(state.copyWith(classic: on, style: !on && state.style.classic ? VisualizerStyle.halo : state.style));
+
   /// `V` / `Shift+V` in full screen: the next (or previous) style; turns the visuals on when off.
   void cycle({bool back = false}) {
     if (!state.on) return _set(state.copyWith(on: true));
-    setStyle(back ? state.style.previous : state.style.next);
+    final list = state.styles;
+    final i = list.indexOf(state.style);
+    final n = list.length;
+    setStyle(list[i < 0 ? 0 : (i + (back ? n - 1 : 1)) % n]);
   }
 }
 

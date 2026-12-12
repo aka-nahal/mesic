@@ -46,12 +46,19 @@ class VisualizerSettingsGroup extends ConsumerWidget {
                 spacing: Space.sm,
                 runSpacing: Space.sm,
                 children: [
-                  for (final style in VisualizerStyle.values)
+                  for (final style in s.styles)
                     StyleTile(style: style, selected: s.on && s.style == style, onTap: () => n.setStyle(style)),
                 ],
               ),
             ),
           ),
+        ),
+        SettingsSwitch(
+          icon: Icons.computer_rounded,
+          title: 'Classic visualizers',
+          subtitle: 'Retro looks in the spirit of the old desktop media players: Scope, Kaleido and Tunnel.',
+          value: s.classic,
+          onChanged: s.on ? n.setClassic : null,
         ),
         SettingsSwitch(
           icon: Icons.blur_circular_rounded,

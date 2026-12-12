@@ -17,9 +17,11 @@ import 'aurora_painter.dart';
 import 'bars_painter.dart';
 import 'embers_painter.dart';
 import 'halo_painter.dart';
+import 'kaleido_painter.dart';
 import 'pulse_painter.dart';
-import 'ribbons_painter.dart';
+import 'scope_painter.dart';
 import 'style_enum.dart';
+import 'tunnel_painter.dart';
 
 export 'style_enum.dart';
 
@@ -166,6 +168,42 @@ abstract class VisualizerPainter extends CustomPainter {
     return LinearGradient(colors: out, stops: pos).createShader(Rect.fromLTWH(0, 0, width, 1));
   }
 
+  /// Inside a saveLayer covering the stage: takes the visuals right down behind the text
+  /// (to [textDim]), with a soft [textFeather] edge. For looks that fill the whole stage.
+  void dimBehindText(Canvas canvas) {
+    if (_text.isEmpty) return;
+    final p = Paint()
+      ..blendMode = BlendMode.dstOut
+      ..color = const Color.fromRGBO(0, 0, 0, 1 - textDim)
+      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, textFeather / 3);
+    for (final t in _text) {
+      canvas.drawRRect(RRect.fromRectAndRadius(t.inflate(textFeather / 3), const Radius.circular(24)), p);
+    }
+  }
+
+  /// Inside a saveLayer covering [stage]: fades the visuals out over [edge] at the stage's
+  /// top and bottom, so a look that fills it has no hard line at the top bar or controls.
+  void fadeStageEdges(Canvas canvas, Rect stage, {double edge = 56}) {
+    final e = math.min(edge, stage.height / 3);
+    canvas.drawRect(
+      stage,
+      Paint()
+        ..blendMode = BlendMode.dstIn
+        ..shader = LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: const [Color(0x00000000), Color(0xFF000000), Color(0xFF000000), Color(0x00000000)],
+          stops: [0, e / stage.height, 1 - e / stage.height, 1],
+        ).createShader(stage),
+    );
+  }
+
+  /// The part of the stage the visuals may use: below the top bar, above the controls.
+  Rect stageIn(Size size) {
+    final b = bounds;
+    return Rect.fromLTRB(0, topIn(size), size.width, b == null ? size.height : math.min(size.height, b.bottom));
+  }
+
   /// A full-width strip under the artwork and all the text, above the bottom of [bounds] (the
   /// dock), at least [min] tall; null when there isn't one. Phones use it when the artwork
   /// fills the width.
@@ -202,7 +240,7 @@ class _Layout extends ChangeNotifier {
 }
 
 /// The painter for [style]. [aurora] is the loaded shader program (null: Aurora falls back to
-/// Ribbons over the artwork backdrop). [powerSave] caps Embers and drops Aurora.
+/// Pulse over the artwork backdrop). [powerSave] caps Embers, Kaleido and Tunnel and drops Aurora.
 VisualizerPainter createVisualizerPainter(
   VisualizerStyle style, {
   required VisualizerEngine engine,
@@ -221,12 +259,14 @@ VisualizerPainter createVisualizerPainter(
       : switch (style) {
           VisualizerStyle.halo => HaloPainter(engine: engine, colors: colors),
           VisualizerStyle.bars => BarsPainter(engine: engine, colors: colors),
-          VisualizerStyle.ribbons => RibbonsPainter(engine: engine, colors: colors),
           VisualizerStyle.aurora when powerSave => HaloPainter(engine: engine, colors: colors),
           VisualizerStyle.aurora when aurora != null => AuroraPainter(engine: engine, colors: colors, program: aurora),
-          VisualizerStyle.aurora => RibbonsPainter(engine: engine, colors: colors),
+          VisualizerStyle.aurora => PulsePainter(engine: engine, colors: colors),
           VisualizerStyle.embers => EmbersPainter(engine: engine, colors: colors, capacity: powerSave ? 160 : 360),
           VisualizerStyle.pulse => PulsePainter(engine: engine, colors: colors),
+          VisualizerStyle.scope => ScopePainter(engine: engine, colors: colors),
+          VisualizerStyle.kaleido => KaleidoPainter(engine: engine, colors: colors, powerSave: powerSave),
+          VisualizerStyle.tunnel => TunnelPainter(engine: engine, colors: colors, powerSave: powerSave),
         };
   return p..layout(
     focus: focus,

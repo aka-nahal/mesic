@@ -85,6 +85,12 @@ Future<ProviderContainer> _pump(WidgetTester tester, Size size, {bool spectrum =
   return container;
 }
 
+/// The look after [s] in the V cycle (classic looks on, as by default).
+VisualizerStyle _next(VisualizerStyle s) {
+  final l = VisualizerStyle.available(classic: true);
+  return l[(l.indexOf(s) + 1) % l.length];
+}
+
 Future<void> _pumpFor(WidgetTester tester, [Duration d = const Duration(milliseconds: 800)]) async {
   for (var t = Duration.zero; t < d; t += const Duration(milliseconds: 100)) {
     await tester.pump(const Duration(milliseconds: 100));
@@ -208,12 +214,12 @@ void main() {
     final first = c.read(visualizerSettingsProvider).style;
 
     await _key(tester, LogicalKeyboardKey.keyV);
-    expect(c.read(visualizerSettingsProvider).style, first.next);
+    expect(c.read(visualizerSettingsProvider).style, _next(first));
     await _key(tester, LogicalKeyboardKey.keyV, shift: true);
     expect(c.read(visualizerSettingsProvider).style, first);
     await _key(tester, LogicalKeyboardKey.keyV);
     final prefs = c.read(sharedPreferencesProvider);
-    expect(prefs.getString(PrefKeys.visualizer), contains(first.next.name));
+    expect(prefs.getString(PrefKeys.visualizer), contains(_next(first).name));
 
     await _key(tester, LogicalKeyboardKey.keyL);
     expect(c.read(fullscreenProvider).lyrics, isTrue);
@@ -257,7 +263,7 @@ void main() {
     await tester.tap(find.byTooltip('Visualizer style (V)').first);
     await _pumpFor(tester);
     expect(find.byType(StylePicker), findsOneWidget);
-    expect(find.byType(StyleTile), findsNWidgets(styleChoices.length));
+    expect(find.byType(StyleTile), findsNWidgets(styleChoices(c.read(visualizerSettingsProvider)).length));
     await _key(tester, LogicalKeyboardKey.escape);
     expect(find.byType(StylePicker), findsNothing);
     expect(c.read(fullscreenProvider).on, isTrue, reason: 'Esc closes the picker first');
@@ -320,7 +326,7 @@ void main() {
     await _pumpFor(tester);
     expect(c.read(fullscreenProvider).on, isTrue);
     await _key(tester, LogicalKeyboardKey.keyV);
-    expect(c.read(visualizerSettingsProvider).style, style.next, reason: 'the stage has the keys now');
+    expect(c.read(visualizerSettingsProvider).style, _next(style), reason: 'the stage has the keys now');
     await _key(tester, LogicalKeyboardKey.escape);
     expect(c.read(fullscreenProvider).on, isFalse);
     await _leave(tester, c);

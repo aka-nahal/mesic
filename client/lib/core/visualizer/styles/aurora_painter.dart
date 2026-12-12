@@ -15,7 +15,7 @@ import '../../theme/palette.dart';
 import 'styles.dart';
 
 /// Loads the shader once. Null where it can't (old GPUs, tests): Aurora then falls back to
-/// Ribbons over the artwork backdrop.
+/// Pulse over the artwork backdrop.
 abstract final class AuroraShader {
   static Future<ui.FragmentProgram?>? _program;
   static ui.FragmentProgram? _loaded;
