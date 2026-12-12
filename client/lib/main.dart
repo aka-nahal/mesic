@@ -26,6 +26,9 @@ import 'core/storage/session_store.dart';
 import 'core/widgets/track_actions.dart' show likeOverridesProvider;
 
 Future<void> main() async {
+  // Release builds keep quiet: nothing from the app goes to the system log (logcat, the
+  // console). Android log calls are stripped by R8 too (android/app/proguard-rules.pro).
+  if (kReleaseMode) debugPrint = (String? message, {int? wrapWidth}) {};
   WidgetsFlutterBinding.ensureInitialized();
 
   // Linux and Windows play through libmpv (media_kit); Android and macOS use just_audio's
