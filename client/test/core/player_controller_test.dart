@@ -26,6 +26,9 @@ class Rig {
   final MemoryQueueStore store;
   final bool allowOriginal;
   final signed = <(int, Tier)>[];
+
+  /// What was signed for track [id] (the player also signs its neighbours ahead).
+  List<(int, Tier)> signedOf(int id) => [for (final x in signed) if (x.$1 == id) x];
   final reports = <PlayReport>[];
   DateTime now = DateTime(2026, 1, 1, 12);
   late final PlayerController controller;
@@ -79,13 +82,13 @@ void main() {
     final r = Rig(allowOriginal: false);
     await r.controller.setTier(TierChoice.original);
     await r.controller.playTracks(tracks);
-    expect(r.signed, [(1, Tier.original), (1, Tier.high)]);
+    expect(r.signedOf(1), [(1, Tier.original), (1, Tier.high)]);
     expect(r.loadedTier, 'high');
     final s = r.controller.state;
     expect(s.originalAllowed, isFalse);
     expect(s.quality!.fellBack, isTrue);
     await r.controller.next();
-    expect(r.signed.last, (2, Tier.high), reason: 'no second attempt at original');
+    expect(r.signedOf(2), [(2, Tier.high)], reason: 'no second attempt at original');
   });
 
   test('resuming after the signed URL expired re-signs and resumes in place', () async {
@@ -95,7 +98,7 @@ void main() {
     await r.controller.pause();
     r.now = r.now.add(const Duration(minutes: 11));
     await r.controller.play();
-    expect(r.signed, hasLength(2));
+    expect(r.signedOf(1), hasLength(2));
     expect(r.engine.loads.last.position, const Duration(seconds: 70));
     expect(r.engine.isPlaying, isTrue);
   });
@@ -106,7 +109,7 @@ void main() {
     await r.controller.pause();
     r.now = r.now.add(const Duration(minutes: 2));
     await r.controller.play();
-    expect(r.signed, hasLength(1));
+    expect(r.signedOf(1), hasLength(1));
     expect(r.engine.loads, hasLength(1));
   });
 
@@ -192,5 +195,58 @@ void main() {
     await settle();
     expect(r.controller.state.error, 'still broken');
     expect(r.controller.state.playing, isFalse);
+  });
+
+  group('quick skips and swaps', () {
+    test('the next song is signed ahead, so a skip asks the server nothing', () async {
+      final r = Rig();
+      await r.controller.playTracks(tracks);
+      await settle();
+      expect(r.signedOf(2), [(2, Tier.high)], reason: 'signed in the background');
+      await r.controller.next();
+      expect(r.signedOf(2), hasLength(1));
+      expect(r.engine.loads.last.source.url.path, '/api/v1/stream/2');
+    });
+
+    test('a skip near the end goes straight into the preloaded song', () async {
+      final r = Rig();
+      r.engine.dur = const Duration(minutes: 3);
+      await r.controller.playTracks(tracks);
+      for (var sec = 0; sec <= 150; sec++) {
+        r.engine.tick(Duration(seconds: sec));
+      }
+      await settle();
+      expect(r.engine.next?.key, isNotNull, reason: 'preloaded within the last 45 s');
+      await r.controller.next();
+      await settle();
+      expect(r.engine.skips, hasLength(1));
+      expect(r.engine.loads, hasLength(1), reason: 'no reload');
+      expect(r.controller.state.track!.id, 2);
+      expect(r.reports.single.trackId, 1);
+      expect(r.reports.single.skipped, isFalse, reason: '150 s heard is a play');
+    });
+
+    test('a stored URL that has run out is signed again', () async {
+      final r = Rig();
+      await r.controller.playTracks(tracks);
+      await settle();
+      r.now = r.now.add(const Duration(minutes: 9, seconds: 40));
+      await r.controller.next();
+      expect(r.signedOf(2), hasLength(2));
+    });
+
+    test('a quality change swaps seamlessly when the engine can', () async {
+      final r = Rig();
+      r.engine.canSwap = true;
+      await r.controller.playTracks(tracks);
+      r.engine.tick(const Duration(seconds: 42));
+      await r.controller.setTier(TierChoice.normal);
+      await settle();
+      expect(r.engine.swaps.single.url.queryParameters['tier'], 'normal');
+      expect(r.engine.loads, hasLength(1), reason: 'no reload, no gap');
+      expect(r.controller.state.quality!.tier, Tier.normal);
+      expect(r.controller.state.buffering, isFalse);
+      expect(r.controller.state.switching, isFalse);
+    });
   });
 }

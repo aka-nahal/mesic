@@ -75,6 +75,9 @@ class Rig {
   final bool allowOriginal;
   final bool describe;
   final signed = <(int, Tier)>[];
+
+  /// What was signed for track [id] (the player also signs its neighbours ahead).
+  List<(int, Tier)> signedOf(int id) => [for (final x in signed) if (x.$1 == id) x];
   final reports = <PlayReport>[];
   DateTime now = DateTime(2026, 1, 1, 12);
   late final PlayerController controller;
@@ -120,13 +123,13 @@ void main() {
     await r.controller.setOriginalAllowed(false);
     await r.controller.setTier(TierChoice.original);
     await r.controller.playTracks(tracks);
-    expect(r.signed, [(1, Tier.high)], reason: 'no 403 round trip');
+    expect(r.signedOf(1), [(1, Tier.high)], reason: 'no 403 round trip');
     expect(r.controller.state.originalAllowed, isFalse);
     expect(r.controller.state.quality!.fellBack, isTrue);
     expect(r.controller.state.quality!.reason, contains("isn't allowed"));
 
     await r.controller.setTier(TierChoice.auto);
-    expect(r.signed, hasLength(1), reason: 'still High: nothing to reload');
+    expect(r.signedOf(1), hasLength(1), reason: 'still High: nothing to reload');
     expect(r.controller.state.quality!.fellBack, isFalse);
     expect(r.controller.state.quality!.reason, isNot(contains("isn't allowed")));
   });
@@ -520,17 +523,17 @@ void main() {
     final r = Rig();
     r.engine.dur = const Duration(minutes: 3);
     await r.controller.playTracks(tracks);
-    expect(r.signed, hasLength(1));
+    expect(r.signedOf(1), hasLength(1));
     r.now = r.now.add(const Duration(minutes: 30));
     await r.controller.seek(const Duration(seconds: 90));
-    expect(r.signed, hasLength(2), reason: 'the old signature expired');
+    expect(r.signedOf(1), hasLength(2), reason: 'the old signature expired');
     expect(r.engine.loads.last.position, const Duration(seconds: 90));
     expect(r.engine.isPlaying, isTrue);
 
     r.engine.tick(const Duration(seconds: 100));
     r.engine.errorCtl.add('HTTP 403');
     await settle();
-    expect(r.signed, hasLength(3));
+    expect(r.signedOf(1), hasLength(3));
     expect(r.engine.loads.last.position, const Duration(seconds: 100));
     expect(r.controller.state.error, isNull);
   });

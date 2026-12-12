@@ -165,6 +165,10 @@ class PlayerController {
 
   static const _skipThreshold = Duration(seconds: 30);
   static const _preloadWindow = Duration(seconds: 45);
+
+  /// On Wi-Fi: how long a song plays before the next one is made ready (not at once, so a
+  /// run of quick skips doesn't load songs nobody hears, and the new song gets the bandwidth).
+  static const _earlyPreloadAfter = Duration(seconds: 6);
   static const _restartThreshold = Duration(seconds: 3);
 
   PlayQueue _q = PlayQueue();
@@ -229,6 +233,16 @@ class PlayerController {
   _Resolved? _loaded;
   _Resolved? _preloaded;
   bool _preloading = false;
+
+  /// Signed stream URLs by track and tier, fetched ahead (the songs either side of the
+  /// current one), so a skip doesn't wait on the server. Downloads aren't kept: they resolve
+  /// on the device anyway.
+  final _signed = <(Id, Tier), StreamUrl>{};
+  final _signing = <(Id, Tier), Future<StreamUrl>>{};
+  static const _signedKeep = 16;
+
+  /// A kept URL is used only while it has at least this long left.
+  static const _signedMargin = Duration(seconds: 90);
   bool _engineLoaded = false;
   bool _playing = false;
   bool _buffering = false;
@@ -432,11 +446,32 @@ class PlayerController {
 
   Future<void> next() async {
     _report(finished: false);
+    if (await _skipIntoPreloaded()) return;
     if (_q.advance(auto: false)) {
       await _loadCurrent(Duration.zero, autoplay: true);
     } else {
       await _autoplayOrStop();
     }
+  }
+
+  /// A skip to the song the engine already holds ready (preloaded for a gapless or
+  /// crossfaded hand-over): the engine starts it at once and [_onAdvanced] takes it from
+  /// there, as when a song ends. False when there is no such song.
+  Future<bool> _skipIntoPreloaded() async {
+    final pre = _preloaded;
+    final i = _q.nextIndex(auto: false);
+    if (pre == null || !_engineLoaded || _switching || i < 0 || i >= _q.length) return false;
+    final target = _q.items[i];
+    if (target.key != pre.key || pre.tier != effectiveTier || pre.url.expiresSoon(now: _now())) return false;
+    if (_q.upcomingEntry?.key != target.key) return false;
+    if (!await _engine.skipToNext(target.key)) return false;
+    // A skip starts playing, like any other.
+    if (!_playing) {
+      _playing = true;
+      await _engine.play();
+      _changed();
+    }
+    return true;
   }
 
   Future<void> previous() async {
@@ -492,6 +527,7 @@ class PlayerController {
   Future<void> setNetwork(NetworkKind network) async {
     if (network == _network) return;
     _network = network;
+    forgetSignedUrls();
     _autoCap = null;
     _stalls.clear();
     if (network != NetworkKind.offline) await _applyQuality();
@@ -631,7 +667,22 @@ class PlayerController {
     try {
       final r = await _resolve(entry);
       if (seq != _loadSeq || _disposed) return;
-      // A short dip instead of a click: fade out, swap at the position reached, fade in.
+      // Seamless: the engine readies the new stream alongside the playing one and blends
+      // across at the same moment of the song. No silence, no buffering state.
+      if (_engineLoaded && await _engine.swapCurrent(EngineSource(key: entry.key, url: r.uri))) {
+        if (seq != _loadSeq || _disposed) return;
+        _loaded = r;
+        _preloaded = null;
+        await _engine.setLoopOne(_q.repeat == QueueRepeat.one);
+        _probe(r);
+        // After the finally below: a choice made while it ran is applied now.
+        scheduleMicrotask(() {
+          if (seq == _loadSeq && identical(_loaded, r)) _recheckQuality(r);
+        });
+        return;
+      }
+      if (seq != _loadSeq || _disposed) return;
+      // Otherwise a short dip instead of a click: fade out, swap at the position reached, fade in.
       if (_playing) await _fadeTo(0, swapFade);
       if (seq != _loadSeq || _disposed) return;
       // An earlier swap may be loading still: then the last position heard is the one to keep.
@@ -716,20 +767,66 @@ class PlayerController {
     return !fullyBuffered;
   }
 
-  Future<_Resolved> _resolve(QueueEntry entry) async {
+  /// The stream URL of [t] at [tier]: a kept one while it is fresh, else asked for (one
+  /// request per song at a time). [fresh]: always ask (a load that failed with a kept URL).
+  Future<StreamUrl> _sign(Track t, Tier tier, {bool fresh = false}) {
+    final k = (t.id, tier);
+    final hit = _signed[k];
+    if (!fresh && hit != null && !hit.expiresSoon(now: _now(), margin: _signedMargin)) return SynchronousFuture(hit);
+    if (!fresh) {
+      final pending = _signing[k];
+      if (pending != null) return pending;
+    }
+    final f = resolveStreamUrl(t, tier).then((u) {
+      _signed.remove(k);
+      if (!u.downloaded) {
+        _signed[k] = u;
+        while (_signed.length > _signedKeep) {
+          _signed.remove(_signed.keys.first);
+        }
+      }
+      return u;
+    });
+    _signing[k] = f;
+    f.whenComplete(() {
+      if (identical(_signing[k], f)) _signing.remove(k);
+    }).ignore();
+    return f;
+  }
+
+  /// Forgets kept stream URLs (another server, another network).
+  void forgetSignedUrls() {
+    _signed.clear();
+    _signing.clear();
+  }
+
+  /// Signs the songs a skip would go to (next and previous) at the current tier, in the
+  /// background.
+  void _warm() {
+    if (_disposed || _network == NetworkKind.offline) return;
+    final tier = effectiveTier;
+    final items = _q.items;
+    final at = _q.index;
+    for (final i in {_q.nextIndex(auto: false), _q.nextIndex(auto: true), at - 1}) {
+      if (i < 0 || i >= items.length || i == at) continue;
+      unawaited(_sign(items[i].track, tier).then((_) {}, onError: (_) {}));
+    }
+  }
+
+  Future<_Resolved> _resolve(QueueEntry entry, {bool fresh = false}) async {
     final choice = _prefs.forNetwork(_network);
     var tier = effectiveTier;
     var fellBack = !_originalAllowed && choice.tier == Tier.original && !_dataSaverActive;
     StreamUrl url;
     try {
-      url = await resolveStreamUrl(entry.track, tier);
+      url = await _sign(entry.track, tier, fresh: fresh);
     } on ForbiddenException {
       if (tier != Tier.original) rethrow;
       // The server doesn't allow originals: remember and stream High instead.
       _originalAllowed = false;
       fellBack = true;
       tier = Tier.high;
-      url = await resolveStreamUrl(entry.track, tier);
+      url = await _sign(entry.track, tier, fresh: fresh);
     }
     return _Resolved(
       key: entry.key,
@@ -804,6 +901,7 @@ class PlayerController {
     }
     if (seq == _loadSeq && _loaded != null) _recheckQuality(_loaded!);
     unawaited(_preloadNext());
+    if (seq == _loadSeq) _warm();
   }
 
   /// Re-signs the current track's URL and reloads it at [at] (expired URL, failed load).
@@ -816,7 +914,8 @@ class PlayerController {
     _playing = play;
     _changed(persist: false);
     try {
-      final r = await _resolve(entry);
+      // A reload follows an expired URL or a failed load: never reuse a kept one.
+      final r = await _resolve(entry, fresh: true);
       if (seq != _loadSeq || _disposed) return;
       _engineLoaded = false;
       _restorePos = at;
@@ -867,7 +966,10 @@ class PlayerController {
       _preloaded = null;
       await _engine.setNext(null);
     }
-    if (_duration > Duration.zero && remaining > _preloadWindow) return;
+    // On Wi-Fi the next song is made ready once this one has settled in, so a skip is
+    // instant; on mobile data only near the end (it costs data if the queue changes).
+    final early = _network == NetworkKind.wifi && _position >= _earlyPreloadAfter;
+    if (_duration > Duration.zero && remaining > _preloadWindow && !early) return;
     _preloading = true;
     try {
       final r = await _resolve(want);
@@ -915,6 +1017,7 @@ class PlayerController {
     _maybeRecoverAuto();
     unawaited(_applyVolume());
     if (_loaded != null) _probe(_loaded!);
+    _warm();
     if (_sleepEndOfTrack) {
       _sleepEndOfTrack = false;
       _playing = false;
@@ -1189,6 +1292,7 @@ class PlayerController {
   /// Signed out: stop, forget the queue and the saved position.
   Future<void> reset() async {
     _loadSeq++;
+    forgetSignedUrls();
     _endSwap();
     _buffering = false;
     _autoCap = null;

@@ -36,6 +36,9 @@ abstract class AudioEngine {
   bool get playing;
   Stream<EngineState> get stateStream;
 
+  /// Enough of the current source is loaded to play without waiting.
+  bool get isReady;
+
   /// The engine moved on to the preloaded next source by itself (gapless); carries its key.
   Stream<int> get advancedStream;
 
@@ -51,6 +54,16 @@ abstract class AudioEngine {
   /// Sets (or clears) the preloaded next source without touching the current one.
   Future<void> setNext(EngineSource? next);
 
+  /// A skip: starts the preloaded next source (key [key]) right away, which is far quicker
+  /// than a fresh [load]. Announced on [advancedStream] like a natural hand-over. False when
+  /// [key] isn't the preloaded source (then the caller loads it).
+  Future<bool> skipToNext(int key);
+
+  /// Replaces the current source with [source] (the same song at another quality) at the
+  /// moment playing now, without a gap: the new stream is made ready alongside and blended in
+  /// over [fade]. False when the engine can't (then the caller reloads).
+  Future<bool> swapCurrent(EngineSource source, {Duration fade = const Duration(milliseconds: 250)});
+
   Future<void> play();
   Future<void> pause();
   Future<void> seek(Duration position);
@@ -64,7 +77,8 @@ abstract class AudioEngine {
 }
 
 class JustAudioEngine implements AudioEngine {
-  JustAudioEngine({AudioPlayer? player}) : _player = player ?? AudioPlayer(handleInterruptions: true) {
+  JustAudioEngine({AudioPlayer? player})
+    : _player = player ?? AudioPlayer(handleInterruptions: true, audioLoadConfiguration: loadConfiguration) {
     _subs.addAll([
       _player.currentIndexStream.listen(_onIndex),
       _player.processingStateStream.listen((s) {
@@ -77,6 +91,22 @@ class JustAudioEngine implements AudioEngine {
       }),
     ]);
   }
+
+  /// Start sooner. ExoPlayer waits for 2.5 s of audio before it starts (5 s after a stall)
+  /// and AVPlayer waits until it thinks it will never stall; for songs encoded ahead of time
+  /// on a server nearby, half a second is plenty and makes play, skip and seek feel instant.
+  static const loadConfiguration = AudioLoadConfiguration(
+    androidLoadControl: AndroidLoadControl(
+      minBufferDuration: Duration(seconds: 30),
+      maxBufferDuration: Duration(seconds: 50),
+      bufferForPlaybackDuration: Duration(milliseconds: 500),
+      bufferForPlaybackAfterRebufferDuration: Duration(milliseconds: 1500),
+    ),
+    darwinLoadControl: DarwinLoadControl(
+      automaticallyWaitsToMinimizeStalling: false,
+      preferredForwardBufferDuration: Duration(seconds: 30),
+    ),
+  );
 
   final AudioPlayer _player;
   final List<StreamSubscription<Object?>> _subs = [];
@@ -127,6 +157,9 @@ class JustAudioEngine implements AudioEngine {
   bool get playing => _player.playing;
 
   @override
+  bool get isReady => _player.processingState == ProcessingState.ready;
+
+  @override
   Stream<EngineState> get stateStream => _player.processingStateStream.map(
     (s) => switch (s) {
       ProcessingState.idle => EngineState.idle,
@@ -175,6 +208,21 @@ class JustAudioEngine implements AudioEngine {
     if (len > at + 1) await _player.removeAudioSourceRange(at + 1, len);
     if (next != null) await _player.addAudioSource(_src(next));
   }
+
+  @override
+  Future<bool> skipToNext(int key) async {
+    final next = _next;
+    if (_current == null || next == null || next.key != key) return false;
+    final at = _player.currentIndex ?? 0;
+    if (at + 1 >= _player.sequence.length || _player.sequence[at + 1].tag != key) return false;
+    playerTrace(() => 'engine skip to preloaded $key');
+    // [_onIndex] announces the hand-over, as for a gapless one.
+    await _player.seekToNext();
+    return true;
+  }
+
+  @override
+  Future<bool> swapCurrent(EngineSource source, {Duration fade = const Duration(milliseconds: 250)}) async => false;
 
   @override
   Future<void> play() async {
@@ -251,6 +299,15 @@ class CrossfadeEngine implements AudioEngine, CrossfadeCapable {
 
   int _active = 0;
   Duration _crossfade = Duration.zero;
+
+  /// A quality swap is getting the idle deck ready ([swapCurrent]); bumped to cancel it.
+  int _swapSeq = 0;
+  bool _swapping = false;
+  Completer<void>? _swapCancel;
+
+  /// A next source asked for during a swap ([_swapNextSet]: asked at all; null clears).
+  EngineSource? _swapNext;
+  bool _swapNextSet = false;
   double _volume = 1;
   double _speed = 1;
 
@@ -341,6 +398,12 @@ class CrossfadeEngine implements AudioEngine, CrossfadeCapable {
 
   void _startFade(Duration length) {
     final next = _want!;
+    _startOverlap(next, length);
+  }
+
+  /// Hands over to [next] (already loaded, paused and silent on the idle deck) with an
+  /// equal-power blend over [length].
+  void _startOverlap(EngineSource next, Duration length) {
     final outIndex = _active;
     final f = _Fade(outIndex, _volume, length);
     _want = null;
@@ -393,6 +456,8 @@ class CrossfadeEngine implements AudioEngine, CrossfadeCapable {
   @override
   bool get playing => _deck.playing;
   @override
+  bool get isReady => _deck.isReady;
+  @override
   Stream<EngineState> get stateStream => _statesCtl.stream;
   @override
   Stream<int> get advancedStream => _advanced.stream;
@@ -403,6 +468,7 @@ class CrossfadeEngine implements AudioEngine, CrossfadeCapable {
 
   @override
   Future<void> load(EngineSource current, {Duration position = Duration.zero, EngineSource? next}) async {
+    _abortSwap();
     _finishFade();
     _cancelPrepared();
     _want = null;
@@ -418,6 +484,12 @@ class CrossfadeEngine implements AudioEngine, CrossfadeCapable {
 
   @override
   Future<void> setNext(EngineSource? next) async {
+    if (_swapping) {
+      // The idle deck is busy with a swap: this applies to the new deck once it takes over.
+      _swapNext = next;
+      _swapNextSet = true;
+      return;
+    }
     if (_crossfade <= Duration.zero) {
       _want = next;
       return _deck.setNext(next);
@@ -444,6 +516,117 @@ class CrossfadeEngine implements AudioEngine, CrossfadeCapable {
   Future<void> play() => _deck.play();
 
   @override
+  Future<bool> skipToNext(int key) async {
+    if (_swapping || _fade != null) return false;
+    final want = _want;
+    if (want == null || want.key != key) return false;
+    if (_crossfade <= Duration.zero) return _deck.skipToNext(key);
+    if (!_prepared) return false;
+    // The next song waits ready on the other deck: a quick blend instead of a reload.
+    _want = null;
+    _prepared = false;
+    playerTrace(() => 'skip into prepared $key');
+    _startOverlap(want, skipFade);
+    return true;
+  }
+
+  /// The blend when skipping into a prepared song (short: it should feel immediate).
+  static const skipFade = Duration(milliseconds: 160);
+
+  /// How far ahead of the playing position a swap loads the new stream, so it is ready by the
+  /// time the music gets there.
+  static const swapLead = Duration(milliseconds: 1800);
+
+  /// Longest wait for the new stream to be ready before a swap gives up.
+  static const swapReadyTimeout = Duration(seconds: 6);
+
+  void _abortSwap() {
+    if (!_swapping) return;
+    _swapSeq++;
+    _swapping = false;
+    final c = _swapCancel;
+    if (c != null && !c.isCompleted) c.complete();
+    _swapNextSet = false;
+    _swapNext = null;
+    if (_decks.length > 1) unawaited(_decks[_idleIndex].stop().catchError((_) {}));
+  }
+
+  @override
+  Future<bool> swapCurrent(EngineSource source, {Duration fade = const Duration(milliseconds: 250)}) async {
+    if (_swapping) _abortSwap();
+    _finishFade();
+    // The idle deck is needed: a next song prepared there is let go (asked for again after).
+    final pending = _want;
+    _cancelPrepared();
+    _want = null;
+    await _deck.setNext(null);
+    final seq = ++_swapSeq;
+    _swapping = true;
+    final cancel = _swapCancel = Completer<void>();
+    _swapNext = pending;
+    _swapNextSet = pending != null;
+    final out = _deck;
+    final outIndex = _active;
+    final idle = _idleDeck();
+    final wasPlaying = out.playing;
+    final start = out.position + (wasPlaying ? swapLead * _speed : Duration.zero);
+    playerTrace(() => 'swap ${source.key} at $start');
+    bool alive() => seq == _swapSeq && _swapping;
+    try {
+      await idle.setVolume(0);
+      await idle.load(source, position: start);
+      await idle.pause();
+      // Ready means enough is buffered to play at once (the player's state streams repeat
+      // the latest state to a new listener, so this can't miss it).
+      if (!idle.isReady && alive()) {
+        await Future.any([
+          idle.stateStream.firstWhere((s) => s == EngineState.ready).timeout(swapReadyTimeout),
+          cancel.future,
+        ]);
+      }
+    } catch (e) {
+      playerTrace(() => 'swap failed: $e');
+      if (alive()) _abortSwap();
+      return false;
+    }
+    if (!alive()) return false;
+    if (out.playing) {
+      final now = out.position;
+      if (now < start) {
+        // Ready early: wait until the music reaches the point the new stream starts at.
+        final wait = Duration(microseconds: ((start - now).inMicroseconds / _speed).round());
+        await Future.any([Future<void>.delayed(wait), cancel.future]);
+        if (!alive()) return false;
+      } else {
+        // The new stream took longer than the lead: catch it up to the music.
+        await idle.seek(out.position + const Duration(milliseconds: 120));
+        if (!alive()) return false;
+      }
+    } else {
+      await idle.seek(out.position);
+      if (!alive()) return false;
+    }
+    _swapping = false;
+    final nextSet = _swapNextSet;
+    final next = _swapNext;
+    _swapNextSet = false;
+    _swapNext = null;
+    if (out.playing) {
+      _active = 1 - outIndex;
+      final f = _Fade(outIndex, _volume, fade);
+      _fade = f;
+      unawaited(_deck.play().catchError((_) {}));
+      f.timer = Timer.periodic(tick, (_) => _step(f));
+    } else {
+      _active = 1 - outIndex;
+      unawaited(out.stop().catchError((_) {}));
+      await _deck.setVolume(_volume);
+    }
+    if (nextSet) unawaited(setNext(next).catchError((_) {}));
+    return true;
+  }
+
+  @override
   Future<void> pause() async {
     _finishFade();
     await _deck.pause();
@@ -451,6 +634,7 @@ class CrossfadeEngine implements AudioEngine, CrossfadeCapable {
 
   @override
   Future<void> seek(Duration position) async {
+    _abortSwap();
     _finishFade();
     await _deck.seek(position);
   }
@@ -474,6 +658,7 @@ class CrossfadeEngine implements AudioEngine, CrossfadeCapable {
 
   @override
   Future<void> stop() async {
+    _abortSwap();
     _finishFade();
     _cancelPrepared();
     _want = null;

@@ -142,6 +142,39 @@ class FakeEngine implements AudioEngine {
 
   @override
   Future<void> setNext(EngineSource? next) async => this.next = next;
+
+  /// Skips taken straight into the preloaded source (keys).
+  final List<int> skips = [];
+
+  @override
+  Future<bool> skipToNext(int key) async {
+    final n = next;
+    if (current == null || n == null || n.key != key) return false;
+    skips.add(key);
+    current = n;
+    next = null;
+    pos = Duration.zero;
+    advancedCtl.add(key);
+    return true;
+  }
+
+  /// Sources swapped in seamlessly; [swapCurrent] answers [canSwap] (off: the reload path).
+  final List<EngineSource> swaps = [];
+  bool canSwap = false;
+
+  @override
+  Future<bool> swapCurrent(EngineSource source, {Duration fade = const Duration(milliseconds: 250)}) async {
+    if (!canSwap || current == null) return false;
+    swaps.add(source);
+    current = source;
+    return true;
+  }
+
+  /// Whether [isReady]; tests flip it to hold a deck "buffering".
+  bool ready = true;
+  @override
+  bool get isReady => ready;
+
   @override
   Future<void> play() async => isPlaying = true;
   @override
