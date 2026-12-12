@@ -2,6 +2,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'core/platform/file_drop.dart';
 import 'core/platform/system_accent.dart';
 import 'core/platform/update_ui.dart';
 import 'core/router/router.dart';
@@ -28,7 +29,9 @@ class MesicApp extends ConsumerWidget {
       scrollBehavior: const MesicScrollBehavior(),
       // "Update available" banner over everything (core/platform/update_ui.dart).
       // The desktop mini player takes the window's place while it is on.
-      builder: (context, child) => MiniPlayerHost(child: UpdateBannerHost(child: child ?? const SizedBox.shrink())),
+      builder: (context, child) => FileDropHost(
+        child: MiniPlayerHost(child: UpdateBannerHost(child: child ?? const SizedBox.shrink())),
+      ),
     );
   }
 }
