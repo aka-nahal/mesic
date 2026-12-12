@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/platform/desktop_window.dart';
+import '../../../core/platform/discord_presence.dart';
 import '../../../core/platform/global_hotkeys.dart';
 import '../../../core/player/player_providers.dart';
 import '../../../core/realtime/sync_settings.dart';
@@ -60,6 +61,7 @@ class PlaybackSection extends ConsumerWidget {
           children: [SettingsBlock(icon: Icons.bedtime_rounded, title: 'Fade out and pause', child: SleepTimerPanel())],
         ),
         if (isDesktopWindow) const _WindowGroup(),
+        if (discordPresenceSupported) const _DiscordGroup(),
         const SettingsGroup(
           title: 'Listen together',
           footer: 'Starts playback this much earlier so a group session stays in sync on this device.',
@@ -245,6 +247,82 @@ class _HotkeyList extends ConsumerWidget {
               ),
             ),
         ],
+      ),
+    );
+  }
+}
+
+class _DiscordGroup extends ConsumerWidget {
+  const _DiscordGroup();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final prefs = ref.watch(discordPrefsProvider);
+    final set = ref.read(discordPrefsProvider.notifier).set;
+    final hasId = prefs.effectiveAppId.isNotEmpty;
+    return SettingsGroup(
+      title: 'Discord',
+      footer: 'Needs the Discord desktop app running on this computer. Nothing is sent while this is off.',
+      children: [
+        SettingsSwitch(
+          icon: Icons.headset_rounded,
+          title: 'Show what I\'m listening to',
+          subtitle: hasId
+              ? 'Your Discord status shows the song and artist while Mesic plays'
+              : 'Paste a Discord Application ID below first',
+          value: prefs.enabled && hasId,
+          onChanged: hasId ? (v) => set(prefs.copyWith(enabled: v)) : null,
+        ),
+        if (discordBuiltInAppId.isEmpty) _DiscordAppId(prefs: prefs),
+        if (prefs.enabled && hasId)
+          SettingsSwitch(
+            icon: Icons.image_rounded,
+            title: 'Show cover art',
+            subtitle: 'Sends the cover\'s link to Discord. Only for servers on a public HTTPS address',
+            value: prefs.covers,
+            onChanged: (v) => set(prefs.copyWith(covers: v)),
+          ),
+      ],
+    );
+  }
+}
+
+class _DiscordAppId extends ConsumerStatefulWidget {
+  const _DiscordAppId({required this.prefs});
+  final DiscordPrefs prefs;
+
+  @override
+  ConsumerState<_DiscordAppId> createState() => _DiscordAppIdState();
+}
+
+class _DiscordAppIdState extends ConsumerState<_DiscordAppId> {
+  late final _id = TextEditingController(text: widget.prefs.appId);
+
+  @override
+  void dispose() {
+    _id.dispose();
+    super.dispose();
+  }
+
+  void _save(String v) {
+    final p = ref.read(discordPrefsProvider);
+    ref.read(discordPrefsProvider.notifier).set(p.copyWith(appId: v.trim()));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return SettingsBlock(
+      icon: Icons.key_rounded,
+      title: 'Discord Application ID',
+      subtitle: 'Make an application named "Mesic" at discord.com/developers and paste its ID',
+      child: TextField(
+        controller: _id,
+        keyboardType: TextInputType.number,
+        autocorrect: false,
+        enableSuggestions: false,
+        style: context.text.body,
+        onChanged: _save,
+        decoration: const InputDecoration(isDense: true, hintText: 'Application ID'),
       ),
     );
   }

@@ -14,6 +14,7 @@ import 'app.dart';
 import 'core/auth/session.dart';
 import 'core/platform/android_widgets.dart';
 import 'core/platform/desktop_window.dart';
+import 'core/platform/discord_presence.dart';
 import 'core/platform/global_hotkeys.dart';
 import 'core/platform/platform_bootstrap.dart';
 import 'core/platform/tray.dart';
@@ -76,11 +77,13 @@ Future<void> main() async {
   // Android home-screen widgets and the Quick Settings tile (core/platform/android_widgets.dart).
   if (!kIsWeb && Platform.isAndroid) AndroidWidgetSync(controller, art: handler.art, likes: handler.likes).start();
   unawaited(_configureAudioSession());
-  // Desktop: tray icon, and whether the close button hides to it (core/platform/tray.dart).
+  // Desktop: tray icon, close to tray, global shortcuts and the Discord status. Listened to
+  // (not just read) so they follow their settings for the whole run.
   if (isDesktopWindow) {
     container.read(trayProvider);
-    container.read(closeToTrayBindingProvider);
-    container.read(globalHotkeysProvider);
+    container.listen(closeToTrayBindingProvider, (_, _) {});
+    container.listen(globalHotkeysProvider, (_, _) {});
+    container.listen(discordPresenceProvider, (_, _) {});
   }
   // Deep links, update checks, onboarding flags (core/platform/platform_bootstrap.dart).
   container.read(platformBootstrapProvider);
