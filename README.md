@@ -44,7 +44,8 @@
 | macOS | [`mesic-macos.dmg`](https://github.com/aka-nahal/mesic/releases/latest/download/mesic-macos.dmg) |
 | Browser | Open your server's address: the web player is built in |
 
-The apps update themselves. Windows and macOS builds are not code-signed, so the first launch
+The Android app (`com.lonedetective.mesic`) is updated by Google Play once it is listed there, or by
+installing a newer APK over it. The desktop apps check for updates themselves. Windows and macOS builds are not code-signed, so the first launch
 needs a click through the system warning.
 
 ## Screenshots
@@ -217,8 +218,7 @@ webhook, redeploy in Coolify or run `docker compose pull && docker compose up -d
 Details: [`deploy/README.md`](deploy/README.md#updates).
 
 **App.** The app asks GitHub for the latest release at most once a day (toggle and **Check for
-updates** under Settings, **About & updates**). On Android it downloads the new APK and hands it
-to the system installer. On desktop it shows an "update available" prompt that opens the right
+updates** under Settings, **About & updates**) on desktop, and shows an "update available" prompt that opens the right
 download (`.deb` or `.tar.gz` on Linux, `.zip` on Windows, `.dmg` on macOS).
 
 ## Backups
@@ -295,9 +295,11 @@ It publishes the release only once all six are attached; if a build fails it sta
 update checks never see a release without its downloads. The app's version comes from the tag.
 
 Repository secrets: `ANDROID_KEYSTORE` (base64), `ANDROID_KEYSTORE_PASSWORD`,
-`ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`. These are the same keystore the old Tauri app used,
-and the package name is still `app.mesic.player`, so the new APK installs over the old one.
-Android only installs an update signed with the same keystore: back it up. The old Tauri desktop
+`ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`. For Google Play this keystore is the upload key
+(Play App Signing holds the app signing key); upload `mesic-android.aab` in the Play Console.
+The package name is `com.lonedetective.mesic`. Releases up to 0.3.1 used `app.mesic.player`, so
+those installs don't upgrade in place: install the new app, then uninstall the old one. Android
+only installs an update signed with the same key as the installed app: back the keystore up. The old Tauri desktop
 app's updater reads `latest.json`, which releases no longer include; desktop users of the old app
 install the new one by hand once. The Windows and macOS builds are not code-signed.
 

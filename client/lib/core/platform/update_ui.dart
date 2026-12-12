@@ -1,5 +1,5 @@
 // Update prompt: a floating "Mesic X is available" banner over the whole app (View / dismiss)
-// and the details sheet (notes, Download and install on Android with progress, Download on
+// and the details sheet (notes, Download on
 // desktop). Also used by Settings > About.
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -131,7 +131,6 @@ class UpdateSheetBody extends ConsumerWidget {
         child: Text('Mesic is up to date.', style: t.body.copyWith(color: c.textSecondary)),
       );
     }
-    final android = ctl.installKind == InstallKind.android;
     final notes = _plainNotes(release.notes);
     return Padding(
       padding: const EdgeInsets.fromLTRB(Space.xxl, Space.xl, Space.xxl, Space.lg),
@@ -179,27 +178,13 @@ class UpdateSheetBody extends ConsumerWidget {
             Text(update.error!, style: t.bodySmall.copyWith(color: c.danger)),
           ],
           const SizedBox(height: Space.xl),
-          if (update.downloading) ...[
-            ClipRRect(
-              borderRadius: Radii.circular(Radii.pill),
-              child: LinearProgressIndicator(value: update.progress == 0 ? null : update.progress, minHeight: 6),
-            ),
-            const SizedBox(height: Space.sm),
-            Row(
-              children: [
-                Text('Downloading… ${((update.progress ?? 0) * 100).round()}%', style: t.caption),
-                const Spacer(),
-                MesicButton.ghost(label: 'Cancel', size: ButtonSize.small, onPressed: ctl.cancelDownload),
-              ],
-            ),
-          ] else
-            MesicButton.primary(
-              label: android ? 'Download and install' : 'Download',
-              icon: android ? Icons.install_mobile_rounded : Icons.download_rounded,
-              size: ButtonSize.large,
-              expand: true,
-              onPressed: ctl.install,
-            ),
+          MesicButton.primary(
+            label: 'Download',
+            icon: Icons.download_rounded,
+            size: ButtonSize.large,
+            expand: true,
+            onPressed: ctl.install,
+          ),
           const SizedBox(height: Space.sm),
           Row(
             children: [
@@ -221,7 +206,7 @@ class UpdateSheetBody extends ConsumerWidget {
               ),
             ],
           ),
-          if (!android) ...[
+          ...[
             const SizedBox(height: Space.sm),
             Text(_desktopHint(ctl.installKind), style: t.caption, textAlign: TextAlign.center),
           ],

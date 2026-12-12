@@ -9,7 +9,7 @@ plugins {
 // Release signing: android/key.properties (local, not committed) or the environment (CI):
 //   storeFile / ANDROID_KEYSTORE_PATH, storePassword / ANDROID_KEYSTORE_PASSWORD,
 //   keyAlias / ANDROID_KEY_ALIAS, keyPassword / ANDROID_KEY_PASSWORD.
-// It must be the keystore the Tauri app was signed with, so updates install over it.
+// For Google Play this is the upload key (Play App Signing re-signs for devices).
 // Without one, release builds fall back to the debug key (fine for `flutter run --release`).
 val keyProperties = Properties().apply {
     val f = rootProject.file("key.properties")
@@ -41,8 +41,9 @@ android {
     }
 
     defaultConfig {
-        // Same id as the Tauri app: installs upgrade it in place.
-        applicationId = "app.mesic.player"
+        // The Google Play id. (Builds before 0.3.2 were app.mesic.player, so those installs
+        // don't upgrade in place; Kotlin code keeps the app.mesic.player namespace.)
+        applicationId = "com.lonedetective.mesic"
         minSdk = 26
         targetSdk = flutter.targetSdkVersion
         versionCode = maxOf(flutter.versionCode, tauriVersionCode(flutter.versionName))
@@ -75,7 +76,6 @@ kotlin {
 }
 
 dependencies {
-    // FileProvider for handing update APKs to the installer (MainActivity).
     implementation("androidx.core:core-ktx:1.13.1")
     // Widget Like button: talks to audio_service's media session (same version it uses).
     implementation("androidx.media:media:1.7.0")

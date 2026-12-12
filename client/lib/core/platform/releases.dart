@@ -119,8 +119,6 @@ class ReleaseInfo {
 
 /// How this copy was installed, which decides the download to offer.
 enum InstallKind {
-  android,
-
   /// The .deb (installed under /opt or /usr).
   linuxPackage,
 
@@ -129,13 +127,12 @@ enum InstallKind {
   windows,
   macos,
 
-  /// iOS, web, tests: no updates.
+  /// Android (Google Play updates it), iOS, web, tests: no updates.
   unsupported,
 }
 
 /// [executable] is `Platform.resolvedExecutable` (used on Linux to tell .deb from tarball).
 InstallKind installKindFor(TargetPlatform platform, {String executable = ''}) => switch (platform) {
-  TargetPlatform.android => InstallKind.android,
   TargetPlatform.linux =>
     executable.startsWith('/opt/') || executable.startsWith('/usr/')
         ? InstallKind.linuxPackage
@@ -147,7 +144,6 @@ InstallKind installKindFor(TargetPlatform platform, {String executable = ''}) =>
 
 /// The asset name for [kind] (null when there is nothing to download).
 String? assetNameFor(InstallKind kind) => switch (kind) {
-  InstallKind.android => ReleaseAssets.androidApk,
   InstallKind.linuxPackage => ReleaseAssets.linuxDeb,
   InstallKind.linuxPortable => ReleaseAssets.linuxTarball,
   InstallKind.windows => ReleaseAssets.windowsZip,

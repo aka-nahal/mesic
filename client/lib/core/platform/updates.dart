@@ -1,17 +1,14 @@
 // App updates from GitHub releases. Checked at launch and every 24 h while running (when
 // "Check for updates automatically" is on, the default) and on demand from Settings.
-// Android downloads the signed APK in the app and hands it to the system installer (it
-// installs over this one because every release is signed with the same key); desktop opens
-// the right download for this install in the browser.
+// Desktop only: opens the right download for this install in the browser. Android is
+// updated by Google Play (Play doesn't allow apps to install updates themselves).
 import 'dart:async';
 import 'dart:io';
 
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:package_info_plus/package_info_plus.dart';
-import 'package:path_provider/path_provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../models/json.dart';
@@ -110,7 +107,6 @@ class UpdateState {
     this.current = '',
     this.available,
     this.checking = false,
-    this.progress,
     this.error,
     this.dismissed = false,
     this.checked = false,
@@ -125,8 +121,6 @@ class UpdateState {
   final ReleaseInfo? available;
   final bool checking;
 
-  /// Android: APK download progress 0..1 (null when not downloading).
-  final double? progress;
   final String? error;
 
   /// The banner was dismissed for this release (this run only).
@@ -135,7 +129,6 @@ class UpdateState {
   /// A check finished during this run (so "up to date" can be shown).
   final bool checked;
 
-  bool get downloading => progress != null;
   bool get showBanner => available != null && !dismissed;
 
   UpdateState copyWith({
@@ -143,7 +136,6 @@ class UpdateState {
     String? current,
     ReleaseInfo? Function()? available,
     bool? checking,
-    double? Function()? progress,
     String? Function()? error,
     bool? dismissed,
     bool? checked,
@@ -152,7 +144,6 @@ class UpdateState {
     current: current ?? this.current,
     available: available != null ? available() : this.available,
     checking: checking ?? this.checking,
-    progress: progress != null ? progress() : this.progress,
     error: error != null ? error() : this.error,
     dismissed: dismissed ?? this.dismissed,
     checked: checked ?? this.checked,
@@ -163,14 +154,10 @@ final updateControllerProvider = NotifierProvider<UpdateController, UpdateState>
 
 class UpdateController extends Notifier<UpdateState> {
   Timer? _timer;
-  CancelToken? _download;
 
   @override
   UpdateState build() {
-    ref.onDispose(() {
-      _timer?.cancel();
-      _download?.cancel();
-    });
+    ref.onDispose(() => _timer?.cancel());
     return UpdateState(prefs: UpdatePrefs.fromJson(ref.read(sharedPreferencesProvider).getJson(PrefKeys.updates)));
   }
 
@@ -236,7 +223,7 @@ class UpdateController extends Notifier<UpdateState> {
   /// Hides the banner until the next release (or the next launch).
   void dismiss() => state = state.copyWith(dismissed: true);
 
-  /// Android: download and install the APK. Desktop: open the download for this install.
+  /// Opens the download for this install.
   Future<void> install() async {
     final release = state.available;
     if (release == null) return;
@@ -246,54 +233,11 @@ class UpdateController extends Notifier<UpdateState> {
       state = state.copyWith(error: () => 'This release has no download for this device yet. Try again later.');
       return;
     }
-    if (kind != InstallKind.android) {
-      state = state.copyWith(error: () => null);
-      if (!await _open(url)) {
-        state = state.copyWith(error: () => "Couldn't open the download. Get it from the release page.");
-      }
-      return;
-    }
-    if (state.downloading) return;
-    state = state.copyWith(progress: () => 0, error: () => null);
-    _download = CancelToken();
-    try {
-      final dir = Directory('${(await getTemporaryDirectory()).path}/updates');
-      await dir.create(recursive: true);
-      final file = File('${dir.path}/mesic-${release.version}.apk');
-      await Dio().downloadUri(
-        url,
-        file.path,
-        cancelToken: _download,
-        onReceiveProgress: (got, total) {
-          if (total > 0) state = state.copyWith(progress: () => (got / total).clamp(0.0, 1.0));
-        },
-      );
-      state = state.copyWith(progress: () => null);
-      final result = await _installer.invokeMethod<String>('installApk', {'path': file.path});
-      if (result == 'permission') {
-        state = state.copyWith(error: () => 'Allow Mesic to install apps, then tap Install again.');
-      }
-    } catch (e) {
-      if (e is DioException && CancelToken.isCancel(e)) {
-        state = state.copyWith(progress: () => null);
-        return;
-      }
-      debugPrint('APK update failed: $e');
-      final why = switch (e) {
-        DioException(response: Response(:final statusCode?)) => ' (the server answered $statusCode)',
-        DioException() => '. Check your connection',
-        _ => '',
-      };
-      state = state.copyWith(
-        progress: () => null,
-        error: () => "Couldn't download Mesic ${release.version}$why. Try again, or get it from the release page.",
-      );
-    } finally {
-      _download = null;
+    state = state.copyWith(error: () => null);
+    if (!await _open(url)) {
+      state = state.copyWith(error: () => "Couldn't open the download. Get it from the release page.");
     }
   }
-
-  void cancelDownload() => _download?.cancel();
 
   /// Opens the release page (notes, every download).
   Future<bool> openReleasePage() => _open(state.available?.page ?? releasesPage);
@@ -308,5 +252,3 @@ class UpdateController extends Notifier<UpdateState> {
   }
 }
 
-/// Native side: android/app/src/main/kotlin/app/mesic/player/MainActivity.kt.
-const _installer = MethodChannel('app.mesic.player/updates');

@@ -56,7 +56,7 @@ void main() {
     });
 
     test('install kind from platform and executable path', () {
-      expect(installKindFor(TargetPlatform.android), InstallKind.android);
+      expect(installKindFor(TargetPlatform.android), InstallKind.unsupported, reason: 'Google Play updates it');
       expect(installKindFor(TargetPlatform.linux, executable: '/opt/mesic/mesic'), InstallKind.linuxPackage);
       expect(installKindFor(TargetPlatform.linux, executable: '/home/me/mesic/mesic'), InstallKind.linuxPortable);
       expect(installKindFor(TargetPlatform.windows), InstallKind.windows);
@@ -71,14 +71,14 @@ void main() {
       expect(downloadUrlFor(release, InstallKind.macos)!.path, '/${ReleaseAssets.macosDmg}');
       final bare = ReleaseInfo.fromJson({'tag_name': 'v0.3.0', 'html_url': 'https://github.com/x/y/releases/v0.3.0'});
       expect(downloadUrlFor(bare, InstallKind.windows), isNull);
-      expect(downloadUrlFor(bare, InstallKind.android), isNull, reason: 'no blind releases/latest/download link');
+      expect(downloadUrlFor(bare, InstallKind.macos), isNull, reason: 'no blind releases/latest/download link');
       final uploading = ReleaseInfo.fromJson({
         'tag_name': 'v0.3.0',
         'assets': [
-          {'name': ReleaseAssets.androidApk, 'browser_download_url': 'https://x.test/a.apk', 'state': 'starter'},
+          {'name': ReleaseAssets.windowsZip, 'browser_download_url': 'https://x.test/a.zip', 'state': 'starter'},
         ],
       });
-      expect(downloadUrlFor(uploading, InstallKind.android), isNull);
+      expect(downloadUrlFor(uploading, InstallKind.windows), isNull);
     });
 
     test('the APK link the old app uses stays the same', () {

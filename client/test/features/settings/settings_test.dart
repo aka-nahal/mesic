@@ -401,7 +401,7 @@ void main() {
           appInfoProvider.overrideWith(
             (ref) async => const AppInfo(version: '0.2.0', buildNumber: '20', platform: 'Android'),
           ),
-          installKindProvider.overrideWithValue(InstallKind.android),
+          installKindProvider.overrideWithValue(InstallKind.windows),
           releaseFetcherProvider.overrideWithValue(() async {
             calls++;
             return null;

@@ -12,7 +12,7 @@
             android:action="android.intent.action.VIEW"
             android:data="mesic://shortcut/shuffle-liked"
             android:targetClass="app.mesic.player.MainActivity"
-            android:targetPackage="app.mesic.player" />
+            android:targetPackage="com.lonedetective.mesic" />
     </shortcut>
     <shortcut
         android:enabled="true"
@@ -24,7 +24,7 @@
             android:action="android.intent.action.VIEW"
             android:data="mesic://shortcut/resume"
             android:targetClass="app.mesic.player.MainActivity"
-            android:targetPackage="app.mesic.player" />
+            android:targetPackage="com.lonedetective.mesic" />
     </shortcut>
     <shortcut
         android:enabled="true"
@@ -36,6 +36,6 @@
             android:action="android.intent.action.VIEW"
             android:data="mesic://shortcut/device"
             android:targetClass="app.mesic.player.MainActivity"
-            android:targetPackage="app.mesic.player" />
+            android:targetPackage="com.lonedetective.mesic" />
     </shortcut>
 </shortcuts>

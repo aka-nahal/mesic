@@ -71,9 +71,7 @@ class AboutSection extends ConsumerWidget {
                 SettingsTile(
                   icon: Icons.rocket_launch_rounded,
                   title: 'Mesic ${update.available!.version} is available',
-                  subtitle: ctl.installKind == InstallKind.android
-                      ? 'Download and install over this version'
-                      : 'Download the new version for this computer',
+                  subtitle: 'Download the new version for this computer',
                   trailing: MesicButton.primary(
                     label: 'Update',
                     size: ButtonSize.small,
