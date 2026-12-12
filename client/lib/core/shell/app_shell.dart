@@ -24,6 +24,7 @@ import '../../features/fullscreen/style_picker.dart';
 import '../../features/now_playing/now_playing_view.dart';
 import '../../features/social/friends/friend_requests.dart' show incomingFriendRequestsProvider;
 import '../../features/social/social_host.dart';
+import '../auth/session.dart';
 import '../player/player_providers.dart';
 import '../router/routes.dart';
 import '../theme/app_theme.dart';
@@ -338,7 +339,10 @@ class _BottomNav extends ConsumerWidget {
           ),
           child: Row(
             children: [
-              for (final d in Destinations.primary)
+              for (final d
+                  in ref.watch(sessionProvider.select((s) => s.isDeviceOnly))
+                      ? Destinations.deviceOnly
+                      : Destinations.primary)
                 Expanded(
                   child: Builder(
                     builder: (context) {

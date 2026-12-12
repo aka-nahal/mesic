@@ -1,5 +1,6 @@
 // Desktop player bar: now playing · transport + seek · quality, lyrics, queue, volume, mini
 // player, full screen, expand.
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -8,6 +9,7 @@ import '../../features/now_playing/lyrics_view.dart';
 import '../../features/now_playing/quality_chip.dart';
 import '../../features/now_playing/quality_sheet.dart';
 import '../../features/social/connect/device_picker.dart';
+import '../auth/session.dart';
 import '../platform/desktop_window.dart';
 import '../player/player_providers.dart';
 import '../router/routes.dart';
@@ -219,7 +221,7 @@ class _Right extends ConsumerWidget {
       return true;
     }
 
-    final showDevices = fits(button);
+    final showDevices = !ref.watch(sessionProvider.select((s) => s.isDeviceOnly)) && fits(button);
     final showFullscreen = fits(button);
     final showLyrics = fits(button);
     final showSlider = fits(96);

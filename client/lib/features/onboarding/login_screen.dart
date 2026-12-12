@@ -246,6 +246,19 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
           loading: _busy,
           onPressed: _connect,
         ),
+        const SizedBox(height: Space.md),
+        MesicButton.ghost(
+          label: 'Use without a server',
+          icon: Icons.library_music_rounded,
+          expand: true,
+          onPressed: _busy ? null : () => ref.read(sessionProvider.notifier).useDeviceOnly(),
+        ),
+        const SizedBox(height: Space.xs),
+        Text(
+          'Play the music already on this device. You can connect a server later in Settings.',
+          textAlign: TextAlign.center,
+          style: t.caption.copyWith(color: c.textTertiary),
+        ),
       ],
     );
   }
@@ -407,7 +420,6 @@ class _Hero extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = context.text;
-    final c = context.colors;
     final title = Text(
       compact ? 'Your music,\nyour server.' : 'Your music.\nYour server.\nEverywhere.',
       textAlign: compact ? TextAlign.center : TextAlign.start,
@@ -429,6 +441,20 @@ class _Hero extends StatelessWidget {
         ],
       );
     }
+    // Scrolls when the window is too short for it (the spacers then shrink to nothing).
+    return LayoutBuilder(
+      builder: (context, box) => SingleChildScrollView(
+        child: ConstrainedBox(
+          constraints: BoxConstraints(minHeight: box.maxHeight),
+          child: IntrinsicHeight(child: _heroColumn(context, title, sub)),
+        ),
+      ),
+    );
+  }
+
+  Widget _heroColumn(BuildContext context, Widget title, Widget sub) {
+    final t = context.text;
+    final c = context.colors;
     return Padding(
       padding: const EdgeInsets.fromLTRB(Space.x6, Space.x4, Space.x4, Space.x4),
       child: Column(
@@ -460,7 +486,9 @@ class _Hero extends StatelessWidget {
                     child: Icon(icon, size: 18, color: Colors.white),
                   ),
                   const SizedBox(width: Space.md),
-                  Text(text, style: t.body.copyWith(color: Colors.white.withValues(alpha: 0.85))),
+                  Flexible(
+                    child: Text(text, style: t.body.copyWith(color: Colors.white.withValues(alpha: 0.85))),
+                  ),
                 ],
               ),
             ),

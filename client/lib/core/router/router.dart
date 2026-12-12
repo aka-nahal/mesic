@@ -45,11 +45,15 @@ final routerProvider = Provider<GoRouter>((ref) {
   final guest = ValueNotifier<bool>(ref.read(sessionProvider).isGuest);
   ref.listen(sessionProvider.select((s) => s.isGuest), (_, v) => guest.value = v);
   ref.onDispose(guest.dispose);
+  // No server: only the music on this device (AuthStatus.deviceOnly).
+  final deviceOnly = ValueNotifier<bool>(ref.read(sessionProvider).isDeviceOnly);
+  ref.listen(sessionProvider.select((s) => s.isDeviceOnly), (_, v) => deviceOnly.value = v);
+  ref.onDispose(deviceOnly.dispose);
 
   final router = GoRouter(
     navigatorKey: rootNavigatorKey,
     initialLocation: AppRoutes.home,
-    refreshListenable: Listenable.merge([signedIn, guest]),
+    refreshListenable: Listenable.merge([signedIn, guest, deviceOnly]),
     debugLogDiagnostics: false,
     redirect: (context, state) {
       final uri = state.uri;
@@ -59,6 +63,7 @@ final routerProvider = Provider<GoRouter>((ref) {
       final atJoin = uri.path.startsWith('/join/');
       // A guest pass reaches only the join and group screens.
       if (guest.value) return atJoin || uri.path == AppRoutes.group ? null : AppRoutes.group;
+      if (deviceOnly.value) return deviceOnlyPaths.contains(uri.path) ? null : AppRoutes.device;
       if (!signedIn.value) {
         // Invites open without an account too: join as a guest, or sign in from there.
         if (atLogin || atJoin) return null;
@@ -86,12 +91,14 @@ final routerProvider = Provider<GoRouter>((ref) {
       ),
       ShellRoute(
         navigatorKey: shellNavigatorKey,
-        builder: (context, state, child) => ref.read(sessionProvider).isSignedIn
-            ? AppShell(
-                location: state.uri.path,
-                child: OfflineBanner(child: child),
-              )
-            : GuestShell(child: child),
+        builder: (context, state, child) => switch (ref.read(sessionProvider)) {
+          AuthState(isSignedIn: true) => AppShell(
+            location: state.uri.path,
+            child: OfflineBanner(child: child),
+          ),
+          AuthState(isDeviceOnly: true) => AppShell(location: state.uri.path, child: child),
+          _ => GuestShell(child: child),
+        },
         routes: [
           _r(AppRoutes.home, (s) => const HomeScreen()),
           _r(AppRoutes.search, (s) => const SearchScreen()),
@@ -118,6 +125,9 @@ final routerProvider = Provider<GoRouter>((ref) {
   ref.onDispose(router.dispose);
   return router;
 });
+
+/// The screens without a server: the music on this device, the queue, lyrics and Settings.
+const deviceOnlyPaths = {AppRoutes.device, AppRoutes.queue, AppRoutes.lyrics, AppRoutes.settings, AppRoutes.calibrate};
 
 int _id(GoRouterState s) => int.tryParse(s.pathParameters['id'] ?? '') ?? -1;
 

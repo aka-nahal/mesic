@@ -1,4 +1,6 @@
 // Desktop sidebar: brand, destinations, the user's playlists, account.
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -26,6 +28,7 @@ class Sidebar extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final c = context.colors;
     final t = context.text;
+    if (ref.watch(sessionProvider.select((s) => s.isDeviceOnly))) return _DeviceOnlySidebar(location: location);
     final playlists = ref.watch(sidebarPlaylistsProvider);
     final requests = ref.watch(incomingFriendRequestsProvider);
     return SizedBox(
@@ -81,6 +84,46 @@ class Sidebar extends ConsumerWidget {
           ),
           _NavItem(Destinations.settings, location: location),
           const _Account(),
+        ],
+      ),
+    );
+  }
+}
+
+/// Without a server: the music on this device and Settings, and a way to connect one.
+class _DeviceOnlySidebar extends ConsumerWidget {
+  const _DeviceOnlySidebar({required this.location});
+  final String location;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final t = context.text;
+    final c = context.colors;
+    return SizedBox(
+      width: Sidebar.widthFor(context),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const Padding(
+            padding: EdgeInsets.fromLTRB(Space.xl, Space.xl, Space.lg, Space.lg),
+            child: Align(alignment: Alignment.centerLeft, child: MesicLogo(size: 26)),
+          ),
+          _NavItem(Destinations.deviceMusic, location: location),
+          const Spacer(),
+          _NavItem(Destinations.settings, location: location),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(Space.md, Space.xs, Space.md, Space.md),
+            child: _SideTile(
+              selected: false,
+              onTap: () => unawaited(ref.read(sessionProvider.notifier).connectServer()),
+              leading: Icon(Icons.dns_rounded, size: 22, color: c.accentStrong),
+              label: 'Connect a server',
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(Space.xl, 0, Space.xl, Space.lg),
+            child: Text('Playing the music on this computer', style: t.caption.copyWith(color: c.textTertiary)),
+          ),
         ],
       ),
     );

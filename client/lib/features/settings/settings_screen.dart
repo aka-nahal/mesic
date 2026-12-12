@@ -8,6 +8,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/api/api_error.dart';
+import '../../core/auth/session.dart';
 import '../../core/platform/updates.dart';
 import '../../core/router/routes.dart';
 import '../../core/theme/app_theme.dart';
@@ -45,6 +46,11 @@ enum SettingsCategory {
     return null;
   }
 }
+
+/// The categories shown: without a server, only the ones that apply to this device.
+List<SettingsCategory> settingsCategoriesFor({required bool deviceOnly}) => deviceOnly
+    ? const [SettingsCategory.account, SettingsCategory.playback, SettingsCategory.appearance, SettingsCategory.about]
+    : SettingsCategory.values;
 
 /// Two panes once the content area is this wide.
 const _twoPaneWidth = 760.0;
@@ -124,6 +130,7 @@ class _PhoneIndex extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final g = Space.gutter(context);
     final update = ref.watch(updateControllerProvider);
+    final deviceOnly = ref.watch(sessionProvider.select((s) => s.isDeviceOnly));
     SettingsTile row(SettingsCategory c, {Widget? trailing}) => SettingsTile(
       icon: c.icon,
       title: c.label,
@@ -145,11 +152,13 @@ class _PhoneIndex extends ConsumerWidget {
                 title: 'Listening',
                 children: [
                   row(SettingsCategory.playback),
-                  row(SettingsCategory.quality),
-                  row(SettingsCategory.downloads),
+                  if (!deviceOnly) ...[row(SettingsCategory.quality), row(SettingsCategory.downloads)],
                 ],
               ),
-              SettingsGroup(title: 'You', children: [row(SettingsCategory.appearance), row(SettingsCategory.social)]),
+              SettingsGroup(
+                title: 'You',
+                children: [row(SettingsCategory.appearance), if (!deviceOnly) row(SettingsCategory.social)],
+              ),
               SettingsGroup(
                 title: 'App',
                 children: [
@@ -203,6 +212,7 @@ class _TwoPane extends ConsumerWidget {
     final top = MediaQuery.paddingOf(context).top;
     final bottom = context.shellBottomInset;
     final update = ref.watch(updateControllerProvider);
+    final deviceOnly = ref.watch(sessionProvider.select((s) => s.isDeviceOnly));
     return Padding(
       padding: EdgeInsets.only(top: top),
       child: Row(
@@ -217,7 +227,7 @@ class _TwoPane extends ConsumerWidget {
                 const SizedBox(height: Space.xxl),
                 AccountCard(compact: true, onTap: () => onSelect(SettingsCategory.account)),
                 const SizedBox(height: Space.lg),
-                for (final cat in SettingsCategory.values)
+                for (final cat in settingsCategoriesFor(deviceOnly: deviceOnly))
                   _NavRow(
                     category: cat,
                     selected: cat == selected,
@@ -227,12 +237,20 @@ class _TwoPane extends ConsumerWidget {
                 const SizedBox(height: Space.lg),
                 Divider(color: c.outline),
                 const SizedBox(height: Space.sm),
-                _NavButton(
-                  icon: Icons.logout_rounded,
-                  label: 'Sign out',
-                  color: c.danger,
-                  onTap: () => confirmSignOut(context, ref),
-                ),
+                if (deviceOnly)
+                  _NavButton(
+                    icon: Icons.dns_rounded,
+                    label: 'Connect a server',
+                    color: c.accentStrong,
+                    onTap: () => ref.read(sessionProvider.notifier).connectServer(),
+                  )
+                else
+                  _NavButton(
+                    icon: Icons.logout_rounded,
+                    label: 'Sign out',
+                    color: c.danger,
+                    onTap: () => confirmSignOut(context, ref),
+                  ),
               ],
             ),
           ),

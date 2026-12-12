@@ -1,9 +1,11 @@
 // The stage's controls: the top bar ("Playing from", style, exit), the dock (progress and
 // transport, one row on desktop, stacked on phones), and the thin progress line that stays when
 // the controls fade.
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/auth/session.dart';
 import '../../core/player/player_providers.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/theme/tokens.dart';
@@ -244,7 +246,8 @@ class StageDock extends ConsumerWidget {
               touch: true,
               onPressed: onStyle,
             ),
-            TouchTarget(onTap: () => showDevicePicker(context), child: const DevicesButton(size: 40, iconSize: 20)),
+            if (!ref.watch(sessionProvider.select((s) => s.isDeviceOnly)))
+              TouchTarget(onTap: () => showDevicePicker(context), child: const DevicesButton(size: 40, iconSize: 20)),
           ],
         ),
       ],
@@ -509,7 +512,10 @@ class _Right extends ConsumerWidget {
                 child: Slider(value: volume, onChanged: p.setVolume),
               ),
             ),
-          if (plan.devices) ...[const DevicesButton(size: 40, iconSize: 20), const SizedBox(width: Space.xs)],
+          if (plan.devices && !ref.watch(sessionProvider.select((s) => s.isDeviceOnly))) ...[
+            const DevicesButton(size: 40, iconSize: 20),
+            const SizedBox(width: Space.xs),
+          ],
           const ExitFullscreenButton(size: 40),
         ],
       ),

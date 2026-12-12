@@ -251,4 +251,3 @@ class UpdateController extends Notifier<UpdateState> {
     }
   }
 }
-

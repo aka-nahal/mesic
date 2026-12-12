@@ -44,6 +44,9 @@
 | macOS | [`mesic-macos.dmg`](https://github.com/aka-nahal/mesic/releases/latest/download/mesic-macos.dmg) |
 | Browser | Open your server's address: the web player is built in |
 
+No server yet? **Use without a server** on the sign-in screen plays the music already on the
+device; connect a server any time from Settings.
+
 The Android app (`com.lonedetective.mesic`) is updated by Google Play once it is listed there, or by
 installing a newer APK over it. The desktop apps check for updates themselves. Windows and macOS builds are not code-signed, so the first launch
 needs a click through the system warning.

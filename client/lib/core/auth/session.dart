@@ -12,7 +12,9 @@ import '../models/models.dart';
 import '../storage/prefs.dart';
 import '../storage/session_store.dart';
 
-enum AuthStatus { signedOut, signedIn, guest }
+/// [deviceOnly]: no server; the app plays the music on this device ("Use without a server"
+/// on the sign-in screen). Remembered across launches until a server is connected.
+enum AuthStatus { signedOut, signedIn, guest, deviceOnly }
 
 /// A guest pass for one group session (`POST group/{code}/guest`): no account, only the join
 /// and group screens, gone when the session ends. Never stored: a restart signs the guest out.
@@ -40,6 +42,9 @@ class AuthState {
 
   AuthState.signedIn(MesicApi api, User user) : this._(AuthStatus.signedIn, server: api.server, user: user, api: api);
 
+  /// Using the app without a server: only the music on this device.
+  const AuthState.deviceOnly({Uri? lastServer}) : this._(AuthStatus.deviceOnly, server: lastServer);
+
   /// A guest in one group session: [api] carries the guest pass as its bearer token and only
   /// works for that session's endpoints and socket. [user] stays null.
   AuthState.guest(MesicApi api, GuestPass pass) : this._(AuthStatus.guest, server: api.server, api: api, guest: pass);
@@ -61,6 +66,9 @@ class AuthState {
   bool get isSignedIn => status == AuthStatus.signedIn;
 
   bool get isGuest => status == AuthStatus.guest;
+
+  /// No server: the music on this device only.
+  bool get isDeviceOnly => status == AuthStatus.deviceOnly;
 }
 
 /// The session restored from storage before the first frame (overridden in `main()`).
@@ -108,8 +116,11 @@ class SessionController extends Notifier<AuthState> {
       );
       return AuthState.signedIn(api, stored.tokens.user);
     }
-    final last = ref.read(sharedPreferencesProvider).getString(PrefKeys.lastServer);
-    return AuthState.signedOut(lastServer: last == null ? null : Uri.tryParse(last));
+    final prefs = ref.read(sharedPreferencesProvider);
+    final last = prefs.getString(PrefKeys.lastServer);
+    final lastServer = last == null ? null : Uri.tryParse(last);
+    if (prefs.getBool(PrefKeys.deviceOnly) ?? false) return AuthState.deviceOnly(lastServer: lastServer);
+    return AuthState.signedOut(lastServer: lastServer);
   }
 
   MesicApi _makeApi(Uri server, TokenPair? tokens) {
@@ -152,6 +163,22 @@ class SessionController extends Notifier<AuthState> {
     state = AuthState.guest(api, pass);
   }
 
+  /// Uses the app without a server (the music on this device), also after a restart.
+  Future<void> useDeviceOnly() async {
+    if (state.isSignedIn) return;
+    endGuest();
+    state = AuthState.deviceOnly(lastServer: state.server);
+    await ref.read(sharedPreferencesProvider).setBool(PrefKeys.deviceOnly, true);
+  }
+
+  /// Leaves device-only use for the sign-in screen ("Connect a server"). Songs liked on this
+  /// device, and the queue, stay.
+  Future<void> connectServer() async {
+    if (!state.isDeviceOnly) return;
+    state = AuthState.signedOut(lastServer: state.server);
+    await ref.read(sharedPreferencesProvider).remove(PrefKeys.deviceOnly);
+  }
+
   /// Leaves guest mode (back to the sign-in screen, which shows [notice]).
   void endGuest({String? notice}) {
     if (!state.isGuest) return;
@@ -169,6 +196,7 @@ class SessionController extends Notifier<AuthState> {
     final prefs = ref.read(sharedPreferencesProvider);
     await prefs.setString(PrefKeys.lastServer, server.toString());
     await prefs.setString(PrefKeys.lastUsername, username.trim());
+    await prefs.remove(PrefKeys.deviceOnly);
     state = AuthState.signedIn(api, tokens.user);
     // onTokens ignored the login pair (the client wasn't live yet): persist it now.
     await ref.read(sessionStoreProvider).write(StoredSession(server: server, tokens: api.tokens ?? tokens));

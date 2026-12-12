@@ -49,4 +49,13 @@ abstract final class Destinations {
   static const together = [friends, group, wrapped];
 
   static const settings = Destination('Settings', Icons.settings_outlined, Icons.settings_rounded, AppRoutes.settings);
+
+  /// Without a server (device-only use): the music on this device, and Settings.
+  static const deviceMusic = Destination(
+    'Music',
+    Icons.library_music_outlined,
+    Icons.library_music_rounded,
+    AppRoutes.device,
+  );
+  static const deviceOnly = [deviceMusic, settings];
 }

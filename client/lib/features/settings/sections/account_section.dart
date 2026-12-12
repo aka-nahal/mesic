@@ -46,6 +46,7 @@ class AccountCard extends ConsumerWidget {
     final session = ref.watch(sessionProvider);
     final user = session.user;
     final name = user?.username ?? '';
+    final deviceOnly = session.isDeviceOnly;
     return Pressable(
       onTap: onTap,
       borderRadius: Radii.circular(Radii.lg),
@@ -64,7 +65,15 @@ class AccountCard extends ConsumerWidget {
         ),
         child: Row(
           children: [
-            AccountAvatar(name: name, size: compact ? 44 : 56),
+            if (deviceOnly)
+              Container(
+                width: compact ? 44 : 56,
+                height: compact ? 44 : 56,
+                decoration: BoxDecoration(shape: BoxShape.circle, color: c.accentSoft),
+                child: Icon(Icons.library_music_rounded, color: c.accentStrong, size: compact ? 22 : 28),
+              )
+            else
+              AccountAvatar(name: name, size: compact ? 44 : 56),
             SizedBox(width: compact ? Space.md : Space.lg),
             Expanded(
               child: Column(
@@ -73,14 +82,18 @@ class AccountCard extends ConsumerWidget {
                   Row(
                     children: [
                       Flexible(
-                        child: Text(name, style: t.title, overflow: TextOverflow.ellipsis),
+                        child: Text(deviceOnly ? 'No server' : name, style: t.title, overflow: TextOverflow.ellipsis),
                       ),
                       if (user?.isAdmin ?? false) ...[const SizedBox(width: Space.sm), const Tag('ADMIN')],
                     ],
                   ),
                   const SizedBox(height: 2),
                   Text(
-                    session.server == null ? '' : displayServer(session.server!),
+                    deviceOnly
+                        ? 'Playing the music on this device'
+                        : session.server == null
+                        ? ''
+                        : displayServer(session.server!),
                     style: t.bodySmall.copyWith(color: c.textSecondary),
                     overflow: TextOverflow.ellipsis,
                   ),
@@ -101,6 +114,7 @@ class AccountSection extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final session = ref.watch(sessionProvider);
+    if (session.isDeviceOnly) return const _ConnectServer();
     final user = session.user;
     final server = session.server;
     final version = ref.watch(serverVersionProvider);
@@ -158,16 +172,18 @@ class SignOutGroup extends ConsumerWidget {
   const SignOutGroup({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) => SettingsGroup(
-    children: [
-      SettingsTile(
-        icon: Icons.logout_rounded,
-        title: 'Sign out',
-        destructive: true,
-        onTap: () => confirmSignOut(context, ref),
-      ),
-    ],
-  );
+  Widget build(BuildContext context, WidgetRef ref) => ref.watch(sessionProvider.select((s) => s.isDeviceOnly))
+      ? const _ConnectServer(card: false)
+      : SettingsGroup(
+          children: [
+            SettingsTile(
+              icon: Icons.logout_rounded,
+              title: 'Sign out',
+              destructive: true,
+              onTap: () => confirmSignOut(context, ref),
+            ),
+          ],
+        );
 }
 
 Future<void> confirmSignOut(BuildContext context, WidgetRef ref) async {
@@ -226,4 +242,34 @@ Future<void> confirmSignOut(BuildContext context, WidgetRef ref) async {
 String _megabytes(int bytes) {
   final mb = bytes / (1024 * 1024);
   return mb >= 1024 ? '${(mb / 1024).toStringAsFixed(1)} GB' : '${mb < 10 ? mb.toStringAsFixed(1) : mb.round()} MB';
+}
+
+/// Without a server: what that means, and connecting one.
+class _ConnectServer extends ConsumerWidget {
+  const _ConnectServer({this.card = true});
+  final bool card;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      if (card) ...[const AccountCard(), const SizedBox(height: Space.xxl)],
+      SettingsGroup(
+        title: card ? 'Server' : null,
+        footer: card
+            ? 'With a Mesic server you get your whole library on every device, downloads, playlists, '
+                  'mixes and friends. Songs you liked on this device stay.'
+            : null,
+        children: [
+          SettingsTile(
+            icon: Icons.dns_rounded,
+            title: 'Connect a server',
+            subtitle: 'Sign in to your Mesic server',
+            chevron: true,
+            onTap: () => ref.read(sessionProvider.notifier).connectServer(),
+          ),
+        ],
+      ),
+    ],
+  );
 }
