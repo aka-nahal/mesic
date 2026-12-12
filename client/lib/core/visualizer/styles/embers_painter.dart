@@ -2,9 +2,9 @@
 // Loudness sets how many rise, the mids how fast, the highs add tiny bright sparks and a beat
 // lets out a small burst. One pooled particle set, drawn in a single atlas call.
 import 'dart:math' as math;
-import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../theme/palette.dart';
@@ -89,11 +89,14 @@ class EmbersPainter extends VisualizerPainter {
       x = _rng.nextDouble() * w;
     }
     _x[i] = x;
-    // A quarter fade in mid-air over the lower two thirds, so the field fills the stage.
-    final h = size.height;
-    _y[i] = !spark && _rng.nextDouble() < 0.25 ? h * (0.35 + _rng.nextDouble() * 0.65) : h + 8 + _rng.nextDouble() * 24;
+    // They rise from the top of the controls (never through them); a quarter fade in
+    // mid-air over the lower two thirds, so the field fills the stage.
+    final floor = _floor(size);
+    final top = topIn(size);
+    final h = floor - top;
+    _y[i] = !spark && _rng.nextDouble() < 0.25 ? top + h * (0.35 + _rng.nextDouble() * 0.6) : floor - 4;
     _vx[i] = (_rng.nextDouble() - 0.5) * 16;
-    _vy[i] = (0.05 + _rng.nextDouble() * 0.11) * h * speed * (spark ? 1.6 : 1);
+    _vy[i] = (0.05 + _rng.nextDouble() * 0.11) * size.height * speed * (spark ? 1.6 : 1);
     _max[i] = _life[i] = spark ? 1.2 + _rng.nextDouble() * 1.4 : 3 + _rng.nextDouble() * 3.5;
     final bucket = _rng.nextInt(3);
     _size[i] = spark ? 1.6 : const [2.4, 3.8, 5.6][bucket] * (0.85 + _rng.nextDouble() * 0.3);
@@ -127,7 +130,7 @@ class EmbersPainter extends VisualizerPainter {
     var i = 0;
     while (i < _n) {
       _life[i] -= dt;
-      if (_life[i] <= 0 || _y[i] < -20) {
+      if (_life[i] <= 0 || _y[i] < topIn(size) - 20) {
         final last = --_n;
         if (i != last) {
           _x[i] = _x[last];
@@ -148,6 +151,13 @@ class EmbersPainter extends VisualizerPainter {
       i++;
     }
   }
+
+  /// Heights of the live sparks at the last paint (tests).
+  @visibleForTesting
+  List<double> get debugYs => [for (var i = 0; i < _n; i++) _y[i]];
+
+  /// Where the sparks start: the top of the controls, or the bottom of the canvas.
+  double _floor(Size size) => math.min(size.height, bounds?.bottom ?? size.height);
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -181,7 +191,11 @@ class EmbersPainter extends VisualizerPainter {
       // Sparks behind lyrics or the title fade right down.
       final halo = _size[i] * 3;
       final fade = anyText ? textFade(x - halo, y - halo, x + halo, y + halo) : 1.0;
-      final alpha = (env * 0.9 * a * fade).clamp(0.0, 1.0);
+      // Fade in off the controls' edge and out under the top bar.
+      final floor = _floor(size);
+      final top = topIn(size);
+      final edges = math.min(1.0, math.min((floor - y) / 36, (y - top) / 48)).clamp(0.0, 1.0);
+      final alpha = (env * 0.9 * a * fade * edges).clamp(0.0, 1.0);
       _colors[i] = ((alpha * 255).round() << 24) | _rgb[_kind[i]];
       // Halo about three times the core: the sprite's core is a sixth of its width.
       final scale = _size[i] * 6 / _sprite;

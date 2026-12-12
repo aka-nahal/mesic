@@ -23,7 +23,7 @@ class PulsePainter extends VisualizerPainter {
 
   /// Half the lane's height a full band reaches, per layer (outer echo, body, core).
   static const _reach = [1.0, 0.66, 0.3];
-  static const _alphas = [0.3, 0.5, 0.92];
+  static const _alphas = [0.26, 0.4, 0.62];
 
   /// How slowly each layer lets go (seconds): the echo trails, the core is instant.
   static const _release = [0.42, 0.14, 0.0];
@@ -34,12 +34,9 @@ class PulsePainter extends VisualizerPainter {
   final _shape = List.generate(layers, (_) => Float32List(points));
   final _raw = Float32List(points);
   final _paths = List.generate(layers, (_) => Path());
-  final _fill = List.generate(
-    layers,
-    (_) => Paint()
-      ..isAntiAlias = true
-      ..blendMode = BlendMode.plus,
-  );
+  // Layered normally (not added together): three bright layers on top of each other would
+  // add up to a flat white core.
+  final _fill = List.generate(layers, (_) => Paint()..isAntiAlias = true);
   final _line = Paint()
     ..style = PaintingStyle.stroke
     ..strokeWidth = 1.2
@@ -60,7 +57,7 @@ class PulsePainter extends VisualizerPainter {
     final sets = [
       [c.secondary, c.primary, c.secondary],
       [c.primary, c.glow.withValues(alpha: 1), c.primary],
-      [c.spark, Colors.white, c.spark],
+      [c.spark, Color.lerp(c.spark, Colors.white, 0.35)!, c.spark],
     ];
     for (var k = 0; k < layers; k++) {
       final s = sets[k];

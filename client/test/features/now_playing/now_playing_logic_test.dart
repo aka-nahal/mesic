@@ -190,6 +190,41 @@ void main() {
       expect(displayLines(const [LyricLine(text: 'plain')]).length, 1);
     });
 
+    test('line-synced lines get word timings spread by syllables, at a natural pace', () {
+      const line = LyricLine(timeMs: 10000, text: 'Hold on to me');
+      final spans = sweepSpans(line, 30000);
+      expect([for (final s in spans) 'Hold on to me'.substring(s.start, s.end)], ['Hold', 'on', 'to', 'me']);
+      expect(spans.first.startMs, 10000);
+      // Four syllables: about 1.4 s, not stretched over the 20 s before the next line.
+      expect(spans.last.endMs, lessThan(12000));
+      for (var i = 1; i < spans.length; i++) {
+        expect(spans[i].startMs, spans[i - 1].endMs);
+      }
+      // A quick line never overruns the next one.
+      final quick = sweepSpans(const LyricLine(timeMs: 0, text: 'many many syllables everywhere tonight'), 1000);
+      expect(quick.last.endMs, lessThanOrEqualTo(920));
+      expect(sweepSpans(const LyricLine(text: 'unsynced'), 1000), isEmpty);
+    });
+
+    test('word-synced lines keep their own timings', () {
+      final line = LyricLine.parse(1000, '<00:01.00>Hey <00:01.80>you');
+      final spans = sweepSpans(line, 9000);
+      expect([for (final s in spans) (s.start, s.end, s.startMs)], [(0, 3, 1000), (4, 7, 1800)]);
+      expect(spans.last.endMs, 3300, reason: 'a held last word fills over at most 1.5 s');
+    });
+
+    test('the fill moves through each word and waits between them', () {
+      const spans = <SweepSpan>[
+        (start: 0, end: 4, startMs: 1000, endMs: 2000),
+        (start: 5, end: 7, startMs: 3000, endMs: 3500),
+      ];
+      expect(sweepPosition(spans, 0, 7), 0);
+      expect(sweepPosition(spans, 1500, 7), 2);
+      expect(sweepPosition(spans, 2500, 7), 5, reason: 'parked at the next word');
+      expect(sweepPosition(spans, 3250, 7), 6);
+      expect(sweepPosition(spans, 4000, 7), 7);
+    });
+
     test('word and interlude progress', () {
       expect(spanProgress(500, 1000, 2000), 0);
       expect(spanProgress(1500, 1000, 2000), 0.5);

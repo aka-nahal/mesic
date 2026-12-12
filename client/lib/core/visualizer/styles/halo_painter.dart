@@ -26,7 +26,7 @@ class HaloPainter extends VisualizerPainter {
   /// The Now Playing accent: rays and glow only, shorter rays.
   final bool accent;
 
-  static const rays = 128;
+  static const rays = 96;
 
   @override
   VisualizerStyle get style => VisualizerStyle.halo;
@@ -91,8 +91,11 @@ class HaloPainter extends VisualizerPainter {
     canvas.drawCircle(c, r0 * 1.6, _glowPaint);
 
     final rot = e.time * 0.02 * math.pi * 2;
-    final lenScale = accent ? 0.12 : 0.22;
     final base = accent ? 4.0 : 6.0;
+    // Rays reach at most to the screen's sides (a phone's cover leaves little room beside it):
+    // every ray is scaled alike so the ring stays round instead of flattening at the edges.
+    final room = accent ? double.infinity : math.min(c.dx, size.width - c.dx) - r0 * 1.02 - base - 6;
+    final lenScale = math.max(0.04, math.min(accent ? 0.12 : 0.22, room / side));
     // The stage's top bar (or the window's edge): rays going up stay below it.
     final top = accent ? double.negativeInfinity : topIn(size) + 4;
     final outer = r * 1.02 + base + lenScale * side;
@@ -157,7 +160,7 @@ class HaloPainter extends VisualizerPainter {
     final rayAlpha = (0.92 * intensity + 0.08).clamp(0.0, 1.0);
     _rayPaint
       ..shader = _sweep
-      ..strokeWidth = math.max(1.0, math.pi * 2 * r / rays * 0.3)
+      ..strokeWidth = math.max(1.5, math.pi * 2 * r / rays * 0.42)
       ..color = Color.fromRGBO(255, 255, 255, rayAlpha);
     _outlinePaint
       ..shader = _sweep

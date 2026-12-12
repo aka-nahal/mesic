@@ -106,10 +106,11 @@ class BarsPainter extends VisualizerPainter {
     }
     var wa = math.max(0.0, aR - aL);
     var wb = math.max(0.0, bR - bL);
-    // A sliver beside the cover is not worth a few squeezed bars.
+    // A sliver beside the cover is not worth a few squeezed bars, and when the cover takes
+    // most of the width (phones) the strip under the title is the stage.
     final minSide = (wa + wb) / count * 4;
-    if (wa < minSide) wa = 0;
-    if (wb < minSide) wb = 0;
+    if (wa < minSide || (blocked && f.width > w * 0.6)) wa = 0;
+    if (wb < minSide || (blocked && f.width > w * 0.6)) wb = 0;
     if (wa + wb <= 0) {
       // No room beside the cover (it fills a phone's width): the free strip under the title,
       // or else straight across.

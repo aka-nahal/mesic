@@ -193,6 +193,7 @@ class _StageState extends ConsumerState<_Stage> {
           hasSide: !phone && panel != StagePanel.none,
           twoPanels: hasLyrics && !fs.upNext,
           textScale: MediaQuery.textScalerOf(context).scale(1),
+          visuals: settings.on,
         );
         final dockPhone = g.phoneDock;
 

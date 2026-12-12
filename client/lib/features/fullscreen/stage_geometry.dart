@@ -70,6 +70,11 @@ class StageGeometry {
   /// Room kept above the artwork for the Halo ring, as a part of the artwork's side.
   static const ringRoom = 0.1;
 
+  /// Phone portrait with visuals on: the cover's width as a part of the screen's, and the
+  /// height kept free between the title and the controls for the visuals.
+  static const phoneVisualArt = 0.72;
+  static const phoneVisualFloor = 150.0;
+
   static StageMode modeFor(Size size) {
     final w = size.width;
     final h = size.height;
@@ -90,6 +95,7 @@ class StageGeometry {
     required bool hasSide,
     bool twoPanels = false,
     double textScale = 1,
+    bool visuals = false,
   }) {
     final w = size.width;
     final h = size.height;
@@ -171,10 +177,15 @@ class StageGeometry {
           focus: true,
         );
       }
-      final side = math.max(80.0, math.min(math.min(w - 48, h * 0.48), content.height - phoneMetaH - 24));
+      // With visuals on, the cover gives up some width so the Halo ring fits around it on
+      // the screen, and sits higher so the styles under the title get a real stage.
+      final widest = visuals ? w * phoneVisualArt : w - 48;
+      final floor = visuals ? phoneVisualFloor : 0.0;
+      final side = math.max(80.0, math.min(math.min(widest, h * 0.48), content.height - phoneMetaH - 24 - floor));
+      final slack = content.height - side - phoneMetaH - 24 - floor;
       final art = Rect.fromLTWH(
         (w - side) / 2,
-        content.top + math.max(4.0, (content.height - side - phoneMetaH - 24) * 0.35),
+        content.top + math.max(4.0, slack * (visuals ? 0.5 : 0.35)),
         side,
         side,
       );

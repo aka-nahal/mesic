@@ -492,12 +492,14 @@ class _LyricLine extends StatelessWidget {
         size: style.fontSize ?? 26,
         color: c.textPrimary,
       );
-    } else if (active && line.wordSynced && !(MediaQuery.maybeDisableAnimationsOf(context) ?? false)) {
-      text = _WordFill(
-        line: line,
-        endMs: endMs,
+    } else if (active && line.timeMs != null && !(MediaQuery.maybeDisableAnimationsOf(context) ?? false)) {
+      // The line being sung fills as it is sung: by its word timings when it has them, else
+      // by an estimate spread over its syllables.
+      text = _SweepText(
+        text: line.text,
+        spans: sweepSpans(line, endMs),
         position: position,
-        dim: c.textPrimary.withValues(alpha: 0.42),
+        dim: c.textPrimary.withValues(alpha: 0.38),
         align: align,
       );
     } else {
@@ -534,17 +536,96 @@ class _LyricLine extends StatelessWidget {
   }
 }
 
-/// The line being sung, word by word: each word brightens from [dim] as it is sung.
-class _WordFill extends StatelessWidget {
-  const _WordFill({
-    required this.line,
-    required this.endMs,
+/// One stretch of a line's text and when it is sung: characters [start, end) of the shown
+/// text, from [startMs] to [endMs].
+typedef SweepSpan = ({int start, int end, int startMs, int endMs});
+
+final _wordRun = RegExp(r'\S+');
+final _vowels = RegExp(r'[aeiouyàáâãäåèéêëìíîïòóôõöùúûüýÿæœ]+', caseSensitive: false);
+
+/// Rough syllables in [word]: vowel groups for Latin script, one per character elsewhere
+/// (CJK, kana, Hangul and the like are sung about a character a beat).
+int _syllables(String word) {
+  final letters = word.replaceAll(RegExp(r'[^\p{L}\p{N}]', unicode: true), '');
+  if (letters.isEmpty) return 1;
+  if (RegExp(r'^[\x00-\u024f]+$').hasMatch(letters)) {
+    return math.max(1, _vowels.allMatches(letters).length);
+  }
+  return math.max(1, letters.runes.length);
+}
+
+/// When each word of [line] is sung, as character spans of its text. Word-synced lines use
+/// their own timings; others spread the line over its words by syllables, sung at a natural
+/// pace (not stretched over a long pause before the next line). Empty for unsynced lines.
+List<SweepSpan> sweepSpans(LyricLine line, int endMs) {
+  final start = line.timeMs;
+  if (start == null) return const [];
+  final text = line.text;
+  final runs = _wordRun.allMatches(text).toList();
+  if (runs.isEmpty) return const [];
+  final lineEnd = math.max(start + 1, endMs);
+  if (line.wordSynced) {
+    final out = <SweepSpan>[];
+    var cursor = 0;
+    final words = line.words;
+    for (var i = 0; i < words.length; i++) {
+      final w = words[i].text.trim();
+      if (w.isEmpty) continue;
+      final at = text.indexOf(w, cursor);
+      if (at < 0) continue;
+      cursor = at + w.length;
+      final next = i + 1 < words.length ? words[i + 1].timeMs : lineEnd;
+      // A held last word fills over at most 1.5 s.
+      final end = i + 1 < words.length ? next : math.min(next, words[i].timeMs + 1500);
+      out.add((start: at, end: cursor, startMs: words[i].timeMs, endMs: math.max(words[i].timeMs + 1, end)));
+    }
+    if (out.isNotEmpty) return out;
+  }
+  final weights = [for (final r in runs) _syllables(r.group(0)!)];
+  final total = weights.fold(0, (a, b) => a + b);
+  // About 0.28 s a syllable plus a little air, never past 92 % of the gap to the next line.
+  final natural = total * 280 + 300;
+  final span = math.max(500, math.min(natural, ((lineEnd - start) * 0.92).round()));
+  final out = <SweepSpan>[];
+  var acc = 0;
+  for (var i = 0; i < runs.length; i++) {
+    final s0 = start + (span * acc / total).round();
+    acc += weights[i];
+    final s1 = start + (span * acc / total).round();
+    out.add((start: runs[i].start, end: runs[i].end, startMs: s0, endMs: math.max(s0 + 1, s1)));
+  }
+  return out;
+}
+
+/// How far the fill has got at [ms]: a character position (fractional within a character)
+/// into the text, 0 before the first word, the text's length after the last.
+double sweepPosition(List<SweepSpan> spans, double ms, int length) {
+  if (spans.isEmpty) return length.toDouble();
+  if (ms <= spans.first.startMs) return spans.first.start.toDouble();
+  for (final s in spans) {
+    if (ms < s.startMs) return s.start.toDouble(); // between words: wait at the next one
+    if (ms < s.endMs) {
+      final t = (ms - s.startMs) / (s.endMs - s.startMs);
+      return s.start + (s.end - s.start) * t;
+    }
+  }
+  return length.toDouble();
+}
+
+/// The line being sung: the text in [dim], with the sung part painted over it at full
+/// strength, its leading edge a soft gradient that moves with the music, across wrapped
+/// lines too. The text underneath is a plain [Text] (same layout, readable by tests and
+/// screen readers).
+class _SweepText extends StatelessWidget {
+  const _SweepText({
+    required this.text,
+    required this.spans,
     required this.position,
     required this.dim,
     required this.align,
   });
-  final LyricLine line;
-  final int endMs;
+  final String text;
+  final List<SweepSpan> spans;
   final ValueListenable<double> position;
   final Color dim;
   final TextAlign align;
@@ -552,40 +633,124 @@ class _WordFill extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final style = DefaultTextStyle.of(context).style;
-    final full = style.color ?? Colors.white;
-    final words = line.words;
-    return ValueListenableBuilder<double>(
-      valueListenable: position,
-      builder: (context, ms, _) {
-        final at = ms + _SyncedLyricsState._leadMs;
-        return Text.rich(
-          TextSpan(
-            children: [
-              for (var i = 0; i < words.length; i++)
-                TextSpan(
-                  text: words[i].text,
-                  style: TextStyle(
-                    color: Color.lerp(
-                      dim,
-                      full,
-                      Curves.easeOut.transform(
-                        spanProgress(
-                          at,
-                          words[i].timeMs,
-                          // A word lights up over its own length, at most 600 ms.
-                          math.min(i + 1 < words.length ? words[i + 1].timeMs : endMs, words[i].timeMs + 600),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-            ],
-          ),
+    return Stack(
+      children: [
+        Text(
+          text,
           textAlign: align,
-        );
-      },
+          style: style.copyWith(color: dim, shadows: const []),
+        ),
+        Positioned.fill(
+          child: IgnorePointer(
+            child: CustomPaint(
+              painter: _SweepPainter(
+                text: text,
+                spans: spans,
+                position: position,
+                style: style,
+                align: align,
+                direction: Directionality.of(context),
+                scaler: MediaQuery.textScalerOf(context),
+              ),
+            ),
+          ),
+        ),
+      ],
     );
   }
+}
+
+class _SweepPainter extends CustomPainter {
+  _SweepPainter({
+    required this.text,
+    required this.spans,
+    required this.position,
+    required this.style,
+    required this.align,
+    required this.direction,
+    required this.scaler,
+  }) : super(repaint: position);
+
+  final String text;
+  final List<SweepSpan> spans;
+  final ValueListenable<double> position;
+  final TextStyle style;
+  final TextAlign align;
+  final TextDirection direction;
+  final TextScaler scaler;
+
+  TextPainter? _tp;
+  double _laidOutWidth = -1;
+
+  TextPainter _layout(double width) {
+    final tp = _tp ??= TextPainter(
+      text: TextSpan(text: text, style: style),
+      textAlign: align,
+      textDirection: direction,
+      textScaler: scaler,
+    );
+    if (_laidOutWidth != width) {
+      tp.layout(maxWidth: width);
+      _laidOutWidth = width;
+    }
+    return tp;
+  }
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final at = sweepPosition(spans, position.value + _SyncedLyricsState._leadMs, text.length);
+    if (at <= 0) return;
+    final tp = _layout(size.width);
+    if (at >= text.length) {
+      tp.paint(canvas, Offset.zero);
+      return;
+    }
+    final i = at.floor();
+    final frac = at - i;
+    final pad = (style.fontSize ?? 26) * 0.35;
+    final feather = (style.fontSize ?? 26) * 0.9;
+    final done = tp.getBoxesForSelection(TextSelection(baseOffset: 0, extentOffset: i));
+    final cur = tp.getBoxesForSelection(TextSelection(baseOffset: i, extentOffset: i + 1));
+    // Room for the glow, but only past the paragraph's outer edges: inside, a row's padding
+    // would reach into the row next to it and light the tops of letters not sung yet.
+    double top(TextBox b) => b.top <= 0.5 ? b.top - pad : b.top;
+    double bottom(TextBox b) => b.bottom >= tp.height - 0.5 ? b.bottom + pad : b.bottom;
+    final clip = Path();
+    for (final b in done) {
+      clip.addRect(Rect.fromLTRB(b.left - pad, top(b), b.right, bottom(b)));
+    }
+    Rect? edge;
+    if (cur.isNotEmpty) {
+      final b = cur.first;
+      final x = b.left + (b.right - b.left) * frac;
+      edge = Rect.fromLTRB(x - feather, top(b), x + feather * 0.25, bottom(b));
+      clip.addRect(Rect.fromLTRB(b.left - pad, top(b), edge.right, bottom(b)));
+    }
+    canvas.save();
+    canvas.clipPath(clip);
+    if (edge == null) {
+      tp.paint(canvas, Offset.zero);
+    } else {
+      // The leading edge fades out over a short gradient instead of a hard wipe.
+      canvas.saveLayer(Offset.zero & size, Paint());
+      tp.paint(canvas, Offset.zero);
+      canvas.drawRect(
+        edge,
+        Paint()
+          ..blendMode = BlendMode.dstIn
+          ..shader = const LinearGradient(
+            colors: [Colors.black, Colors.transparent],
+            stops: [0.0, 1.0],
+          ).createShader(edge),
+      );
+      canvas.restore();
+    }
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(covariant _SweepPainter old) =>
+      old.text != text || old.style != style || old.align != align || !identical(old.spans, spans);
 }
 
 /// An instrumental stretch: three dots that fill one after another until the next line, and

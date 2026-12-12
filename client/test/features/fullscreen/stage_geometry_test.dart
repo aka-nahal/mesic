@@ -87,4 +87,16 @@ void main() {
       expect(g.meta.bottom, lessThanOrEqualTo(g.dock.top));
     }
   });
+
+  test('phone portrait with visuals: a smaller cover leaves room around it and a stage under the title', () {
+    const size = Size(390, 844);
+    const safe = EdgeInsets.only(top: 24, bottom: 16);
+    final plain = StageGeometry.compute(size, safe, lyricsFocus: false, hasSide: false);
+    final vis = StageGeometry.compute(size, safe, lyricsFocus: false, hasSide: false, visuals: true);
+    expect(vis.art.width, lessThanOrEqualTo(size.width * StageGeometry.phoneVisualArt + 0.5));
+    expect(vis.art.width, lessThan(plain.art.width));
+    expect(vis.art.left, greaterThanOrEqualTo(48), reason: 'room beside it for the Halo ring');
+    expect(vis.dock.top - vis.meta.bottom, greaterThanOrEqualTo(StageGeometry.phoneVisualFloor));
+    expect(vis.art.top, greaterThan(vis.topBar!.bottom));
+  });
 }

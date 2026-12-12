@@ -77,7 +77,10 @@ class Rig {
   final signed = <(int, Tier)>[];
 
   /// What was signed for track [id] (the player also signs its neighbours ahead).
-  List<(int, Tier)> signedOf(int id) => [for (final x in signed) if (x.$1 == id) x];
+  List<(int, Tier)> signedOf(int id) => [
+    for (final x in signed)
+      if (x.$1 == id) x,
+  ];
   final reports = <PlayReport>[];
   DateTime now = DateTime(2026, 1, 1, 12);
   late final PlayerController controller;

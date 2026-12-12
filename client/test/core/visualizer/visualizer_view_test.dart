@@ -20,6 +20,7 @@ import 'package:mesic/core/visualizer/signal.dart';
 import 'package:mesic/core/visualizer/spectrum.dart';
 import 'package:mesic/core/visualizer/spectrum_store.dart';
 import 'package:mesic/core/visualizer/styles/bars_painter.dart';
+import 'package:mesic/core/visualizer/styles/embers_painter.dart';
 import 'package:mesic/core/visualizer/styles/halo_painter.dart';
 import 'package:mesic/core/visualizer/styles/ribbons_painter.dart';
 import 'package:mesic/core/visualizer/styles/styles.dart';
@@ -84,6 +85,28 @@ Future<void> _pumpFor(WidgetTester tester, Duration d) async {
 }
 
 void main() {
+  test('embers rise from the top of the controls, never through them', () {
+    final engine = VisualizerEngine();
+    engine.setTrack(1, data: SpectrumData.parse(spectrumBytes(frames: 400)), blend: Duration.zero);
+    final painter = createVisualizerPainter(
+      VisualizerStyle.embers,
+      engine: engine,
+      colors: ValueNotifier(VisualColors.brand),
+      focus: const Rect.fromLTWH(55, 80, 280, 280),
+      bounds: const Rect.fromLTRB(0, 56, 390, 660),
+    );
+    for (var i = 0; i < 120; i++) {
+      engine.tick(1 / 30, position: i / 30, playing: true);
+      final rec = ui.PictureRecorder();
+      painter.paint(Canvas(rec), const Size(390, 844));
+      rec.endRecording().dispose();
+    }
+    final ys = (painter as EmbersPainter).debugYs;
+    expect(ys, isNotEmpty);
+    expect(ys.every((y) => y <= 660), isTrue, reason: 'below the dock top: none');
+    engine.dispose();
+  });
+
   test('every style paints at phone, desktop and 4K sizes', () {
     final engine = VisualizerEngine();
     engine.setTrack(1, data: SpectrumData.parse(spectrumBytes(frames: 400)), blend: Duration.zero);
