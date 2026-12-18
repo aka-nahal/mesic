@@ -81,6 +81,8 @@ pub fn router() -> Router<AppState> {
         .routes(routes!(stream_url))
         .routes(routes!(lyrics))
         .routes(routes!(refresh_lyrics))
+        .routes(routes!(lyrics_matches))
+        .routes(routes!(attach_lyrics_match, detach_lyrics_match))
         .routes(routes!(crate::spectrum::track_spectrum))
         .routes(routes!(admin_ping))
         .routes(routes!(scan_status, start_scan))
@@ -1069,6 +1071,47 @@ async fn refresh_lyrics(
     Path(id): Path<Id>,
 ) -> AppResult<Json<Lyrics>> {
     Ok(Json(crate::lyrics::refresh_lyrics(&st, id).await?))
+}
+
+/// Songs on LRCLIB whose name is close to this track's (best first), for when no lyrics were
+/// found: the user confirms one with `PUT .../lyrics/match`. 403 when online lookup is off.
+#[utoipa::path(get, path = "/api/v1/tracks/{id}/lyrics/matches", tag = "media", params(("id" = i64, Path)), responses((status = 200, body = Vec<LyricsMatch>), (status = 403), (status = 404)))]
+async fn lyrics_matches(
+    State(st): State<AppState>,
+    _u: AuthUser,
+    Path(id): Path<Id>,
+) -> AppResult<Json<Vec<LyricsMatch>>> {
+    Ok(Json(crate::lyrics::find_matches(&st, id).await?))
+}
+
+#[derive(Deserialize, utoipa::ToSchema)]
+struct LyricsMatchBody {
+    lrclib_id: i64,
+}
+
+/// Keeps the lyrics of the LRCLIB record the user picked for this track, for good (only
+/// synced lyrics in the file or an .lrc next to it take over).
+#[utoipa::path(put, path = "/api/v1/tracks/{id}/lyrics/match", tag = "media", params(("id" = i64, Path)), request_body = LyricsMatchBody, responses((status = 200, body = Lyrics), (status = 400), (status = 404)))]
+async fn attach_lyrics_match(
+    State(st): State<AppState>,
+    _u: AuthUser,
+    Path(id): Path<Id>,
+    Json(b): Json<LyricsMatchBody>,
+) -> AppResult<Json<Lyrics>> {
+    Ok(Json(
+        crate::lyrics::attach_match(&st, id, b.lrclib_id).await?,
+    ))
+}
+
+/// Forgets lyrics matched by hand; they are looked up as usual again.
+#[utoipa::path(delete, path = "/api/v1/tracks/{id}/lyrics/match", tag = "media", params(("id" = i64, Path)), responses((status = 204)))]
+async fn detach_lyrics_match(
+    State(st): State<AppState>,
+    _u: AuthUser,
+    Path(id): Path<Id>,
+) -> AppResult<StatusCode> {
+    crate::lyrics::detach_match(&st, id).await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 // ---------- admin (JSON) ----------

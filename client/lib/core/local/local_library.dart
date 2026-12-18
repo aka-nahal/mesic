@@ -591,6 +591,27 @@ class LocalLibrary extends Notifier<LocalLibraryState> {
     await importLyrics(id, text, lrclib: true);
     return true;
   }
+
+  /// Songs on LRCLIB whose name is close to local song [id]'s, best first (see
+  /// [LrclibClient.matches]).
+  Future<List<LyricsMatch>> lyricsMatches(Id id, {LrclibClient? client}) async {
+    final t = await lookup(id);
+    if (t == null) return const [];
+    return (client ?? LrclibClient()).matches(
+      title: t.title,
+      artist: t.artist,
+      album: t.album,
+      durationMs: t.durationMs,
+    );
+  }
+
+  /// Keeps [m]'s lyrics for local song [id] (the user confirmed it is the same song).
+  Future<Lyrics?> attachLyricsMatch(Id id, LyricsMatch m, {LrclibClient? client}) async {
+    final text = m.text ?? await (client ?? LrclibClient()).lyricsOf(m.lrclibId);
+    if (text == null || text.trim().isEmpty) return null;
+    await importLyrics(id, text, lrclib: true);
+    return Lyrics.parseLrc(text, source: 'lrclib');
+  }
 }
 
 /// Reads a text file as UTF-8, falling back to Latin-1 for old .lrc files.
@@ -677,6 +698,52 @@ class LrclibClient {
   }
 }
 
+extension LrclibMatches on LrclibClient {
+  /// Songs on LRCLIB whose name is close to this one (a typo, another spelling, another
+  /// artist credit), best first, for the user to confirm. Same rules as the server.
+  Future<List<LyricsMatch>> matches({
+    required String title,
+    String? artist,
+    String? album,
+    int durationMs = 0,
+    int limit = 6,
+  }) async {
+    final q = LrclibQuery(title: title, artist: artist ?? '', album: album ?? '', durationMs: durationMs);
+    final all = <LrclibRecord>[];
+    Object? failed;
+    for (final step in lrclibMatchPlan(q)) {
+      try {
+        final j = await _get(
+          'search',
+          step.kind == LrclibStepKind.free
+              ? {'q': step.title}
+              : {'track_name': step.title, if (step.artist.isNotEmpty) 'artist_name': step.artist},
+        );
+        if (j is List) {
+          all.addAll([
+            for (final m in j)
+              if (m is Map) LrclibRecord.fromJson(m),
+          ]);
+        }
+      } catch (e) {
+        failed = e;
+      }
+      // Enough strong candidates: skip the broader searches.
+      if (all.where((r) => (lrclibMatchScore(r, q) ?? 0) >= 0.85).length >= 3) break;
+    }
+    if (all.isEmpty && failed != null) throw failed;
+    return lrclibRankMatches(all, q, limit: limit);
+  }
+
+  /// The lyrics (synced if any) of LRCLIB record [id]; null for none.
+  Future<String?> lyricsOf(int id) async {
+    final j = await _get('get/$id', const {});
+    if (j is! Map) return null;
+    final r = LrclibRecord.fromJson(j);
+    return r.instrumental ? null : (r.synced ?? r.plain);
+  }
+}
+
 // ---------- LRCLIB matching (the same rules as the server's crates/server/src/lyrics.rs) ----------
 
 /// What we know about the song being looked up. [durationMs] 0 = unknown.
@@ -728,6 +795,7 @@ class LrclibStep {
 @immutable
 class LrclibRecord {
   const LrclibRecord({
+    this.id,
     this.trackName = '',
     this.artistName = '',
     this.albumName = '',
@@ -740,6 +808,7 @@ class LrclibRecord {
   factory LrclibRecord.fromJson(Map<Object?, Object?> j) {
     String str(String k) => j[k] is String ? j[k]! as String : '';
     return LrclibRecord(
+      id: j['id'] is int ? j['id']! as int : null,
       trackName: str('trackName'),
       artistName: str('artistName'),
       albumName: str('albumName'),
@@ -750,6 +819,7 @@ class LrclibRecord {
     );
   }
 
+  final int? id;
   final String trackName;
   final String artistName;
   final String albumName;
@@ -965,4 +1035,118 @@ int? lrclibRank(List<LrclibRecord> records, LrclibQuery q) {
     if (s != null && (bestScore == null || s > bestScore)) (best, bestScore) = (i, s);
   }
   return best;
+}
+
+// ---------- close matches, confirmed by the user ----------
+
+/// How alike two names are, 0..1: the Dice coefficient of the character pairs of their
+/// comparison forms ([lrclibFold]), so a typo or a missing word still scores high.
+@visibleForTesting
+double lrclibSimilarity(String a, String b) {
+  final fa = lrclibFold(a), fb = lrclibFold(b);
+  if (fa.isEmpty || fb.isEmpty) return 0;
+  if (fa == fb) return 1;
+  List<String> pairs(String s) {
+    final c = s.runes.map(String.fromCharCode).toList();
+    return [for (var i = 0; i + 1 < c.length; i++) c[i] + c[i + 1]];
+  }
+
+  final pa = pairs(fa), pb = pairs(fb);
+  if (pa.isEmpty || pb.isEmpty) return 0;
+  final total = pa.length + pb.length;
+  var common = 0;
+  for (final p in pa) {
+    final i = pb.indexOf(p);
+    if (i >= 0) {
+      pb.removeAt(i);
+      common++;
+    }
+  }
+  return 2 * common / total;
+}
+
+/// Smallest [lrclibMatchScore] worth asking the user about.
+const lrclibMatchMin = 0.5;
+
+/// How likely [r] is the song [q], 0..1 (null: no lyrics, instrumental, or the title is not
+/// close). Unlike [lrclibScore] it forgives typos, other spellings, another artist credit and
+/// another length; the user confirms the match.
+@visibleForTesting
+double? lrclibMatchScore(LrclibRecord r, LrclibQuery q) {
+  if (r.instrumental || (r.synced == null && r.plain == null)) return null;
+  final want = lrclibNormalizeTitle(q.title);
+  final got = lrclibNormalizeTitle(r.trackName);
+  var title = lrclibSimilarity(want, got);
+  if (_containsWords(lrclibFold(got), lrclibFold(want)) || _containsWords(lrclibFold(want), lrclibFold(got))) {
+    title = math.max(title, 0.8);
+  }
+  if (title < 0.45) return null;
+  final double artist;
+  if (q.artist.trim().isEmpty) {
+    artist = 0.5;
+  } else {
+    final primary = lrclibPrimaryArtist(q.artist) ?? q.artist;
+    final gotPrimary = lrclibPrimaryArtist(r.artistName) ?? r.artistName;
+    artist = math.max(lrclibSimilarity(q.artist, r.artistName), lrclibSimilarity(primary, gotPrimary));
+  }
+  final d = r.duration;
+  final length = d != null && d > 0 && q.durationMs > 0 ? 1 - math.min((d - q.durationMs / 1000).abs() / 30, 1.0) : 0.5;
+  final synced = r.synced != null ? 0.04 : 0.0;
+  return math.min(0.6 * title + 0.28 * artist + 0.08 * length + synced, 1.0);
+}
+
+/// The searches for close matches: looser than [lrclibPlan] (no artist, the artist's songs).
+@visibleForTesting
+List<LrclibStep> lrclibMatchPlan(LrclibQuery q) {
+  final title = lrclibNormalizeTitle(q.title);
+  final artist = q.artist.trim();
+  final primary = lrclibPrimaryArtist(artist) ?? artist;
+  final steps = <LrclibStep>[];
+  void push(LrclibStep s) {
+    if (!steps.contains(s)) steps.add(s);
+  }
+
+  push(LrclibStep(LrclibStepKind.search, title));
+  if (primary.isNotEmpty) {
+    push(LrclibStep(LrclibStepKind.free, '$title $primary'));
+    push(LrclibStep(LrclibStepKind.free, primary));
+  }
+  push(LrclibStep(LrclibStepKind.free, title));
+  return steps;
+}
+
+/// Ranks LRCLIB records as close matches of [q]: best first, at most [limit], one per id.
+@visibleForTesting
+List<LyricsMatch> lrclibRankMatches(List<LrclibRecord> records, LrclibQuery q, {int limit = 6}) {
+  final scored = <(double, LrclibRecord)>[];
+  for (final r in records) {
+    final s = lrclibMatchScore(r, q);
+    if (s == null || s < lrclibMatchMin || r.id == null) continue;
+    if (scored.any((e) => e.$2.id == r.id)) continue;
+    scored.add((s, r));
+  }
+  // Stable: equal scores keep LRCLIB's order.
+  final order = [for (var i = 0; i < scored.length; i++) i]
+    ..sort((a, b) {
+      final c = scored[b].$1.compareTo(scored[a].$1);
+      return c != 0 ? c : a.compareTo(b);
+    });
+  return [
+    for (final i in order.take(limit))
+      () {
+        final (s, r) = scored[i];
+        final text = r.synced ?? r.plain ?? '';
+        return LyricsMatch(
+          lrclibId: r.id!,
+          title: r.trackName,
+          artist: r.artistName,
+          album: r.albumName,
+          durationMs: r.duration != null && r.duration! > 0 ? (r.duration! * 1000).round() : null,
+          synced: r.synced != null,
+          preview: Lyrics.parseLrc(text).lines.map((l) => l.text).where((t) => t.trim().isNotEmpty).take(4).toList(),
+          score: s,
+          text: text,
+        );
+      }(),
+  ];
 }

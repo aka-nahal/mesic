@@ -26,6 +26,7 @@ import '../../core/theme/tokens.dart';
 import '../../core/visualizer/playback_clock.dart';
 import '../../core/widgets/widgets.dart';
 import '../local/local_actions.dart' show findLyricsOnline, importLyricsFile, searchServerLyricsAgain;
+import 'lyrics_match.dart';
 
 export '../../core/lyrics/lyrics_timing.dart';
 
@@ -97,6 +98,7 @@ class LyricsView extends ConsumerWidget {
             : isSynced(l)
             ? _SyncedLyrics(
                 key: ValueKey('synced${track.id}'),
+                track: track,
                 lyrics: l,
                 fontSize: fontSize,
                 padding: padding,
@@ -106,6 +108,7 @@ class LyricsView extends ConsumerWidget {
               )
             : _PlainLyrics(
                 key: ValueKey('plain${track.id}'),
+                track: track,
                 lyrics: l,
                 fontSize: fontSize,
                 padding: padding,
@@ -122,6 +125,7 @@ String _sourceLabel(String s) => switch (s) {
   'imported' => 'Lyrics you imported',
   'sidecar' => 'Lyrics from an .lrc file next to the song',
   'lrclib' => 'Lyrics from LRCLIB',
+  'matched' => 'Lyrics from LRCLIB, matched by you',
   '' => 'Lyrics',
   _ => 'Lyrics from $s',
 };
@@ -141,6 +145,7 @@ Widget _edgeFade(Widget child) => ShaderMask(
 class _SyncedLyrics extends ConsumerStatefulWidget {
   const _SyncedLyrics({
     super.key,
+    required this.track,
     required this.lyrics,
     required this.fontSize,
     required this.padding,
@@ -148,6 +153,7 @@ class _SyncedLyrics extends ConsumerStatefulWidget {
     this.stage = false,
     this.centered = false,
   });
+  final Track track;
   final Lyrics lyrics;
   final double fontSize;
   final EdgeInsets padding;
@@ -397,7 +403,6 @@ class _SyncedLyricsState extends ConsumerState<_SyncedLyrics> with SingleTickerP
     });
     final lines = _lines;
     final active = _active;
-    final c = context.colors;
     final t = context.text;
     final base = t.headline.copyWith(fontSize: widget.fontSize, fontWeight: FontWeight.w800, height: 1.25);
     final motion = ref.watch(lyricsPrefsProvider.select((p) => p.motion)) && !_reduceMotion;
@@ -447,7 +452,11 @@ class _SyncedLyricsState extends ConsumerState<_SyncedLyrics> with SingleTickerP
                     ),
                   if (widget.showSource) ...[
                     const SizedBox(height: Space.x4),
-                    Text(_sourceLabel(widget.lyrics.source), style: t.caption.copyWith(color: c.textTertiary)),
+                    LyricsSourceLine(
+                      track: widget.track,
+                      label: _sourceLabel(widget.lyrics.source),
+                      source: widget.lyrics.source,
+                    ),
                   ],
                 ],
               ),
@@ -664,12 +673,14 @@ class _InterludeDots extends StatelessWidget {
 class _PlainLyrics extends StatelessWidget {
   const _PlainLyrics({
     super.key,
+    required this.track,
     required this.lyrics,
     required this.fontSize,
     required this.padding,
     required this.showSource,
     this.centered = false,
   });
+  final Track track;
   final Lyrics lyrics;
   final double fontSize;
   final EdgeInsets padding;
@@ -711,7 +722,7 @@ class _PlainLyrics extends StatelessWidget {
               ),
             if (showSource) ...[
               const SizedBox(height: Space.x4),
-              Text(_sourceLabel(lyrics.source), style: t.caption.copyWith(color: c.textTertiary)),
+              LyricsSourceLine(track: track, label: _sourceLabel(lyrics.source), source: lyrics.source),
             ],
           ],
         ),
@@ -730,7 +741,7 @@ class _NoLyrics extends ConsumerWidget {
     final c = context.colors;
     final t = context.text;
     return Center(
-      child: Padding(
+      child: SingleChildScrollView(
         padding: const EdgeInsets.all(Space.xxl),
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 360),
@@ -787,6 +798,8 @@ class _NoLyrics extends ConsumerWidget {
                   ],
                 ),
               ],
+              const SizedBox(height: Space.xl),
+              LyricsMatchPrompt(track: track),
             ],
           ),
         ),

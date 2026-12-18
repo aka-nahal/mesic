@@ -275,6 +275,24 @@ class MesicApi {
     }
   }
 
+  /// Songs on LRCLIB whose name is close to track [id]'s, best first, for when no lyrics were
+  /// found. Empty when the server doesn't look lyrics up online.
+  Future<List<LyricsMatch>> lyricsMatches(Id id) async {
+    try {
+      return await _get('tracks/$id/lyrics/matches', _list(LyricsMatch.fromJson));
+    } on ForbiddenException {
+      return const [];
+    }
+  }
+
+  /// Keeps the lyrics of LRCLIB record [lrclibId] for track [id], for good (the user said
+  /// it is the same song).
+  Future<Lyrics> attachLyricsMatch(Id id, int lrclibId) =>
+      request('PUT', 'tracks/$id/lyrics/match', body: {'lrclib_id': lrclibId}, parse: _obj(Lyrics.fromJson));
+
+  /// Forgets lyrics matched by hand to track [id]; they are looked up as usual again.
+  Future<void> detachLyricsMatch(Id id) => _send('DELETE', 'tracks/$id/lyrics/match');
+
   /// [cancelToken] aborts an outdated search-as-you-type request (throws [CancelledException]).
   Future<SearchResults> search(String q, {int? limit, CancelToken? cancelToken}) =>
       _get('search', _obj(SearchResults.fromJson), query: {'q': q, 'limit': limit}, cancelToken: cancelToken);

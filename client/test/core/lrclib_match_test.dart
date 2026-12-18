@@ -139,4 +139,45 @@ void main() {
     });
     expect((r.trackName, r.albumName, r.duration, r.synced, r.plain), ('X', '', 200.0, null, 'a'));
   });
+  test('close matches forgive typos and other credits, best first, one per id', () {
+    expect(lrclibSimilarity('Bad Guy', 'bad guy!'), 1.0);
+    expect(lrclibSimilarity('Bohemian Rhapsody', 'Bohemian Rapsody'), greaterThan(0.85));
+    expect(lrclibSimilarity('Yesterday', 'Smells Like Teen Spirit'), lessThan(0.2));
+    expect(lrclibSimilarity('', 'x'), 0);
+
+    LrclibRecord withId(LrclibRecord r, int? id, [String? title]) => LrclibRecord(
+      id: id,
+      trackName: title ?? r.trackName,
+      artistName: r.artistName,
+      albumName: r.albumName,
+      duration: r.duration,
+      plainLyrics: r.plainLyrics,
+      syncedLyrics: r.syncedLyrics,
+    );
+    final typo = withId(rec('Bohemian Rhapsody', 'Queen', 355, synced: true), 1);
+    const q = LrclibQuery(title: 'Bohemain Rhapsody', artist: 'Queen', durationMs: 354000);
+    expect(lrclibScore(typo, q), isNull, reason: 'too far for the automatic lookup');
+    expect(lrclibMatchScore(typo, q), greaterThan(0.85));
+    final cover = withId(rec('Bohemian Rhapsody', 'Queen & Some Band', 420), 2);
+    final other = withId(rec('Radio Ga Ga', 'Queen', 354, synced: true), 3);
+    final m = lrclibRankMatches([
+      cover,
+      other,
+      typo,
+      withId(typo, 1, 'Bohemian Rhapsody (Live)'),
+      withId(typo, null),
+    ], q);
+    expect([for (final x in m) x.lrclibId], [1, 2]);
+    expect(m[0].preview, ['words']);
+    expect(m[0].durationMs, 355000);
+    expect(m[0].synced && !m[1].synced, isTrue);
+    expect(m[0].text, '[00:01.00]words');
+
+    expect(lrclibMatchPlan(q), const [
+      LrclibStep(LrclibStepKind.search, 'Bohemain Rhapsody'),
+      LrclibStep(LrclibStepKind.free, 'Bohemain Rhapsody Queen'),
+      LrclibStep(LrclibStepKind.free, 'Queen'),
+      LrclibStep(LrclibStepKind.free, 'Bohemain Rhapsody'),
+    ]);
+  });
 }

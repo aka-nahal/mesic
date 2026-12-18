@@ -275,6 +275,24 @@ pub struct Lyrics {
     pub source: String,
 }
 
+/// A song on LRCLIB that is probably the one asked about (its name is close, not exact):
+/// offered to the user, who confirms it before its lyrics are kept for the track.
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct LyricsMatch {
+    /// LRCLIB's id of the record.
+    pub lrclib_id: i64,
+    pub title: String,
+    pub artist: String,
+    pub album: String,
+    pub duration_ms: Option<i64>,
+    pub synced: bool,
+    /// The first few lines, without timestamps.
+    pub preview: Vec<String>,
+    /// How close the match is, 0..1.
+    pub score: f32,
+}
+
 /// Report of a play, sent when a track ends or is skipped.
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, Serialize, Deserialize)]

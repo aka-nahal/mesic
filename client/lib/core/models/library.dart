@@ -512,6 +512,50 @@ class Lyrics {
   }
 }
 
+/// A song on LRCLIB whose name is close to the one asked about (not an exact match): offered
+/// to the user, who confirms it before its lyrics are kept for the track.
+@immutable
+class LyricsMatch {
+  const LyricsMatch({
+    required this.lrclibId,
+    required this.title,
+    this.artist = '',
+    this.album = '',
+    this.durationMs,
+    this.synced = false,
+    this.preview = const [],
+    this.score = 0,
+    this.text,
+  });
+
+  final int lrclibId;
+  final String title;
+  final String artist;
+  final String album;
+  final int? durationMs;
+  final bool synced;
+
+  /// The first few lines, without timestamps.
+  final List<String> preview;
+
+  /// How close the match is, 0..1.
+  final double score;
+
+  /// The lyrics themselves, when already downloaded (songs on this device).
+  final String? text;
+
+  factory LyricsMatch.fromJson(Json j) => LyricsMatch(
+    lrclibId: asIntOrNull(j['lrclib_id']) ?? 0,
+    title: asString(j['title']),
+    artist: asString(j['artist']),
+    album: asString(j['album']),
+    durationMs: asIntOrNull(j['duration_ms']),
+    synced: asBool(j['synced']),
+    preview: asStringList(j['preview']),
+    score: j['score'] is num ? (j['score']! as num).toDouble() : 0,
+  );
+}
+
 /// "mm:ss.xx" / "mm:ss" → ms (null for metadata tags such as "ar:Artist").
 int? _lineStamp(String t) {
   final i = t.indexOf(':');

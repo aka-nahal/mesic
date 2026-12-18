@@ -9,10 +9,13 @@
 //! - `sidecar`: text of the sidecar .lrc (kept so search-in-lyrics indexes it), LRCLIB not consulted.
 //! - `sidecar-checked`: same, and LRCLIB had nothing synced at `fetched_at` (retried after [`MISS_TTL`]).
 //! - `lrclib`: LRCLIB's lyrics, or NULL for "nothing found" (retried after [`MISS_TTL`]).
+//! - `matched`: lyrics of an LRCLIB record the user picked from [`find_matches`] (a close, not
+//!   exact, name match). Kept for good: only synced lyrics in the file or an .lrc beat them,
+//!   and Search again leaves them alone; [`detach_match`] forgets them.
 use crate::db::{now, setting_bool};
 use crate::error::{AppError, AppResult};
 use crate::state::AppState;
-use mesic_core::{Id, LyricLine, Lyrics};
+use mesic_core::{Id, LyricLine, Lyrics, LyricsMatch};
 use serde::Deserialize;
 use std::time::Duration;
 
@@ -80,6 +83,8 @@ pub const MISS_TTL: i64 = 7 * 24 * 3600;
 /// Refreshes within this many seconds of the last LRCLIB lookup return the cached answer.
 pub const REFRESH_COOLDOWN: i64 = 30;
 const SIDECAR_CHECKED: &str = "sidecar-checked";
+/// Source of lyrics the user matched to the track by hand.
+pub const MATCHED: &str = "matched";
 
 /// Lyrics found next to / inside the file.
 enum Local {
@@ -111,6 +116,11 @@ fn cache_view(local: &Local, cached: Option<&Cached>, now: i64) -> CacheView {
     let Some(c) = cached else {
         return CacheView::Stale;
     };
+    if c.source == MATCHED {
+        if let Some(l) = &c.lyrics {
+            return CacheView::Hit(parse_lrc(l, MATCHED));
+        }
+    }
     let fresh = |c: &Cached| {
         if now - c.fetched_at < MISS_TTL {
             CacheView::FreshMiss
@@ -166,13 +176,25 @@ pub async fn refresh_lyrics(state: &AppState, id: Id) -> AppResult<Lyrics> {
     lyrics_for(state, id, true).await
 }
 
-async fn lyrics_for(state: &AppState, id: Id, force: bool) -> AppResult<Lyrics> {
+/// The track's file path, embedded lyrics and what to look it up by.
+async fn track_info(state: &AppState, id: Id) -> AppResult<(String, Option<String>, LookupQuery)> {
     let row: Option<(String, Option<String>, String, String, String, i64)> = sqlx::query_as(
         "SELECT t.path, t.lyrics, t.title, ar.name, al.title, t.duration_ms FROM tracks t \
          JOIN artists ar ON ar.id = t.artist_id JOIN albums al ON al.id = t.album_id WHERE t.id = ?",
     )
     .bind(id).fetch_optional(&state.db).await?;
     let (path, embedded, title, artist, album, duration_ms) = row.ok_or(AppError::NotFound)?;
+    let q = LookupQuery {
+        title,
+        artist,
+        album,
+        duration_ms,
+    };
+    Ok((path, embedded, q))
+}
+
+async fn lyrics_for(state: &AppState, id: Id, force: bool) -> AppResult<Lyrics> {
+    let (path, embedded, q) = track_info(state, id).await?;
     let local = match embedded {
         Some(l) => Local::Embedded(l),
         None => match tokio::fs::read_to_string(std::path::Path::new(&path).with_extension("lrc"))
@@ -205,10 +227,12 @@ async fn lyrics_for(state: &AppState, id: Id, force: bool) -> AppResult<Lyrics> 
             });
     let t = now();
     let view = cache_view(&local, cached.as_ref(), t);
+    // Lyrics the user matched by hand are not looked up again.
     let force = force
         && !cached.as_ref().is_some_and(|c| {
-            (c.source == "lrclib" || c.source == SIDECAR_CHECKED)
-                && t - c.fetched_at < REFRESH_COOLDOWN
+            (c.source == MATCHED && c.lyrics.is_some())
+                || ((c.source == "lrclib" || c.source == SIDECAR_CHECKED)
+                    && t - c.fetched_at < REFRESH_COOLDOWN)
         });
     // Without (another) lookup: the cached answer, else the local lyrics, else 404.
     let offline = |view: CacheView| async {
@@ -224,12 +248,6 @@ async fn lyrics_for(state: &AppState, id: Id, force: bool) -> AppResult<Lyrics> 
         return offline(view).await;
     }
 
-    let q = LookupQuery {
-        title,
-        artist,
-        album,
-        duration_ms,
-    };
     let found = match lrclib(state, &q).await {
         Ok(v) => v,
         Err(e) => {
@@ -314,6 +332,7 @@ pub enum Step {
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Record {
+    pub id: Option<i64>,
     pub track_name: Option<String>,
     pub artist_name: Option<String>,
     pub album_name: Option<String>,
@@ -649,6 +668,234 @@ async fn lrclib(state: &AppState, q: &LookupQuery) -> anyhow::Result<Option<Stri
     Ok(plain)
 }
 
+// ---------- close matches, confirmed by the user ----------
+
+/// How alike two names are, 0..1: the Dice coefficient of the character pairs of their
+/// comparison forms ([`fold`]), so a typo or a missing word still scores high.
+pub fn similarity(a: &str, b: &str) -> f64 {
+    fn pairs(s: &str) -> Vec<(char, char)> {
+        let c: Vec<char> = fold(s).chars().collect();
+        c.windows(2).map(|w| (w[0], w[1])).collect()
+    }
+    let (fa, fb) = (fold(a), fold(b));
+    if fa.is_empty() || fb.is_empty() {
+        return 0.0;
+    }
+    if fa == fb {
+        return 1.0;
+    }
+    let (pa, mut pb) = (pairs(a), pairs(b));
+    if pa.is_empty() || pb.is_empty() {
+        return 0.0;
+    }
+    let total = (pa.len() + pb.len()) as f64;
+    let mut common = 0;
+    for p in &pa {
+        if let Some(i) = pb.iter().position(|q| q == p) {
+            pb.swap_remove(i);
+            common += 1;
+        }
+    }
+    2.0 * common as f64 / total
+}
+
+/// Smallest [`match_score`] worth asking the user about.
+pub const MATCH_MIN: f64 = 0.5;
+
+/// How likely record `r` is the song `q`, 0..1 (None: no lyrics, instrumental, or the title
+/// is not close). Unlike [`score`] it forgives typos, other spellings, a different artist
+/// credit and a different length; the user confirms the match.
+pub fn match_score(r: &Record, q: &LookupQuery) -> Option<f64> {
+    if r.instrumental() || (r.synced().is_none() && r.plain().is_none()) {
+        return None;
+    }
+    let want = normalize_title(&q.title);
+    let got = normalize_title(r.track_name.as_deref().unwrap_or(""));
+    let mut title = similarity(&want, &got);
+    if contains_words(&fold(&got), &fold(&want)) || contains_words(&fold(&want), &fold(&got)) {
+        title = title.max(0.8);
+    }
+    if title < 0.45 {
+        return None;
+    }
+    let ra = r.artist_name.as_deref().unwrap_or("");
+    let artist = if q.artist.trim().is_empty() {
+        0.5
+    } else {
+        let primary = primary_artist(&q.artist).unwrap_or_else(|| q.artist.clone());
+        let got_primary = primary_artist(ra).unwrap_or_else(|| ra.to_string());
+        similarity(&q.artist, ra).max(similarity(&primary, &got_primary))
+    };
+    let length = match r.duration {
+        Some(d) if d > 0.0 && q.duration_ms > 0 => {
+            1.0 - ((d - q.duration_ms as f64 / 1000.0).abs() / 30.0).min(1.0)
+        }
+        _ => 0.5,
+    };
+    let synced = if r.synced().is_some() { 0.04 } else { 0.0 };
+    Some((0.6 * title + 0.28 * artist + 0.08 * length + synced).min(1.0))
+}
+
+/// The searches for close matches: looser than [`plan`] (no artist, the artist's songs).
+pub fn match_plan(q: &LookupQuery) -> Vec<Step> {
+    let title = normalize_title(&q.title);
+    let artist = q.artist.trim().to_string();
+    let primary = primary_artist(&artist).unwrap_or_else(|| artist.clone());
+    let mut steps = Vec::new();
+    let mut push = |s: Step| {
+        if !steps.contains(&s) {
+            steps.push(s);
+        }
+    };
+    push(Step::Search {
+        title: title.clone(),
+        artist: String::new(),
+    });
+    if !primary.is_empty() {
+        push(Step::Free(format!("{title} {primary}")));
+        push(Step::Free(primary));
+    }
+    push(Step::Free(title));
+    steps
+}
+
+/// The lines of LRC text without timestamps or tags, first `n` with words.
+fn preview(text: &str, n: usize) -> Vec<String> {
+    parse_lrc(text, "")
+        .lines
+        .into_iter()
+        .map(|l| l.text)
+        .filter(|t| !t.trim().is_empty())
+        .take(n)
+        .collect()
+}
+
+impl Record {
+    fn to_match(&self, score: f64) -> Option<LyricsMatch> {
+        Some(LyricsMatch {
+            lrclib_id: self.id?,
+            title: self.track_name.clone().unwrap_or_default(),
+            artist: self.artist_name.clone().unwrap_or_default(),
+            album: self.album_name.clone().unwrap_or_default(),
+            duration_ms: self
+                .duration
+                .filter(|d| *d > 0.0)
+                .map(|d| (d * 1000.0).round() as i64),
+            synced: self.synced().is_some(),
+            preview: preview(self.synced().or(self.plain()).unwrap_or(""), 4),
+            score: score as f32,
+        })
+    }
+}
+
+/// Ranks LRCLIB records as close matches of `q`: best first, at most `limit`, one per id.
+pub fn rank_matches(records: Vec<Record>, q: &LookupQuery, limit: usize) -> Vec<LyricsMatch> {
+    let mut scored: Vec<(f64, Record)> = Vec::new();
+    for r in records {
+        let Some(s) = match_score(&r, q).filter(|s| *s >= MATCH_MIN) else {
+            continue;
+        };
+        if r.id.is_none() || scored.iter().any(|(_, o)| o.id == r.id) {
+            continue;
+        }
+        scored.push((s, r));
+    }
+    // Stable: equal scores keep LRCLIB's order.
+    scored.sort_by(|a, b| b.0.total_cmp(&a.0));
+    scored
+        .into_iter()
+        .filter_map(|(s, r)| r.to_match(s))
+        .take(limit)
+        .collect()
+}
+
+/// Songs on LRCLIB whose name is close to track `id`'s, best first, for the user to pick
+/// from when no lyrics were found. Forbidden when online lookup is off.
+pub async fn find_matches(state: &AppState, id: Id) -> AppResult<Vec<LyricsMatch>> {
+    if !setting_bool(&state.db, "lyrics_online", true).await {
+        return Err(AppError::Forbidden);
+    }
+    let (_, _, q) = track_info(state, id).await?;
+    let base = lrclib_base();
+    let mut all = Vec::new();
+    let mut failed = None;
+    for step in match_plan(&q) {
+        let query: Vec<(&str, String)> = match step {
+            Step::Search { title, artist } if artist.is_empty() => vec![("track_name", title)],
+            Step::Search { title, artist } => {
+                vec![("track_name", title), ("artist_name", artist)]
+            }
+            Step::Free(text) => vec![("q", text)],
+            Step::Get { .. } => continue,
+        };
+        let res = state
+            .http
+            .get(format!("{base}/search"))
+            .query(&query)
+            .timeout(Duration::from_secs(8))
+            .send()
+            .await
+            .and_then(|r| r.error_for_status());
+        match res {
+            Ok(r) => match r.json::<Vec<Record>>().await {
+                Ok(list) => all.extend(list),
+                Err(e) => failed = Some(e),
+            },
+            Err(e) => failed = Some(e),
+        }
+        // Enough strong candidates: skip the broader searches.
+        let strong = all
+            .iter()
+            .filter(|r| match_score(r, &q).is_some_and(|s| s >= 0.85))
+            .count();
+        if strong >= 3 {
+            break;
+        }
+    }
+    if all.is_empty() {
+        if let Some(e) = failed {
+            return Err(AppError::Internal(e.into()));
+        }
+    }
+    Ok(rank_matches(all, &q, 6))
+}
+
+/// Keeps the lyrics of LRCLIB record `lrclib_id` for track `id` (the user confirmed the match).
+pub async fn attach_match(state: &AppState, id: Id, lrclib_id: i64) -> AppResult<Lyrics> {
+    track_info(state, id).await?;
+    let res = state
+        .http
+        .get(format!("{}/get/{lrclib_id}", lrclib_base()))
+        .timeout(Duration::from_secs(8))
+        .send()
+        .await?;
+    if res.status() == reqwest::StatusCode::NOT_FOUND {
+        return Err(AppError::NotFound);
+    }
+    let r: Record = res.error_for_status()?.json().await?;
+    let text = r
+        .synced()
+        .or(r.plain())
+        .filter(|_| !r.instrumental())
+        .ok_or_else(|| AppError::BadRequest("that song has no lyrics".into()))?;
+    store(state, id, Some(text), MATCHED).await?;
+    Ok(parse_lrc(text, MATCHED))
+}
+
+/// Forgets lyrics matched by hand to track `id`; the next request looks them up as usual.
+pub async fn detach_match(state: &AppState, id: Id) -> AppResult<()> {
+    // An update, not a delete, so search-in-lyrics drops the text too; fetched_at 0 = stale.
+    sqlx::query(
+        "UPDATE lyrics_cache SET lyrics = NULL, source = 'lrclib', fetched_at = 0 \
+         WHERE track_id = ? AND source = ?",
+    )
+    .bind(id)
+    .bind(MATCHED)
+    .execute(&state.db)
+    .await?;
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -688,6 +935,7 @@ mod tests {
 
     fn rec(title: &str, artist: &str, secs: f64, synced: bool) -> Record {
         Record {
+            id: None,
             track_name: Some(title.into()),
             artist_name: Some(artist.into()),
             album_name: Some("Album".into()),
@@ -846,6 +1094,51 @@ mod tests {
     }
 
     #[test]
+    fn close_matches() {
+        assert_eq!(similarity("Bad Guy", "bad guy!"), 1.0);
+        assert!(similarity("Bohemian Rhapsody", "Bohemian Rapsody") > 0.85);
+        assert!(similarity("Yesterday", "Smells Like Teen Spirit") < 0.2);
+        assert_eq!(similarity("", "x"), 0.0);
+
+        let mut typo = rec("Bohemian Rhapsody", "Queen", 355.0, true);
+        typo.id = Some(1);
+        let q = q("Bohemain Rhapsody", "Queen", "", 354);
+        // Too far for the automatic lookup, close enough to ask about.
+        assert_eq!(score(&typo, &q), None);
+        let s = match_score(&typo, &q).unwrap();
+        assert!(s > 0.85, "{s}");
+        // Another artist credit and a longer cut still qualify, ranked lower.
+        let mut cover = rec("Bohemian Rhapsody", "Queen & Some Band", 420.0, false);
+        cover.id = Some(2);
+        let mut other = rec("Radio Ga Ga", "Queen", 354.0, true);
+        other.id = Some(3);
+        let mut same_id = typo.clone();
+        same_id.track_name = Some("Bohemian Rhapsody (Live)".into());
+        let mut no_id = typo.clone();
+        no_id.id = None;
+        let m = rank_matches(vec![cover, other, typo, same_id, no_id], &q, 5);
+        let ids: Vec<_> = m.iter().map(|m| m.lrclib_id).collect();
+        assert_eq!(ids, vec![1, 2]);
+        assert_eq!(m[0].preview, vec!["words"]);
+        assert_eq!(m[0].duration_ms, Some(355_000));
+        assert!(m[0].synced && !m[1].synced);
+
+        let plan = match_plan(&q);
+        assert_eq!(
+            plan,
+            vec![
+                Step::Search {
+                    title: "Bohemain Rhapsody".into(),
+                    artist: String::new()
+                },
+                Step::Free("Bohemain Rhapsody Queen".into()),
+                Step::Free("Queen".into()),
+                Step::Free("Bohemain Rhapsody".into()),
+            ]
+        );
+    }
+
+    #[test]
     fn cache_views() {
         let t = 10 * MISS_TTL;
         let row = |lyrics: Option<&str>, source: &str, age: i64| Cached {
@@ -907,6 +1200,12 @@ mod tests {
             CacheView::Stale
         ));
         assert!(matches!(v(&side, row(None, "lrclib", 0)), CacheView::Stale));
+        // Matched by hand: kept for good, over unsynced local lyrics too.
+        for l in [&none, &emb, &side] {
+            assert!(
+                matches!(v(l, row(Some("x"), MATCHED, MISS_TTL * 9)), CacheView::Hit(h) if h.source == MATCHED)
+            );
+        }
     }
 
     /// A fake LRCLIB: `/get` and `/search` answer from `answers`, requests are logged.
@@ -935,6 +1234,19 @@ mod tests {
                         log.lock()
                             .unwrap()
                             .push(format!("get?{}", q.unwrap_or_default()));
+                        match a.lock().unwrap().0.clone() {
+                            Some(v) => Ok(axum::Json(v)),
+                            None => Err(axum::http::StatusCode::NOT_FOUND),
+                        }
+                    },
+                ),
+            )
+            .route(
+                "/get/{id}",
+                get(
+                    |State((log, a)): State<S>,
+                     axum::extract::Path(id): axum::extract::Path<i64>| async move {
+                        log.lock().unwrap().push(format!("get/{id}"));
                         match a.lock().unwrap().0.clone() {
                             Some(v) => Ok(axum::Json(v)),
                             None => Err(axum::http::StatusCode::NOT_FOUND),
@@ -1084,6 +1396,39 @@ mod tests {
                 assert!(refresh_lyrics(&st, 1).await.is_err());
                 assert_eq!(requests(), before + 1);
                 assert_eq!(row(1).await, (None, "lrclib".into()));
+
+                // Close matches: offered, confirmed, kept for good, forgotten on request.
+                let mut close = synced.clone();
+                close["id"] = serde_json::json!(77);
+                close["trackName"] = serde_json::json!("Bad Guyy");
+                f.answers.lock().unwrap().1 = serde_json::json!([close]);
+                let m = find_matches(&st, 1).await.unwrap();
+                assert_eq!(m.len(), 1);
+                assert_eq!((m[0].lrclib_id, m[0].synced), (77, true));
+                assert_eq!(m[0].preview, vec!["white shirt"]);
+                f.answers.lock().unwrap().0 = Some(close);
+                let l = attach_match(&st, 1, 77).await.unwrap();
+                assert_eq!((l.synced, l.source.as_str()), (true, MATCHED));
+                assert!(f.log.lock().unwrap().last().unwrap() == "get/77");
+                age(1, MISS_TTL * 9).await;
+                let before = requests();
+                assert_eq!(get_lyrics(&st, 1).await.unwrap().source, MATCHED);
+                assert_eq!(refresh_lyrics(&st, 1).await.unwrap().source, MATCHED);
+                assert_eq!(requests(), before);
+                detach_match(&st, 1).await.unwrap();
+                assert_eq!(row(1).await.0, None);
+                f.answers.lock().unwrap().0 = None;
+                f.answers.lock().unwrap().1 = serde_json::json!([]);
+                assert!(get_lyrics(&st, 1).await.is_err());
+                assert!(requests() > before);
+                // Online lookup off: no matches.
+                crate::db::set_setting(&st.db, "lyrics_online", "false")
+                    .await
+                    .unwrap();
+                assert!(matches!(
+                    find_matches(&st, 1).await,
+                    Err(AppError::Forbidden)
+                ));
             })
             .await;
     }

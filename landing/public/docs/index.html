@@ -117,7 +117,7 @@ ADMIN_USER=admin ADMIN_PASSWORD=change-me docker compose up -d</code></pre>
         <li>APIs: JSON API at <code>/api/v1</code> (OpenAPI at <code>/api/docs</code>), OpenSubsonic API at <code>/rest</code>.</li>
         <li>Auth: argon2 passwords, JWT access + refresh tokens for apps, cookie sessions for the admin panel and the web player (separate, never interchangeable), admin/user roles, login rate limit.</li>
         <li>Search: SQLite FTS5 trigram (typo-tolerant), grouped results, recent searches.</li>
-        <li>Synced lyrics: embedded → <code>.lrc</code> file → LRCLIB lookup, cached. Unsynced local lyrics are swapped for synced ones from LRCLIB when it has them. The lookup tidies titles (“Remastered”, “feat.”, “Live”) and checks the song’s length; a miss is tried again after a week, or right away with Search again.</li>
+        <li>Synced lyrics: embedded → <code>.lrc</code> file → LRCLIB lookup, cached. Unsynced local lyrics are swapped for synced ones from LRCLIB when it has them. The lookup tidies titles (“Remastered”, “feat.”, “Live”) and checks the song’s length; a miss is tried again after a week, or right away with Search again. When nothing is found, the lyrics view offers the song on LRCLIB with the closest name (a typo, another spelling or artist credit) with a preview and asks whether it is the same song; a yes keeps those lyrics for it for good (<em>Wrong lyrics?</em> under them picks another or forgets the choice).</li>
         <li>Home feed, liked songs, saved albums, followed artists, playlists.</li>
       </ul>
       <h3>App</h3>
