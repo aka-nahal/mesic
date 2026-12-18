@@ -297,6 +297,16 @@ class _AmbientGroup extends ConsumerWidget {
           subtitle: '${p.design.label}: ${p.design.description}. Swipe sideways on the display to change it.',
           child: const AmbientDesignPicker(),
         ),
+        SettingsTile(
+          icon: Icons.view_carousel_rounded,
+          title: 'See every design live',
+          subtitle: 'Opens the display with all of them playing side by side',
+          chevron: true,
+          onTap: () {
+            set(p.copyWith(introduced: false));
+            context.open(AppRoutes.ambient);
+          },
+        ),
         SettingsSwitch(
           icon: Icons.lock_rounded,
           title: 'Show over the lock screen',

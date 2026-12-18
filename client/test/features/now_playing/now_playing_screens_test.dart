@@ -109,6 +109,10 @@ Future<void> play(WidgetTester tester, ProviderContainer c, [List<int> ids = con
   await done;
 }
 
+/// The designs were already shown side by side, so the display opens straight onto one.
+void seenDesigns(ProviderContainer c) =>
+    c.read(ambientPrefsProvider.notifier).set(c.read(ambientPrefsProvider).copyWith(introduced: true));
+
 void main() {
   testWidgets('desktop: now playing shows the live quality and the sheet changes it', (tester) async {
     final c = await pump(tester, const Size(1440, 900));
@@ -219,6 +223,7 @@ void main() {
   testWidgets('ambient display: lyrics and the song on black; dims, then gives everything back', (tester) async {
     final c = await pump(tester, const Size(400, 860));
     await play(tester, c);
+    seenDesigns(c);
     WindowMode.debugCalls.clear();
     unawaited(c.read(routerProvider).push('/ambient'));
     await pumpFor(tester);
@@ -246,20 +251,20 @@ void main() {
   testWidgets('ambient display: designs change with a swipe or the arrows, and the choice is kept', (tester) async {
     final c = await pump(tester, const Size(400, 860));
     await play(tester, c);
+    seenDesigns(c);
     expect(c.read(ambientPrefsProvider).design, AmbientDesign.lyrics);
     unawaited(c.read(routerProvider).push('/ambient'));
     await pumpFor(tester);
 
-    // A swipe to the left: the next design (the big clock, with the song at its foot).
+    // A swipe to the left: the next design (clouds of colour, the line over them).
     await tester.fling(find.byType(Scaffold).last, const Offset(-300, 0), 1200);
     await pumpFor(tester);
-    expect(c.read(ambientPrefsProvider).design, AmbientDesign.clock);
-    expect(find.text('Clock'), findsOneWidget);
-    expect(find.text('Track 1'), findsOneWidget);
-    expect(find.text('First line of the song'), findsOneWidget);
+    expect(c.read(ambientPrefsProvider).design, AmbientDesign.aura);
+    expect(find.text('Aura'), findsOneWidget);
+    expect(find.text('First line of the song'), findsWidgets);
 
     // The arrows go on through every design and back round to the first.
-    for (final d in [AmbientDesign.cover, AmbientDesign.disc, AmbientDesign.minimal, AmbientDesign.lyrics]) {
+    for (final d in [...AmbientDesign.values.skip(2), AmbientDesign.lyrics]) {
       await tester.tap(find.byTooltip('Next design'));
       await pumpFor(tester);
       expect(c.read(ambientPrefsProvider).design, d);
@@ -275,11 +280,79 @@ void main() {
     await pumpFor(tester);
   });
 
+  testWidgets('ambient display: the first time, every design plays side by side to pick from', (tester) async {
+    final c = await pump(tester, const Size(400, 860));
+    await play(tester, c);
+    unawaited(c.read(routerProvider).push('/ambient'));
+    await pumpFor(tester);
+    expect(find.text('Pick a look'), findsOneWidget);
+    expect(find.text('Use Lyrics'), findsOneWidget);
+    // Live: the song's lyrics play inside the frames.
+    expect(find.text('First line of the song'), findsWidgets);
+
+    await tester.fling(find.byType(PageView), const Offset(-250, 0), 1000);
+    await pumpFor(tester);
+    expect(find.text('Use Aura'), findsOneWidget);
+    await tester.tap(find.text('Use Aura'));
+    await pumpFor(tester);
+    expect(find.text('Pick a look'), findsNothing);
+    expect(c.read(ambientPrefsProvider).design, AmbientDesign.aura);
+    expect(c.read(ambientPrefsProvider).introduced, isTrue);
+
+    // From the switcher, again; "Not now" keeps the design there was.
+    await tester.tapAt(const Offset(200, 400));
+    await pumpFor(tester, const Duration(milliseconds: 300));
+    await tester.tap(find.byTooltip('All designs'));
+    await pumpFor(tester);
+    expect(find.text('Use Aura'), findsOneWidget);
+    await tester.tap(find.text('Not now'));
+    await pumpFor(tester);
+    expect(find.text('Pick a look'), findsNothing);
+    expect(c.read(ambientPrefsProvider).design, AmbientDesign.aura);
+    await tester.tap(find.byTooltip('Leave'));
+    await pumpFor(tester);
+
+    // Seen once: it opens straight onto the design.
+    unawaited(c.read(routerProvider).push('/ambient'));
+    await pumpFor(tester);
+    expect(find.text('Pick a look'), findsNothing);
+    await tester.tap(find.byTooltip('Leave'));
+    await pumpFor(tester);
+  });
+
+  for (final size in const [Size(860, 400), Size(320, 568), Size(800, 1280)]) {
+    testWidgets('ambient display: every design and the gallery fit at $size', (tester) async {
+      final c = await pump(tester, size);
+      await play(tester, c);
+      unawaited(c.read(routerProvider).push('/ambient'));
+      await pumpFor(tester);
+      expect(find.text('Pick a look'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tester.tap(find.text('Not now'));
+      await pumpFor(tester);
+      for (final d in AmbientDesign.values) {
+        c.read(ambientPrefsProvider.notifier).set(c.read(ambientPrefsProvider).copyWith(design: d));
+        await pumpFor(tester);
+        expect(tester.takeException(), isNull, reason: d.name);
+      }
+      // Paused: the turntable's arm swings away, nothing breaks.
+      c.read(ambientPrefsProvider.notifier).set(c.read(ambientPrefsProvider).copyWith(design: AmbientDesign.disc));
+      await c.read(playerProvider.notifier).toggle();
+      await pumpFor(tester, const Duration(seconds: 2));
+      expect(tester.takeException(), isNull);
+      await tester.tapAt(Offset(size.width / 2, size.height / 2));
+      await pumpFor(tester, const Duration(milliseconds: 300));
+      await tester.tap(find.byTooltip('Leave'));
+      await pumpFor(tester);
+    });
+  }
+
   test('ambient prefs: an unknown or missing design is the lyrics one', () {
     expect(AmbientPrefs.fromJson(null).design, AmbientDesign.lyrics);
     expect(AmbientPrefs.fromJson({'design': 'nope'}).design, AmbientDesign.lyrics);
     final p = AmbientPrefs.fromJson({'design': 'disc', 'dim': false});
-    expect((p.design, p.dim, p.clock), (AmbientDesign.disc, false, true));
+    expect((p.design, p.dim, p.clock, p.introduced), (AmbientDesign.disc, false, true, false));
+    expect(AmbientPrefs.fromJson(p.copyWith(introduced: true).toJson()).introduced, isTrue);
     expect(AmbientPrefs.fromJson(p.toJson()), p);
   });
 

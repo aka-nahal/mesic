@@ -14,11 +14,13 @@ bool get ambientSupported => !kIsWeb && Platform.isAndroid;
 /// The looks the ambient display comes in. Every one is mostly black (an OLED screen lights
 /// only what is drawn), drifts, and dims the same way.
 enum AmbientDesign {
-  lyrics('Lyrics', 'Big synced lines and the floating cover', Icons.lyrics_rounded),
-  clock('Clock', 'A large clock, the date and the song', Icons.schedule_rounded),
-  cover('Cover', 'The cover in its own glow, the line being sung under it', Icons.album_rounded),
-  disc('Disc', 'The cover as a record turning while it plays', Icons.radio_button_checked_rounded),
-  minimal('Minimal', 'Only the line being sung and a thin progress line', Icons.short_text_rounded);
+  lyrics('Lyrics', 'Huge lines in the cover’s colour, filling word by word', Icons.lyrics_rounded),
+  aura('Aura', 'Slow clouds of the cover’s colours, the line being sung over them', Icons.blur_on_rounded),
+  visualizer('Visualizer', 'The music as a ring of light around the cover', Icons.graphic_eq_rounded),
+  clock('Clock', 'Giant hours and minutes, the minutes in the cover’s colour', Icons.schedule_rounded),
+  cover('Cover', 'The cover big, glowing, with its reflection', Icons.album_rounded),
+  disc('Turntable', 'A record that spins, and an arm that swings in when it plays', Icons.radio_button_checked_rounded),
+  minimal('Minimal', 'Only the line being sung, as big as it goes', Icons.short_text_rounded);
 
   const AmbientDesign(this.label, this.description, this.icon);
   final String label;
@@ -39,9 +41,13 @@ class AmbientPrefs {
     this.overLockScreen = true,
     this.dim = true,
     this.clock = true,
+    this.introduced = false,
   });
 
   final AmbientDesign design;
+
+  /// The designs were shown side by side the first time the display opened.
+  final bool introduced;
 
   /// Stays up over the lock screen: press power, wake the phone, and it is still playing there.
   final bool overLockScreen;
@@ -52,18 +58,21 @@ class AmbientPrefs {
   /// The small clock on top (the Clock design always shows its own).
   final bool clock;
 
-  AmbientPrefs copyWith({AmbientDesign? design, bool? overLockScreen, bool? dim, bool? clock}) => AmbientPrefs(
-    design: design ?? this.design,
-    overLockScreen: overLockScreen ?? this.overLockScreen,
-    dim: dim ?? this.dim,
-    clock: clock ?? this.clock,
-  );
+  AmbientPrefs copyWith({AmbientDesign? design, bool? overLockScreen, bool? dim, bool? clock, bool? introduced}) =>
+      AmbientPrefs(
+        design: design ?? this.design,
+        overLockScreen: overLockScreen ?? this.overLockScreen,
+        dim: dim ?? this.dim,
+        clock: clock ?? this.clock,
+        introduced: introduced ?? this.introduced,
+      );
 
   Map<String, dynamic> toJson() => {
     'design': design.name,
     'over_lock_screen': overLockScreen,
     'dim': dim,
     'clock': clock,
+    'introduced': introduced,
   };
 
   factory AmbientPrefs.fromJson(Map<String, dynamic>? j) {
@@ -73,6 +82,7 @@ class AmbientPrefs {
       overLockScreen: flag('over_lock_screen'),
       dim: flag('dim'),
       clock: flag('clock'),
+      introduced: j?['introduced'] == true,
     );
   }
 
@@ -82,10 +92,11 @@ class AmbientPrefs {
       other.design == design &&
       other.overLockScreen == overLockScreen &&
       other.dim == dim &&
-      other.clock == clock;
+      other.clock == clock &&
+      other.introduced == introduced;
 
   @override
-  int get hashCode => Object.hash(design, overLockScreen, dim, clock);
+  int get hashCode => Object.hash(design, overLockScreen, dim, clock, introduced);
 }
 
 final ambientPrefsProvider = NotifierProvider<AmbientPrefsNotifier, AmbientPrefs>(AmbientPrefsNotifier.new);

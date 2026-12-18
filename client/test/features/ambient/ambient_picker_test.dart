@@ -27,7 +27,7 @@ void main() {
     for (final d in AmbientDesign.values) {
       expect(find.text(d.label), findsOneWidget);
     }
-    await tester.tap(find.text('Disc'));
+    await tester.tap(find.text('Turntable'));
     await tester.pumpAndSettle();
     expect(c.read(ambientPrefsProvider).design, AmbientDesign.disc);
     expect(sp.getString(PrefKeys.ambient), contains('"design":"disc"'));
