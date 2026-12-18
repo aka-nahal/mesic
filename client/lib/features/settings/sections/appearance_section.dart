@@ -3,6 +3,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/lyrics/lyrics_prefs.dart';
 import '../../../core/platform/system_accent.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/theme_settings.dart';
@@ -84,6 +85,20 @@ class AppearanceSection extends ConsumerWidget {
                   ],
                 ),
               ),
+          ],
+        ),
+        SettingsGroup(
+          title: 'Lyrics',
+          children: [
+            SettingsSwitch(
+              icon: Icons.waves_rounded,
+              title: 'Dynamic lyrics',
+              subtitle:
+                  'Lines glide into place one after another, and the ones around the line being sung '
+                  'soften so it stands out',
+              value: ref.watch(lyricsPrefsProvider).motion,
+              onChanged: (v) => ref.read(lyricsPrefsProvider.notifier).set(LyricsPrefs(motion: v)),
+            ),
           ],
         ),
         const VisualizerSettingsGroup(),
@@ -256,3 +271,4 @@ class _Swatch extends StatelessWidget {
     );
   }
 }
+
