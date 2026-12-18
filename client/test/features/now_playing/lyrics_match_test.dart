@@ -88,4 +88,38 @@ void main() {
     expect(find.text('Just listen to this one'), findsOneWidget);
     expect(find.text('IS THIS THE SONG?'), findsNothing);
   });
+  testWidgets('songs with lyrics: Choose lyrics lists close matches and picking one keeps it', (tester) async {
+    int? attached;
+    final c = await pump(
+      tester,
+      const Size(1440, 900),
+      extra: {
+        'GET tracks/1/lyrics/matches': (r) => (200, [match(21, 'Track One (Other Take)')]),
+        'PUT tracks/1/lyrics/match': (r) {
+          attached = (r.data as Map)['lrclib_id'] as int;
+          return (
+            200,
+            {
+              'synced': false,
+              'source': 'matched',
+              'lines': [
+                {'time_ms': null, 'text': 'Other words'},
+              ],
+            },
+          );
+        },
+      },
+    );
+    await play(tester, c, [1]);
+    unawaited(c.read(routerProvider).push('/lyrics'));
+    await pumpFor(tester);
+    expect(find.text('First line of the song'), findsOneWidget);
+    await tester.tap(find.byTooltip('Choose lyrics'));
+    await pumpFor(tester);
+    expect(find.text('Track One (Other Take)'), findsOneWidget);
+    await tester.tap(find.text('Track One (Other Take)'));
+    await pumpFor(tester);
+    expect(attached, 21);
+    await pumpFor(tester, const Duration(seconds: 6)); // the toast goes away
+  });
 }

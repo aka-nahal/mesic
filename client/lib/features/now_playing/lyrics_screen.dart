@@ -9,6 +9,7 @@ import '../../core/theme/app_theme.dart';
 import '../../core/theme/tokens.dart';
 import '../../core/widgets/widgets.dart';
 import '../ambient/ambient_prefs.dart';
+import 'lyrics_match.dart';
 import 'lyrics_view.dart';
 
 class LyricsScreen extends ConsumerWidget {
@@ -58,6 +59,17 @@ class LyricsScreen extends ConsumerWidget {
                     ),
                   ] else
                     const Spacer(),
+                  if (track != null)
+                    CircleIconButton(
+                      icon: Icons.manage_search_rounded,
+                      tooltip: 'Choose lyrics',
+                      onPressed: () => showLyricsMatches(
+                        context,
+                        ref,
+                        track,
+                        current: ref.read(lyricsProvider(track.id)).value?.source,
+                      ),
+                    ),
                   if (track != null && ambientSupported)
                     CircleIconButton(
                       icon: Icons.dark_mode_rounded,

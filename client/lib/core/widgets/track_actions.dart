@@ -4,6 +4,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../features/local/local_actions.dart' show localTrackMenuActions;
+import '../../features/now_playing/lyrics_match.dart' show showLyricsMatches;
+import '../../features/now_playing/lyrics_view.dart' show lyricsProvider;
 import '../../features/social/group/group_controller.dart' show groupProvider;
 import '../../features/social/group/lobby.dart' show showStartGroupSheet;
 import '../auth/session.dart';
@@ -116,6 +118,11 @@ List<MenuAction> _defaultActions(BuildContext context, WidgetRef ref, Track t, P
       ...downloadMenuActions(context, ref, t),
     ],
     if (local) ...localTrackMenuActions(context, ref, t),
+    MenuAction(
+      label: 'Choose lyrics…',
+      icon: Icons.manage_search_rounded,
+      onSelected: () => showLyricsMatches(context, ref, t, current: ref.read(lyricsProvider(t.id)).value?.source),
+    ),
     if (!local) ...[
       // Same mix id as browse's openRadio (features/browse/browse_cards.dart radioMixId).
       MenuAction(
