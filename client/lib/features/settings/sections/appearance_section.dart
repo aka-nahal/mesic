@@ -10,6 +10,7 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/theme_settings.dart';
 import '../../../core/theme/tokens.dart';
 import '../../../core/widgets/widgets.dart';
+import '../../ambient/ambient_picker.dart';
 import '../../ambient/ambient_prefs.dart';
 import '../settings_widgets.dart';
 import 'visualizer_group.dart';
@@ -290,6 +291,12 @@ class _AmbientGroup extends ConsumerWidget {
           'for itself, so this is Mesic\'s own screen, kept as dark as one: on an OLED screen only the words '
           'and the cover light up.',
       children: [
+        SettingsBlock(
+          icon: Icons.style_rounded,
+          title: 'Design',
+          subtitle: '${p.design.label}: ${p.design.description}. Swipe sideways on the display to change it.',
+          child: const AmbientDesignPicker(),
+        ),
         SettingsSwitch(
           icon: Icons.lock_rounded,
           title: 'Show over the lock screen',
@@ -307,6 +314,7 @@ class _AmbientGroup extends ConsumerWidget {
         SettingsSwitch(
           icon: Icons.schedule_rounded,
           title: 'Clock',
+          subtitle: 'The time and date on top (the Clock design always shows them)',
           value: p.clock,
           onChanged: (v) => set(p.copyWith(clock: v)),
         ),

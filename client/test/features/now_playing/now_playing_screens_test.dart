@@ -17,6 +17,7 @@ import 'package:mesic/core/storage/cover_cache.dart';
 import 'package:mesic/core/storage/prefs.dart';
 import 'package:mesic/core/storage/session_store.dart';
 import 'package:mesic/core/theme/app_theme.dart';
+import 'package:mesic/features/ambient/ambient_prefs.dart';
 import 'package:mesic/features/now_playing/quality_settings_panel.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -240,6 +241,46 @@ void main() {
       WindowMode.debugCalls,
       containsAll(['setKeepScreenOn(false)', 'setShowWhenLocked(false)', 'setScreenBrightness(-1.0)']),
     );
+  });
+
+  testWidgets('ambient display: designs change with a swipe or the arrows, and the choice is kept', (tester) async {
+    final c = await pump(tester, const Size(400, 860));
+    await play(tester, c);
+    expect(c.read(ambientPrefsProvider).design, AmbientDesign.lyrics);
+    unawaited(c.read(routerProvider).push('/ambient'));
+    await pumpFor(tester);
+
+    // A swipe to the left: the next design (the big clock, with the song at its foot).
+    await tester.fling(find.byType(Scaffold).last, const Offset(-300, 0), 1200);
+    await pumpFor(tester);
+    expect(c.read(ambientPrefsProvider).design, AmbientDesign.clock);
+    expect(find.text('Clock'), findsOneWidget);
+    expect(find.text('Track 1'), findsOneWidget);
+    expect(find.text('First line of the song'), findsOneWidget);
+
+    // The arrows go on through every design and back round to the first.
+    for (final d in [AmbientDesign.cover, AmbientDesign.disc, AmbientDesign.minimal, AmbientDesign.lyrics]) {
+      await tester.tap(find.byTooltip('Next design'));
+      await pumpFor(tester);
+      expect(c.read(ambientPrefsProvider).design, d);
+      expect(find.text('First line of the song'), findsWidgets, reason: d.name);
+      expect(tester.takeException(), isNull);
+    }
+    await tester.tap(find.byTooltip('Previous design'));
+    await pumpFor(tester);
+    expect(c.read(ambientPrefsProvider).design, AmbientDesign.minimal);
+    final sp = await SharedPreferences.getInstance();
+    expect(sp.getString(PrefKeys.ambient), contains('"design":"minimal"'));
+    await tester.tap(find.byTooltip('Leave'));
+    await pumpFor(tester);
+  });
+
+  test('ambient prefs: an unknown or missing design is the lyrics one', () {
+    expect(AmbientPrefs.fromJson(null).design, AmbientDesign.lyrics);
+    expect(AmbientPrefs.fromJson({'design': 'nope'}).design, AmbientDesign.lyrics);
+    final p = AmbientPrefs.fromJson({'design': 'disc', 'dim': false});
+    expect((p.design, p.dim, p.clock), (AmbientDesign.disc, false, true));
+    expect(AmbientPrefs.fromJson(p.toJson()), p);
   });
 
   testWidgets('the settings panel stands alone', (tester) async {
