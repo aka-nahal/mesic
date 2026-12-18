@@ -1,0 +1,125 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Cover (MediaWidgets.kt): the cover fills the widget, shaded at the bottom where the song
+     and the buttons sit. Small: just the play button. Large: previous, next and Like too. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/widget_background"
+    android:clipToOutline="true">
+
+    <ImageView
+        android:id="@+id/widget_art"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:contentDescription="@string/widget_cover"
+        android:scaleType="centerCrop"
+        android:src="@drawable/widget_art_placeholder" />
+
+    <ImageView
+        android:id="@+id/widget_scrim"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:importantForAccessibility="no"
+        android:scaleType="fitXY"
+        android:src="@drawable/widget_scrim" />
+
+    <ImageView
+        android:id="@+id/widget_scrim_top"
+        android:layout_width="match_parent"
+        android:layout_height="64dp"
+        android:layout_gravity="top"
+        android:importantForAccessibility="no"
+        android:scaleType="fitXY"
+        android:src="@drawable/widget_scrim_top"
+        android:visibility="gone" />
+
+    <ImageView
+        android:id="@+id/widget_like"
+        android:layout_width="40dp"
+        android:layout_height="40dp"
+        android:layout_gravity="top|end"
+        android:layout_margin="6dp"
+        android:contentDescription="@string/widget_like"
+        android:padding="9dp"
+        android:src="@drawable/ic_widget_like_off"
+        android:tint="#FFFFFFFF"
+        android:visibility="gone" />
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:padding="12dp">
+
+        <LinearLayout
+            android:id="@+id/widget_text"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginEnd="8dp"
+            android:layout_weight="1"
+            android:orientation="vertical">
+
+            <TextView
+                android:id="@+id/widget_title"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:fontFamily="sans-serif-medium"
+                android:maxLines="1"
+                android:shadowColor="#66000000"
+                android:shadowRadius="6"
+                android:text="@string/widget_nothing_playing"
+                android:textColor="#FFFFFFFF"
+                android:textSize="15sp" />
+
+            <TextView
+                android:id="@+id/widget_artist"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:shadowColor="#66000000"
+                android:shadowRadius="6"
+                android:text="@string/widget_tap_to_open"
+                android:textColor="#D9FFFFFF"
+                android:textSize="12sp" />
+        </LinearLayout>
+
+        <ImageView
+            android:id="@+id/widget_prev"
+            android:layout_width="36dp"
+            android:layout_height="36dp"
+            android:layout_marginEnd="6dp"
+            android:background="@drawable/widget_glass_button"
+            android:contentDescription="@string/widget_previous"
+            android:padding="8dp"
+            android:src="@drawable/ic_widget_previous"
+            android:tint="#FFFFFFFF"
+            android:visibility="gone" />
+
+        <ImageView
+            android:id="@+id/widget_play"
+            android:layout_width="44dp"
+            android:layout_height="44dp"
+            android:background="@drawable/widget_cover_play_background"
+            android:contentDescription="@string/widget_play"
+            android:padding="11dp"
+            android:src="@drawable/ic_widget_play"
+            android:tint="#FF111111" />
+
+        <ImageView
+            android:id="@+id/widget_next"
+            android:layout_width="36dp"
+            android:layout_height="36dp"
+            android:layout_marginStart="6dp"
+            android:background="@drawable/widget_glass_button"
+            android:contentDescription="@string/widget_next"
+            android:padding="8dp"
+            android:src="@drawable/ic_widget_next"
+            android:tint="#FFFFFFFF"
+            android:visibility="gone" />
+    </LinearLayout>
+</FrameLayout>

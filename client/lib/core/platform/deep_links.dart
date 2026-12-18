@@ -74,8 +74,9 @@ String? routeForLink(String url) {
   return null;
 }
 
-/// Long-press launcher shortcuts (android/app/src/main/res/xml/shortcuts.xml).
-enum ShortcutAction { shuffleLiked, resume, device }
+/// Long-press launcher shortcuts (android/app/src/main/res/xml/shortcuts.xml) and the Quick
+/// actions widget (android/.../widgets/MediaWidgets.kt).
+enum ShortcutAction { shuffleLiked, resume, device, search }
 
 /// `mesic://shortcut/<name>` → its action; null for anything else.
 ShortcutAction? parseShortcut(String url) {
@@ -84,6 +85,7 @@ ShortcutAction? parseShortcut(String url) {
     'shuffle-liked' => ShortcutAction.shuffleLiked,
     'resume' => ShortcutAction.resume,
     'device' => ShortcutAction.device,
+    'search' => ShortcutAction.search,
     _ => null,
   };
 }
@@ -135,6 +137,8 @@ Future<void> runShortcut(Ref ref, ShortcutAction action) async {
   switch (action) {
     case ShortcutAction.device:
       ref.read(routerProvider).go(AppRoutes.device);
+    case ShortcutAction.search:
+      ref.read(routerProvider).go(AppRoutes.search);
     case ShortcutAction.resume:
       await ref.read(playerProvider.notifier).play();
     case ShortcutAction.shuffleLiked:

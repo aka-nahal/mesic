@@ -25,6 +25,10 @@ void main() {
         'artPath': null,
         'playing': false,
         'liked': null,
+        'album': '',
+        'shuffle': false,
+        'repeat': 'off',
+        'upNext': null,
       });
     });
 
@@ -37,7 +41,22 @@ void main() {
         'artPath': '/a.img',
         'playing': true,
         'liked': false,
+        'album': track(3).album,
+        'shuffle': false,
+        'repeat': 'off',
+        'upNext': null,
       });
+    });
+
+    test('what plays next follows the queue and repeat', () {
+      final q = [QueueEntry(1, track(1)), QueueEntry(2, track(2))];
+      expect(widgetStateFor(PlayerSnapshot(queue: q, index: 0))['upNext'], 'Track 2 · Artist');
+      expect(widgetStateFor(PlayerSnapshot(queue: q, index: 1))['upNext'], isNull);
+      expect(widgetStateFor(PlayerSnapshot(queue: q, index: 1, repeat: QueueRepeat.all))['upNext'], 'Track 1 · Artist');
+      final one = widgetStateFor(PlayerSnapshot(queue: q, index: 1, repeat: QueueRepeat.one, shuffle: true));
+      expect(one['upNext'], 'Track 2 · Artist');
+      expect(one['repeat'], 'one');
+      expect(one['shuffle'], true);
     });
   });
 
@@ -121,6 +140,7 @@ void main() {
       expect(parseShortcut('mesic://shortcut/shuffle-liked'), ShortcutAction.shuffleLiked);
       expect(parseShortcut('mesic://shortcut/resume/'), ShortcutAction.resume);
       expect(parseShortcut('MESIC://shortcut/Device'), ShortcutAction.device);
+      expect(parseShortcut('mesic://shortcut/search'), ShortcutAction.search);
       expect(parseShortcut('mesic://shortcut/other'), isNull);
       expect(parseShortcut('mesic://join/ABC123'), isNull);
     });

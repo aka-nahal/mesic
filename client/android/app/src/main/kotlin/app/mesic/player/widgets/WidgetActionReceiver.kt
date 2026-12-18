@@ -17,7 +17,8 @@ import com.ryanheise.audioservice.AudioService
 /**
  * Buttons on the widgets and the tile. Play / pause / previous / next go out as media keys,
  * which reach Mesic's session (or start it again through audio_service's media button
- * receiver when nothing plays); Like is the session's custom action, as on the media card.
+ * receiver when nothing plays); Like, Shuffle and Repeat are the session's custom actions, as
+ * on the media card (they need the app's session running).
  */
 class WidgetActionReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
@@ -26,6 +27,8 @@ class WidgetActionReceiver : BroadcastReceiver() {
             NEXT -> mediaKey(context, KeyEvent.KEYCODE_MEDIA_NEXT)
             PREVIOUS -> mediaKey(context, KeyEvent.KEYCODE_MEDIA_PREVIOUS)
             LIKE -> sendCustomAction(context.applicationContext, "like", goAsync())
+            SHUFFLE -> sendCustomAction(context.applicationContext, "shuffle", goAsync())
+            REPEAT -> sendCustomAction(context.applicationContext, "repeat", goAsync())
         }
     }
 
@@ -34,6 +37,8 @@ class WidgetActionReceiver : BroadcastReceiver() {
         const val NEXT = "app.mesic.player.widget.NEXT"
         const val PREVIOUS = "app.mesic.player.widget.PREVIOUS"
         const val LIKE = "app.mesic.player.widget.LIKE"
+        const val SHUFFLE = "app.mesic.player.widget.SHUFFLE"
+        const val REPEAT = "app.mesic.player.widget.REPEAT"
 
         fun intent(context: Context, action: String): PendingIntent = PendingIntent.getBroadcast(
             context,

@@ -90,6 +90,39 @@
                 android:resource="@xml/widget_compact_info" />
         </receiver>
         <receiver
+            android:name=".widgets.CoverWidget"
+            android:exported="false"
+            android:label="@string/widget_cover_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_cover_info" />
+        </receiver>
+        <receiver
+            android:name=".widgets.StripWidget"
+            android:exported="false"
+            android:label="@string/widget_pill_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_pill_info" />
+        </receiver>
+        <receiver
+            android:name=".widgets.QuickActionsWidget"
+            android:exported="false"
+            android:label="@string/widget_actions_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_actions_info" />
+        </receiver>
+        <receiver
             android:name=".widgets.WidgetActionReceiver"
             android:exported="false" />
         <service

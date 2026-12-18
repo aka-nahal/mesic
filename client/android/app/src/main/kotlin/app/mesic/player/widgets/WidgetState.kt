@@ -20,6 +20,12 @@ data class WidgetState(
     val playing: Boolean = false,
     /** null: the song can't be liked (on this device, signed out, guest). */
     val liked: Boolean? = null,
+    val album: String = "",
+    val shuffle: Boolean = false,
+    /** [REPEAT_OFF], [REPEAT_ALL] or [REPEAT_ONE]. */
+    val repeat: Int = REPEAT_OFF,
+    /** "Title · Artist" of the song after this one; null when nothing follows. */
+    val upNext: String? = null,
 ) {
     fun save(context: Context) {
         prefs(context).edit()
@@ -29,10 +35,18 @@ data class WidgetState(
             .putString("artPath", artPath)
             .putBoolean("playing", playing)
             .putInt("liked", when (liked) { null -> -1; true -> 1; false -> 0 })
+            .putString("album", album)
+            .putBoolean("shuffle", shuffle)
+            .putInt("repeat", repeat)
+            .putString("upNext", upNext)
             .apply()
     }
 
     companion object {
+        const val REPEAT_OFF = 0
+        const val REPEAT_ALL = 1
+        const val REPEAT_ONE = 2
+
         private fun prefs(context: Context) = context.getSharedPreferences("mesic_widgets", Context.MODE_PRIVATE)
 
         fun load(context: Context): WidgetState {
@@ -44,6 +58,10 @@ data class WidgetState(
                 artPath = p.getString("artPath", null),
                 playing = p.getBoolean("playing", false),
                 liked = when (p.getInt("liked", -1)) { 1 -> true; 0 -> false; else -> null },
+                album = p.getString("album", "") ?: "",
+                shuffle = p.getBoolean("shuffle", false),
+                repeat = p.getInt("repeat", REPEAT_OFF),
+                upNext = p.getString("upNext", null),
             )
         }
 
@@ -54,6 +72,10 @@ data class WidgetState(
             artPath = m["artPath"] as? String,
             playing = m["playing"] as? Boolean ?: false,
             liked = m["liked"] as? Boolean,
+            album = m["album"] as? String ?: "",
+            shuffle = m["shuffle"] as? Boolean ?: false,
+            repeat = when (m["repeat"] as? String) { "all" -> REPEAT_ALL; "one" -> REPEAT_ONE; else -> REPEAT_OFF },
+            upNext = m["upNext"] as? String,
         )
 
         /** Stores [state] and redraws every widget and the tile. */
@@ -72,9 +94,9 @@ data class WidgetState(
 
         fun refreshWidgets(context: Context) {
             val mgr = AppWidgetManager.getInstance(context)
-            for (cls in listOf(NowPlayingWidget::class.java, CompactPlayerWidget::class.java)) {
-                val ids = mgr.getAppWidgetIds(ComponentName(context, cls))
-                if (ids.isNotEmpty()) MediaWidgets.update(context, mgr, ids, compactOnly = cls == CompactPlayerWidget::class.java)
+            for (kind in WidgetKind.entries) {
+                val ids = mgr.getAppWidgetIds(ComponentName(context, kind.provider))
+                if (ids.isNotEmpty()) MediaWidgets.update(context, mgr, ids, kind)
             }
         }
     }
