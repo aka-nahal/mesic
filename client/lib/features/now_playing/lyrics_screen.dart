@@ -8,6 +8,7 @@ import '../../core/router/routes.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/theme/tokens.dart';
 import '../../core/widgets/widgets.dart';
+import '../ambient/ambient_prefs.dart';
 import 'lyrics_view.dart';
 
 class LyricsScreen extends ConsumerWidget {
@@ -57,6 +58,12 @@ class LyricsScreen extends ConsumerWidget {
                     ),
                   ] else
                     const Spacer(),
+                  if (track != null && ambientSupported)
+                    CircleIconButton(
+                      icon: Icons.dark_mode_rounded,
+                      tooltip: 'Ambient display',
+                      onPressed: () => context.open(AppRoutes.ambient),
+                    ),
                 ],
               ),
             ),

@@ -41,6 +41,15 @@ abstract final class WindowMode {
   /// Keeps the display awake (idle inhibit / wake assertion / FLAG_KEEP_SCREEN_ON).
   static Future<void> setKeepScreenOn(bool on) => _call('setKeepScreenOn', on);
 
+  /// Android: show over the lock screen (the ambient display keeps playing there).
+  static Future<void> setShowWhenLocked(bool on) => _call('setShowWhenLocked', on);
+
+  /// Android: this window's screen brightness, 0..1; null gives it back to the system.
+  static Future<void> setScreenBrightness(double? level) => _call('setScreenBrightness', level ?? -1.0);
+
+  /// Android: plugged in and charging; false everywhere else.
+  static Future<bool> isCharging() async => await _call<bool>('isCharging') ?? false;
+
   /// Android battery saver; false everywhere else.
   static Future<bool> isPowerSave() async => await _call<bool>('isPowerSave') ?? false;
 

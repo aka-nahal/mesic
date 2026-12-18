@@ -5,10 +5,12 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../core/lyrics/lyrics_prefs.dart';
 import '../../../core/platform/system_accent.dart';
+import '../../../core/router/routes.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/theme_settings.dart';
 import '../../../core/theme/tokens.dart';
 import '../../../core/widgets/widgets.dart';
+import '../../ambient/ambient_prefs.dart';
 import '../settings_widgets.dart';
 import 'visualizer_group.dart';
 
@@ -101,6 +103,7 @@ class AppearanceSection extends ConsumerWidget {
             ),
           ],
         ),
+        if (ambientSupported) const _AmbientGroup(),
         const VisualizerSettingsGroup(),
       ],
     );
@@ -272,3 +275,48 @@ class _Swatch extends StatelessWidget {
   }
 }
 
+/// Android: the ambient display (lyrics and cover on true black for a phone on the table).
+class _AmbientGroup extends ConsumerWidget {
+  const _AmbientGroup();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final p = ref.watch(ambientPrefsProvider);
+    final set = ref.read(ambientPrefsProvider.notifier).set;
+    return SettingsGroup(
+      title: 'Ambient display',
+      footer:
+          'Open it from the player\'s menu or the lyrics screen. Android keeps the real always-on display '
+          'for itself, so this is Mesic\'s own screen, kept as dark as one: on an OLED screen only the words '
+          'and the cover light up.',
+      children: [
+        SettingsSwitch(
+          icon: Icons.lock_rounded,
+          title: 'Show over the lock screen',
+          subtitle: 'Wake the phone and the lyrics are still there, without unlocking',
+          value: p.overLockScreen,
+          onChanged: (v) => set(p.copyWith(overLockScreen: v)),
+        ),
+        SettingsSwitch(
+          icon: Icons.brightness_low_rounded,
+          title: 'Dim after a while',
+          subtitle: 'Turns the screen down after 20 seconds without a touch; a tap brings it back',
+          value: p.dim,
+          onChanged: (v) => set(p.copyWith(dim: v)),
+        ),
+        SettingsSwitch(
+          icon: Icons.schedule_rounded,
+          title: 'Clock',
+          value: p.clock,
+          onChanged: (v) => set(p.copyWith(clock: v)),
+        ),
+        SettingsTile(
+          icon: Icons.dark_mode_rounded,
+          title: 'Open the ambient display',
+          chevron: true,
+          onTap: () => context.open(AppRoutes.ambient),
+        ),
+      ],
+    );
+  }
+}

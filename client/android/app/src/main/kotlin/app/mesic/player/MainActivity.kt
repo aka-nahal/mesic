@@ -3,6 +3,7 @@ package app.mesic.player
 import android.Manifest
 import android.content.ContentUris
 import android.content.pm.PackageManager
+import android.os.BatteryManager
 import android.os.Build
 import android.os.PowerManager
 import android.provider.MediaStore
@@ -67,8 +68,9 @@ class MainActivity : AudioServiceActivity() {
                     else -> result.notImplemented()
                 }
             }
-        // The full-screen player (lib/core/platform/window_mode.dart). Immersive mode itself is
-        // set from Dart; here: keep the screen on while it plays, and battery saver.
+        // The full-screen player and the ambient display (lib/core/platform/window_mode.dart).
+        // Immersive mode itself is set from Dart; here: keep the screen on, show over the lock
+        // screen, this window's brightness, charging, and battery saver.
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "mesic/window")
             .setMethodCallHandler { call, result ->
                 when (call.method) {
@@ -83,6 +85,28 @@ class MainActivity : AudioServiceActivity() {
                         }
                         result.success(null)
                     }
+                    "setShowWhenLocked" -> {
+                        val on = call.arguments as? Boolean ?: false
+                        runOnUiThread { setShowOverLockScreen(on) }
+                        result.success(null)
+                    }
+                    "setScreenBrightness" -> {
+                        val level = (call.arguments as? Number)?.toFloat() ?: -1f
+                        runOnUiThread {
+                            val lp = window.attributes
+                            lp.screenBrightness = if (level < 0f) {
+                                WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+                            } else {
+                                level.coerceIn(0.01f, 1f)
+                            }
+                            window.attributes = lp
+                        }
+                        result.success(null)
+                    }
+                    "isCharging" -> {
+                        val bm = getSystemService(BATTERY_SERVICE) as? BatteryManager
+                        result.success(bm?.isCharging ?: false)
+                    }
                     "isPowerSave" -> {
                         val pm = getSystemService(POWER_SERVICE) as? PowerManager
                         result.success(pm?.isPowerSaveMode ?: false)
@@ -92,6 +116,20 @@ class MainActivity : AudioServiceActivity() {
                     else -> result.notImplemented()
                 }
             }
+    }
+
+    /** Shows this activity over the lock screen (it stays locked: leaving asks to unlock). */
+    private fun setShowOverLockScreen(on: Boolean) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+            setShowWhenLocked(on)
+        } else {
+            @Suppress("DEPRECATION")
+            if (on) {
+                window.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED)
+            } else {
+                window.clearFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED)
+            }
+        }
     }
 
     private val audioPermission: String

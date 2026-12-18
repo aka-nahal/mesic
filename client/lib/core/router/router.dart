@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../features/ambient/ambient_screen.dart';
 import '../../features/browse/home_screen.dart';
 import '../../features/browse/mix_screen.dart';
 import '../../features/browse/search_screen.dart';
@@ -89,6 +90,7 @@ final routerProvider = Provider<GoRouter>((ref) {
         path: AppRoutes.calibrate,
         pageBuilder: (context, state) => fadeThroughPage(state, const CalibrateScreen()),
       ),
+      GoRoute(path: AppRoutes.ambient, pageBuilder: (context, state) => fadeThroughPage(state, const AmbientScreen())),
       ShellRoute(
         navigatorKey: shellNavigatorKey,
         builder: (context, state, child) => switch (ref.read(sessionProvider)) {
@@ -127,7 +129,14 @@ final routerProvider = Provider<GoRouter>((ref) {
 });
 
 /// The screens without a server: the music on this device, the queue, lyrics and Settings.
-const deviceOnlyPaths = {AppRoutes.device, AppRoutes.queue, AppRoutes.lyrics, AppRoutes.settings, AppRoutes.calibrate};
+const deviceOnlyPaths = {
+  AppRoutes.device,
+  AppRoutes.queue,
+  AppRoutes.lyrics,
+  AppRoutes.settings,
+  AppRoutes.calibrate,
+  AppRoutes.ambient,
+};
 
 int _id(GoRouterState s) => int.tryParse(s.pathParameters['id'] ?? '') ?? -1;
 

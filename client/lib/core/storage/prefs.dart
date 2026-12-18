@@ -69,6 +69,8 @@ abstract final class PrefKeys {
   /// Desktop lyrics overlay: on, snapped, where, and its look (core/platform/lyrics_overlay.dart).
   static const lyricsOverlay = 'mesic.desktop.lyricsOverlay';
 
+  /// Ambient display on phones: lock screen, dimming, clock (features/ambient/ambient_prefs.dart).
+  static const ambient = 'mesic.ambient';
   static const deviceOnly = 'mesic.device_only';
 }
 

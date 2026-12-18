@@ -15,6 +15,9 @@ abstract final class AppRoutes {
   /// "Tap on the beat" latency calibration (full screen, outside the shell).
   static const calibrate = '/settings/calibrate';
 
+  /// The ambient display: lyrics and cover on true black for a phone on the table (Android).
+  static const ambient = '/ambient';
+
   // Top-level destinations (sidebar / bottom nav): reached with `go`.
   static const home = '/';
   static const search = '/search';

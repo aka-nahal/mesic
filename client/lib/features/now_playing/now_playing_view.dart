@@ -21,6 +21,7 @@ import '../../core/visualizer/visualizer_providers.dart';
 import '../../core/visualizer/visualizer_settings.dart';
 import '../../core/visualizer/visualizer_view.dart';
 import '../../core/widgets/widgets.dart';
+import '../ambient/ambient_prefs.dart';
 import '../fullscreen/fullscreen_controller.dart';
 import 'audio_panels.dart';
 import 'lyrics_view.dart';
@@ -107,6 +108,12 @@ List<MenuAction> _moreActions(BuildContext context, WidgetRef ref, Track track, 
             label: 'Rate this song',
             icon: Icons.star_outline_rounded,
             onSelected: () => showRatingSheet(context, track),
+          ),
+        if (ambientSupported)
+          MenuAction(
+            label: 'Ambient display',
+            icon: Icons.dark_mode_rounded,
+            onSelected: () => context.open(AppRoutes.ambient),
           ),
         MenuAction(label: 'Sleep timer', icon: Icons.bedtime_outlined, onSelected: () => showSleepTimerSheet(context)),
         MenuAction(

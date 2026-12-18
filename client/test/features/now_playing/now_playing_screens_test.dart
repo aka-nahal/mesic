@@ -9,6 +9,7 @@ import 'package:mesic/app.dart';
 import 'package:mesic/core/api/mesic_api.dart';
 import 'package:mesic/core/auth/session.dart';
 import 'package:mesic/core/models/models.dart';
+import 'package:mesic/core/platform/window_mode.dart';
 import 'package:mesic/core/player/player_providers.dart';
 import 'package:mesic/core/router/router.dart';
 import 'package:mesic/core/shell/shell_state.dart';
@@ -212,6 +213,33 @@ void main() {
     expect(refreshed, 1);
     expect(find.text('Found on the second try'), findsOneWidget);
     await pumpFor(tester, const Duration(seconds: 6)); // the toast goes away
+  });
+
+  testWidgets('ambient display: lyrics and the song on black; dims, then gives everything back', (tester) async {
+    final c = await pump(tester, const Size(400, 860));
+    await play(tester, c);
+    WindowMode.debugCalls.clear();
+    unawaited(c.read(routerProvider).push('/ambient'));
+    await pumpFor(tester);
+    expect(find.text('First line of the song'), findsOneWidget);
+    expect(find.text('Track 1'), findsOneWidget);
+    expect(WindowMode.debugCalls, containsAll(['setKeepScreenOn(true)', 'setShowWhenLocked(true)']));
+
+    // Left alone, the screen turns down; a touch brings it back.
+    await pumpFor(tester, const Duration(seconds: 21));
+    expect(WindowMode.debugCalls, contains('setScreenBrightness(0.04)'));
+    WindowMode.debugCalls.clear();
+    await tester.tapAt(const Offset(200, 500));
+    await pumpFor(tester, const Duration(milliseconds: 300));
+    expect(WindowMode.debugCalls, contains('setScreenBrightness(-1.0)'));
+
+    await tester.tap(find.byTooltip('Leave'));
+    await pumpFor(tester);
+    expect(find.text('First line of the song'), findsNothing);
+    expect(
+      WindowMode.debugCalls,
+      containsAll(['setKeepScreenOn(false)', 'setShowWhenLocked(false)', 'setScreenBrightness(-1.0)']),
+    );
   });
 
   testWidgets('the settings panel stands alone', (tester) async {
