@@ -1,9 +1,10 @@
-// Actions for songs stored on this device: bringing in lyrics (a file the user picks, or
-// LRCLIB) and going back to the song's own.
+// Lyrics actions. Songs stored on this device: bringing in lyrics (a file the user picks, or
+// LRCLIB) and going back to the song's own. Server songs: asking the server to look again.
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/auth/session.dart';
 import '../../core/local/local_library.dart';
 import '../../core/models/models.dart';
 import '../../core/widgets/context_menu.dart';
@@ -70,6 +71,25 @@ Future<void> findLyricsOnline(BuildContext context, WidgetRef ref, Track t) asyn
   } catch (e) {
     debugPrint('LRCLIB lookup failed: $e');
     if (context.mounted) showToast(context, "Couldn't reach LRCLIB", error: true);
+  }
+}
+
+/// Asks the server to look server song [t] up on LRCLIB again (after a miss, or new lyrics
+/// published since).
+Future<void> searchServerLyricsAgain(BuildContext context, WidgetRef ref, Track t) async {
+  showToast(context, 'Looking for lyrics…', icon: Icons.travel_explore_rounded);
+  try {
+    final found = await ref.read(apiProvider).refreshLyrics(t.id);
+    ref.invalidate(lyricsProvider(t.id));
+    if (!context.mounted) return;
+    showToast(
+      context,
+      found != null ? 'Found lyrics for "${t.title}"' : 'Still no lyrics for "${t.title}"',
+      icon: found != null ? Icons.lyrics_rounded : Icons.search_off_rounded,
+    );
+  } catch (e) {
+    debugPrint('Lyrics refresh failed: $e');
+    if (context.mounted) showToast(context, "Couldn't look for lyrics right now", error: true);
   }
 }
 

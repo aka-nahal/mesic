@@ -12,6 +12,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -619,57 +620,349 @@ class LrclibClient {
   final HttpClient _http;
   static final _base = Uri.parse('https://lrclib.net/api/');
   static const _agent = 'Mesic (https://github.com/aka-nahal/mesic)';
+  static const _timeout = Duration(seconds: 8);
 
   Future<Object?> _get(String path, Map<String, String> q) async {
-    final req = await _http
-        .getUrl(_base.resolve(path).replace(queryParameters: q))
-        .timeout(const Duration(seconds: 10));
+    final req = await _http.getUrl(_base.resolve(path).replace(queryParameters: q)).timeout(_timeout);
     req.headers.set(HttpHeaders.userAgentHeader, _agent);
-    final res = await req.close().timeout(const Duration(seconds: 15));
-    final body = await res.transform(utf8.decoder).join();
+    final res = await req.close().timeout(_timeout);
+    final body = await res.transform(utf8.decoder).join().timeout(_timeout);
     if (res.statusCode == 404) return null;
     if (res.statusCode != 200) throw HttpException('LRCLIB ${res.statusCode}');
     return jsonDecode(body);
   }
 
   /// Synced lyrics when LRCLIB has them, else plain ones; null for none.
+  ///
+  /// Tries [lrclibPlan] in order (exact lookups, then searches ranked by [lrclibRank]) and
+  /// stops at the first synced hit; plain lyrics are kept as a fallback. Same rules as the
+  /// server (crates/server/src/lyrics.rs).
   Future<String?> find({required String title, String? artist, String? album, int durationMs = 0}) async {
-    String? pick(Object? j) {
-      if (j is! Map) return null;
-      final s = j['syncedLyrics'];
-      if (s is String && s.trim().isNotEmpty) return s;
-      final p = j['plainLyrics'];
-      return p is String && p.trim().isNotEmpty ? p : null;
+    final q = LrclibQuery(title: title, artist: artist ?? '', album: album ?? '', durationMs: durationMs);
+    String? plain;
+    for (final step in lrclibPlan(q)) {
+      final LrclibRecord best;
+      switch (step.kind) {
+        case LrclibStepKind.get:
+          final j = await _get('get', {
+            'track_name': step.title,
+            'artist_name': step.artist,
+            if (step.album.isNotEmpty) 'album_name': step.album,
+            'duration': '${(durationMs / 1000).round()}',
+          });
+          if (j is! Map) continue;
+          best = LrclibRecord.fromJson(j);
+          if (best.instrumental) return plain;
+        case LrclibStepKind.search:
+        case LrclibStepKind.free:
+          final j = await _get(
+            'search',
+            step.kind == LrclibStepKind.free
+                ? {'q': step.title}
+                : {'track_name': step.title, if (step.artist.isNotEmpty) 'artist_name': step.artist},
+          );
+          if (j is! List) continue;
+          final list = [
+            for (final m in j)
+              if (m is Map) LrclibRecord.fromJson(m),
+          ];
+          final i = lrclibRank(list, q);
+          if (i == null) continue;
+          best = list[i];
+      }
+      if (best.synced != null) return best.synced;
+      plain ??= best.plain;
     }
+    return plain;
+  }
+}
 
-    if (artist != null && durationMs > 0) {
-      final exact = await _get('get', {
-        'track_name': title,
-        'artist_name': artist,
-        'album_name': ?album,
-        'duration': '${(durationMs / 1000).round()}',
-      });
-      final hit = pick(exact);
-      if (hit != null) return hit;
+// ---------- LRCLIB matching (the same rules as the server's crates/server/src/lyrics.rs) ----------
+
+/// What we know about the song being looked up. [durationMs] 0 = unknown.
+@immutable
+class LrclibQuery {
+  const LrclibQuery({required this.title, this.artist = '', this.album = '', this.durationMs = 0});
+  final String title;
+  final String artist;
+  final String album;
+  final int durationMs;
+}
+
+enum LrclibStepKind {
+  /// `/api/get` (exact match).
+  get,
+
+  /// `/api/search?track_name=&artist_name=`
+  search,
+
+  /// `/api/search?q=` ([LrclibStep.title] holds the whole query).
+  free,
+}
+
+/// One LRCLIB request.
+@immutable
+class LrclibStep {
+  const LrclibStep(this.kind, this.title, [this.artist = '', this.album = '']);
+  final LrclibStepKind kind;
+  final String title;
+  final String artist;
+  final String album;
+
+  @override
+  bool operator ==(Object other) =>
+      other is LrclibStep &&
+      other.kind == kind &&
+      other.title == title &&
+      other.artist == artist &&
+      other.album == album;
+
+  @override
+  int get hashCode => Object.hash(kind, title, artist, album);
+
+  @override
+  String toString() => 'LrclibStep(${kind.name}, $title, $artist, $album)';
+}
+
+/// A record from `/api/get` or `/api/search`.
+@immutable
+class LrclibRecord {
+  const LrclibRecord({
+    this.trackName = '',
+    this.artistName = '',
+    this.albumName = '',
+    this.duration,
+    this.instrumental = false,
+    this.plainLyrics,
+    this.syncedLyrics,
+  });
+
+  factory LrclibRecord.fromJson(Map<Object?, Object?> j) {
+    String str(String k) => j[k] is String ? j[k]! as String : '';
+    return LrclibRecord(
+      trackName: str('trackName'),
+      artistName: str('artistName'),
+      albumName: str('albumName'),
+      duration: j['duration'] is num ? (j['duration']! as num).toDouble() : null,
+      instrumental: j['instrumental'] == true,
+      plainLyrics: j['plainLyrics'] is String ? j['plainLyrics']! as String : null,
+      syncedLyrics: j['syncedLyrics'] is String ? j['syncedLyrics']! as String : null,
+    );
+  }
+
+  final String trackName;
+  final String artistName;
+  final String albumName;
+
+  /// Seconds.
+  final double? duration;
+  final bool instrumental;
+  final String? plainLyrics;
+  final String? syncedLyrics;
+
+  String? get synced => syncedLyrics != null && syncedLyrics!.trim().isNotEmpty ? syncedLyrics : null;
+  String? get plain => plainLyrics != null && plainLyrics!.trim().isNotEmpty ? plainLyrics : null;
+}
+
+/// Words that mark a bracketed / dashed part of a title as a decoration, not the name.
+const _decorations = {
+  'remaster',
+  'remastered',
+  'remasterd',
+  'live',
+  'explicit',
+  'clean',
+  'edit',
+  'version',
+  'mono',
+  'stereo',
+  'deluxe',
+  'bonus',
+  'demo',
+  'single',
+  'mix',
+  'remix',
+  'edition',
+  'anniversary',
+  'extended',
+  'acoustic',
+  'unplugged',
+  'session',
+  'sessions',
+  'radio',
+  'original',
+};
+
+/// A bracketed part starting with one of these is a credit: "(feat. X)", "(with X)".
+const _credits = {'feat', 'ft', 'featuring', 'with', 'prod'};
+
+final _nonWord = RegExp(r'[^\p{L}\p{N}]+', unicode: true);
+
+List<String> _words(String s) => s.toLowerCase().split(_nonWord).where((w) => w.isNotEmpty).toList();
+
+bool _isDecoration(String part) {
+  final w = _words(part);
+  return (w.isNotEmpty && _credits.contains(w.first)) || w.any(_decorations.contains);
+}
+
+/// Index of the first case-insensitive occurrence of any of [pats] in [s], or -1.
+int _firstOf(String s, List<String> pats) {
+  final lower = s.toLowerCase();
+  var best = -1;
+  for (final p in pats) {
+    final i = lower.indexOf(p);
+    if (i >= 0 && (best < 0 || i < best)) best = i;
+  }
+  return best;
+}
+
+/// Title without decorations: "(Remastered 2011)", "- 2011 Remaster", "[Explicit]",
+/// "(Live at …)", "- Radio Edit", "(feat. X)", "(with X)", "ft. X".
+@visibleForTesting
+String lrclibNormalizeTitle(String title) {
+  final out = StringBuffer();
+  var rest = title;
+  while (true) {
+    final i = rest.indexOf(RegExp(r'[(\[]'));
+    if (i < 0) break;
+    out.write(rest.substring(0, i));
+    final close = rest[i] == '(' ? ')' : ']';
+    final j = rest.indexOf(close, i + 1);
+    if (j < 0) {
+      out.write(rest.substring(i));
+      rest = '';
+      break;
     }
-    final found = await _get('search', {'track_name': title, 'artist_name': ?artist});
-    if (found is! List || found.isEmpty) return null;
-    // Closest length first, synced before plain.
-    final secs = durationMs / 1000;
-    final ranked = found.whereType<Map<String, Object?>>().toList()
-      ..sort((a, b) {
-        double off(Map<String, Object?> m) =>
-            durationMs <= 0 || m['duration'] is! num ? 0 : ((m['duration'] as num) - secs).abs();
-        final sa = a['syncedLyrics'] is String ? 0 : 1;
-        final sb = b['syncedLyrics'] is String ? 0 : 1;
-        final r = off(a).compareTo(off(b));
-        return off(a) > 3 || off(b) > 3 ? r : (sa != sb ? sa.compareTo(sb) : r);
-      });
-    for (final m in ranked) {
-      if (durationMs > 0 && m['duration'] is num && ((m['duration'] as num) - secs).abs() > 8) continue;
-      final hit = pick(m);
-      if (hit != null) return hit;
+    if (!_isDecoration(rest.substring(i + 1, j))) out.write(rest.substring(i, j + 1));
+    rest = rest.substring(j + 1);
+  }
+  out.write(rest);
+  var s = out.toString();
+  while (true) {
+    var at = -1, len = 0;
+    for (final d in const [' - ', ' \u2013 ', ' \u2014 ']) {
+      final i = s.lastIndexOf(d);
+      if (i > at) (at, len) = (i, d.length);
     }
+    if (at < 0 || !_isDecoration(s.substring(at + len))) break;
+    s = s.substring(0, at);
+  }
+  final feat = _firstOf(s, const [' feat. ', ' feat ', ' ft. ', ' ft ', ' featuring ']);
+  if (feat >= 0) s = s.substring(0, feat);
+  s = s.split(RegExp(r'\s+')).where((w) => w.isNotEmpty).join(' ');
+  return s.isEmpty ? title.trim() : s;
+}
+
+/// The first artist of "A, B", "A & B", "A feat. B", "A ft. B", "A x B", "A; B", "A / B";
+/// null when there is only one. Try the full name first ("Simon & Garfunkel").
+@visibleForTesting
+String? lrclibPrimaryArtist(String artist) {
+  final i = _firstOf(artist, const [
+    ', ',
+    ' & ',
+    ' feat. ',
+    ' feat ',
+    ' ft. ',
+    ' ft ',
+    ' featuring ',
+    ' x ',
+    '; ',
+    ' / ',
+  ]);
+  if (i < 0) return null;
+  final p = artist.substring(0, i).trim();
+  return p.isEmpty ? null : p;
+}
+
+/// Comparison form: lowercase words, "&" = "and", punctuation ignored.
+@visibleForTesting
+String lrclibFold(String s) => _words(s.replaceAll('&', ' and ')).join(' ');
+
+/// [a] equals [b] or contains it as whole words.
+bool _containsWords(String a, String b) => b.isNotEmpty && ' $a '.contains(' $b ');
+
+/// The requests to try, in order (duplicates removed).
+@visibleForTesting
+List<LrclibStep> lrclibPlan(LrclibQuery q) {
+  final title = lrclibNormalizeTitle(q.title);
+  final album = lrclibNormalizeTitle(q.album);
+  final artist = q.artist.trim();
+  final artists = [artist, ?lrclibPrimaryArtist(artist)];
+  final steps = <LrclibStep>[];
+  void push(LrclibStep s) {
+    if (!steps.contains(s)) steps.add(s);
+  }
+
+  if (artist.isNotEmpty && q.durationMs > 0) {
+    push(LrclibStep(LrclibStepKind.get, q.title.trim(), artist, q.album.trim()));
+    for (final a in artists) {
+      push(LrclibStep(LrclibStepKind.get, title, a, album));
+    }
+  }
+  for (final a in artists) {
+    push(LrclibStep(LrclibStepKind.search, title, a));
+  }
+  push(LrclibStep(LrclibStepKind.free, '$title ${artists.last}'.trim()));
+  return steps;
+}
+
+/// Duration check: off by at most max(5 s, 4 %) when both are known.
+@visibleForTesting
+bool lrclibDurationOk(double? recordSecs, int durationMs) {
+  if (recordSecs == null || recordSecs <= 0 || durationMs <= 0) return true;
+  final want = durationMs / 1000;
+  return (recordSecs - want).abs() <= math.max(5.0, want * 0.04);
+}
+
+/// Score of a search result (higher is better); null = not this song / no lyrics.
+@visibleForTesting
+int? lrclibScore(LrclibRecord r, LrclibQuery q) {
+  if (r.instrumental || (r.synced == null && r.plain == null)) return null;
+  if (!lrclibDurationOk(r.duration, q.durationMs)) return null;
+  final wantTitle = lrclibFold(lrclibNormalizeTitle(q.title));
+  final gotTitle = lrclibFold(lrclibNormalizeTitle(r.trackName));
+  final int title;
+  if (wantTitle == gotTitle && wantTitle.isNotEmpty) {
+    title = 3;
+  } else if (_containsWords(gotTitle, wantTitle) || _containsWords(wantTitle, gotTitle)) {
+    title = 1;
+  } else {
     return null;
   }
+  final full = lrclibFold(q.artist);
+  final primary = lrclibFold(lrclibPrimaryArtist(q.artist) ?? q.artist);
+  final got = lrclibFold(r.artistName);
+  final gotPrimary = lrclibFold(lrclibPrimaryArtist(r.artistName) ?? r.artistName);
+  final int artist;
+  if (full.isEmpty) {
+    artist = 0;
+  } else if (got == full || got == primary) {
+    artist = 3;
+  } else if (gotPrimary == primary) {
+    artist = 2;
+  } else if (_containsWords(got, primary) || _containsWords(primary, got)) {
+    artist = 1;
+  } else {
+    return null;
+  }
+  final album =
+      q.album.trim().isNotEmpty &&
+          lrclibFold(lrclibNormalizeTitle(q.album)) == lrclibFold(lrclibNormalizeTitle(r.albumName))
+      ? 1
+      : 0;
+  final close = r.duration != null && q.durationMs > 0 && (r.duration! - q.durationMs / 1000).abs() <= 2 ? 1 : 0;
+  final synced = r.synced != null ? 1 : 0;
+  return title * 10 + artist * 4 + synced * 3 + album + close;
+}
+
+/// Index of the best search result (the first among equals); null when none fits.
+@visibleForTesting
+int? lrclibRank(List<LrclibRecord> records, LrclibQuery q) {
+  int? best;
+  int? bestScore;
+  for (var i = 0; i < records.length; i++) {
+    final s = lrclibScore(records[i], q);
+    if (s != null && (bestScore == null || s > bestScore)) (best, bestScore) = (i, s);
+  }
+  return best;
 }

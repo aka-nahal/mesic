@@ -25,6 +25,7 @@ import 'core/player/player_providers.dart';
 import 'core/storage/prefs.dart';
 import 'core/storage/session_store.dart';
 import 'core/widgets/track_actions.dart' show likeOverridesProvider;
+import 'features/now_playing/lyrics_view.dart' show lyricsPrefetchProvider;
 
 Future<void> main() async {
   // Release builds keep quiet: nothing from the app goes to the system log (logcat, the
@@ -85,6 +86,8 @@ Future<void> main() async {
     container.listen(globalHotkeysProvider, (_, _) {});
     container.listen(discordPresenceProvider, (_, _) {});
   }
+  // The next song's lyrics load while this one plays.
+  container.listen(lyricsPrefetchProvider, (_, _) {});
   // Deep links, update checks, onboarding flags (core/platform/platform_bootstrap.dart).
   container.read(platformBootstrapProvider);
 

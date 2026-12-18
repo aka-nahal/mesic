@@ -265,6 +265,16 @@ class MesicApi {
 
   Future<Lyrics> lyrics(Id id) => _get('tracks/$id/lyrics', _obj(Lyrics.fromJson));
 
+  /// Asks the server to look the song up on LRCLIB again (embedded and sidecar lyrics are
+  /// never replaced, except unsynced ones by synced lyrics). Null when there are none.
+  Future<Lyrics?> refreshLyrics(Id id) async {
+    try {
+      return await request('POST', 'tracks/$id/lyrics/refresh', parse: _obj(Lyrics.fromJson));
+    } on NotFoundException {
+      return null;
+    }
+  }
+
   /// [cancelToken] aborts an outdated search-as-you-type request (throws [CancelledException]).
   Future<SearchResults> search(String q, {int? limit, CancelToken? cancelToken}) =>
       _get('search', _obj(SearchResults.fromJson), query: {'q': q, 'limit': limit}, cancelToken: cancelToken);

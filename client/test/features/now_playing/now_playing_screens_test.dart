@@ -59,13 +59,13 @@ Map<String, Handler> routes() => {
     ),
 };
 
-Future<ProviderContainer> pump(WidgetTester tester, Size size) async {
+Future<ProviderContainer> pump(WidgetTester tester, Size size, {Map<String, Handler> extra = const {}}) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
   SharedPreferences.setMockInitialValues({});
   final sp = await SharedPreferences.getInstance();
-  final adapter = FakeAdapter(routes());
+  final adapter = FakeAdapter({...routes(), ...extra});
   CoverImage.debugFetch = (_) async => Uint8List(0);
   addTearDown(() => CoverImage.debugFetch = null);
   final container = ProviderContainer(
@@ -180,6 +180,38 @@ void main() {
     unawaited(c.read(routerProvider).push('/lyrics'));
     await pumpFor(tester);
     expect(find.text('Just listen to this one'), findsOneWidget);
+  });
+
+  testWidgets('lyrics page: search again finds lyrics the server did not have before', (tester) async {
+    var refreshed = 0;
+    final lyrics = {
+      'synced': true,
+      'source': 'lrclib',
+      'lines': [
+        {'time_ms': 0, 'text': 'Found on the second try'},
+      ],
+    };
+    final c = await pump(
+      tester,
+      const Size(1440, 900),
+      extra: {
+        'GET tracks/2/lyrics': (r) => refreshed > 0 ? (200, lyrics) : (404, {'error': 'not found'}),
+        'POST tracks/2/lyrics/refresh': (r) {
+          refreshed++;
+          return (200, lyrics);
+        },
+      },
+    );
+    await play(tester, c, [2]);
+    unawaited(c.read(routerProvider).push('/lyrics'));
+    await pumpFor(tester);
+    expect(find.text('Just listen to this one'), findsOneWidget);
+
+    await tester.tap(find.text('Search again'));
+    await pumpFor(tester);
+    expect(refreshed, 1);
+    expect(find.text('Found on the second try'), findsOneWidget);
+    await pumpFor(tester, const Duration(seconds: 6)); // the toast goes away
   });
 
   testWidgets('the settings panel stands alone', (tester) async {

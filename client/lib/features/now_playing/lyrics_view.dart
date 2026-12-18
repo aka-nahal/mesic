@@ -21,7 +21,7 @@ import '../../core/theme/app_theme.dart';
 import '../../core/theme/tokens.dart';
 import '../../core/visualizer/playback_clock.dart';
 import '../../core/widgets/widgets.dart';
-import '../local/local_actions.dart' show findLyricsOnline, importLyricsFile;
+import '../local/local_actions.dart' show findLyricsOnline, importLyricsFile, searchServerLyricsAgain;
 
 /// Lyrics of a track; null when there are none (404). Kept for a few minutes once loaded.
 final lyricsProvider = FutureProvider.autoDispose.family<Lyrics?, Id>((ref, id) async {
@@ -70,6 +70,15 @@ int activeLineIndex(List<LyricLine> lines, Duration position, {Duration lead = c
   }
   return found;
 }
+
+/// Keeps the next song's lyrics loading while this one plays, so they are there the moment it
+/// starts (the lyrics view, the desktop lyrics and the ambient display all read them).
+final lyricsPrefetchProvider = Provider<void>((ref) {
+  final next = ref.watch(
+    playerProvider.select((s) => s.index >= 0 && s.index + 1 < s.queue.length ? s.queue[s.index + 1].track.id : null),
+  );
+  if (next != null) ref.listen(lyricsProvider(next), (_, _) {});
+});
 
 /// The lyrics of [track]. [size] sets the line size; [padding] the scroll padding. [stage]: the
 /// full-screen look (other lines at 40 %, a slow scroll, no coloured glow). [centered]: lines
@@ -902,11 +911,19 @@ class _NoLyrics extends ConsumerWidget {
                 local
                     ? 'There are no lyrics in “${track.title}” yet. Import an .lrc file or look them up '
                           'online and they show up here, line by line.'
-                    : 'There are no lyrics for “${track.title}” yet. Embed them in the file’s tags or put an '
-                          '.lrc file next to it and they show up here, line by line.',
+                    : 'There are no lyrics for “${track.title}” yet. Embed them in the file’s tags, put an '
+                          '.lrc file next to it, or look again: they show up here, line by line.',
                 style: t.bodySmall,
                 textAlign: TextAlign.center,
               ),
+              if (!local) ...[
+                const SizedBox(height: Space.lg),
+                MesicButton.tonal(
+                  label: 'Search again',
+                  icon: Icons.travel_explore_rounded,
+                  onPressed: () => searchServerLyricsAgain(context, ref, track),
+                ),
+              ],
               if (local) ...[
                 const SizedBox(height: Space.lg),
                 Wrap(

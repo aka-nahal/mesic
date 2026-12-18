@@ -80,6 +80,7 @@ pub fn router() -> Router<AppState> {
         .routes(routes!(cover))
         .routes(routes!(stream_url))
         .routes(routes!(lyrics))
+        .routes(routes!(refresh_lyrics))
         .routes(routes!(crate::spectrum::track_spectrum))
         .routes(routes!(admin_ping))
         .routes(routes!(scan_status, start_scan))
@@ -1057,6 +1058,17 @@ async fn lyrics(
     Path(id): Path<Id>,
 ) -> AppResult<Json<Lyrics>> {
     Ok(Json(crate::lyrics::get_lyrics(&st, id).await?))
+}
+
+/// Looks the track up on LRCLIB again (drops a cached LRCLIB answer or "none"; embedded and
+/// sidecar lyrics are never touched). Within 30 s of the last lookup the cached answer is returned.
+#[utoipa::path(post, path = "/api/v1/tracks/{id}/lyrics/refresh", tag = "media", params(("id" = i64, Path)), responses((status = 200, body = Lyrics), (status = 404)))]
+async fn refresh_lyrics(
+    State(st): State<AppState>,
+    _u: AuthUser,
+    Path(id): Path<Id>,
+) -> AppResult<Json<Lyrics>> {
+    Ok(Json(crate::lyrics::refresh_lyrics(&st, id).await?))
 }
 
 // ---------- admin (JSON) ----------
