@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../core/platform/desktop_window.dart';
 import '../../../core/platform/discord_presence.dart';
 import '../../../core/platform/global_hotkeys.dart';
+import '../../../core/platform/lyrics_overlay.dart';
 import '../../../core/player/player_providers.dart';
 import '../../../core/realtime/sync_settings.dart';
 import '../../../core/router/routes.dart';
@@ -17,6 +18,7 @@ import '../../../core/widgets/widgets.dart';
 import '../../now_playing/audio_panels.dart';
 import '../settings_state.dart';
 import '../settings_widgets.dart';
+import 'desktop_lyrics_group.dart';
 
 class PlaybackSection extends ConsumerWidget {
   const PlaybackSection({super.key});
@@ -61,6 +63,7 @@ class PlaybackSection extends ConsumerWidget {
           children: [SettingsBlock(icon: Icons.bedtime_rounded, title: 'Fade out and pause', child: SleepTimerPanel())],
         ),
         if (isDesktopWindow) const _WindowGroup(),
+        if (lyricsOverlaySupported) const DesktopLyricsGroup(),
         if (discordPresenceSupported) const _DiscordGroup(),
         const SettingsGroup(
           title: 'Listen together',

@@ -16,6 +16,7 @@ import 'core/platform/android_widgets.dart';
 import 'core/platform/desktop_window.dart';
 import 'core/platform/discord_presence.dart';
 import 'core/platform/global_hotkeys.dart';
+import 'core/platform/lyrics_overlay.dart';
 import 'core/platform/platform_bootstrap.dart';
 import 'core/platform/tray.dart';
 import 'core/player/engine.dart';
@@ -25,9 +26,16 @@ import 'core/player/player_providers.dart';
 import 'core/storage/prefs.dart';
 import 'core/storage/session_store.dart';
 import 'core/widgets/track_actions.dart' show likeOverridesProvider;
+import 'features/lyrics_overlay/overlay_app.dart';
 import 'features/now_playing/lyrics_view.dart' show lyricsPrefetchProvider;
 
-Future<void> main() async {
+Future<void> main(List<String> args) async {
+  // The desktop lyrics overlay: the runner starts a second engine with this argument, in its
+  // own transparent window. It is only the lyrics: no player, no plugins.
+  if (args.contains(lyricsOverlayArg)) {
+    if (kReleaseMode) debugPrint = (String? message, {int? wrapWidth}) {};
+    return runLyricsOverlay();
+  }
   // Release builds keep quiet: nothing from the app goes to the system log (logcat, the
   // console). Android log calls are stripped by R8 too (android/app/proguard-rules.pro).
   if (kReleaseMode) debugPrint = (String? message, {int? wrapWidth}) {};
@@ -85,6 +93,8 @@ Future<void> main() async {
     container.listen(closeToTrayBindingProvider, (_, _) {});
     container.listen(globalHotkeysProvider, (_, _) {});
     container.listen(discordPresenceProvider, (_, _) {});
+    // Desktop lyrics: opens the overlay again where it was snapped, if it was on.
+    container.listen(lyricsOverlayProvider, (_, _) {});
   }
   // The next song's lyrics load while this one plays.
   container.listen(lyricsPrefetchProvider, (_, _) {});

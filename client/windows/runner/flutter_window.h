@@ -8,6 +8,7 @@
 
 #include <memory>
 
+#include "lyrics_overlay.h"
 #include "win32_window.h"
 
 // A window that does nothing but host a Flutter view.
@@ -47,6 +48,9 @@ class FlutterWindow : public Win32Window {
   RECT before_mini_{};
   bool close_to_tray_ = false;
   void SetMiniMode(bool on);
+
+  // Desktop lyrics (lyrics_overlay.cpp): a second window and engine, made on demand.
+  std::unique_ptr<LyricsOverlay> lyrics_overlay_;
 };
 
 #endif  // RUNNER_FLUTTER_WINDOW_H_

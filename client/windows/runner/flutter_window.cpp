@@ -77,6 +77,8 @@ bool FlutterWindow::OnCreate() {
         }
       });
 
+  lyrics_overlay_ = std::make_unique<LyricsOverlay>(flutter_controller_->engine()->messenger());
+
   flutter_controller_->engine()->SetNextFrameCallback([&]() {
     this->Show();
   });
@@ -144,6 +146,7 @@ void FlutterWindow::SetKeepScreenOn(bool on) {
 
 void FlutterWindow::OnDestroy() {
   SetKeepScreenOn(false);
+  lyrics_overlay_ = nullptr;
   window_channel_ = nullptr;
   if (flutter_controller_) {
     flutter_controller_ = nullptr;

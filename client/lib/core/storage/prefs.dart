@@ -66,6 +66,9 @@ abstract final class PrefKeys {
   /// Lyrics look: `{dynamic: bool}` (core/lyrics/lyrics_prefs.dart).
   static const lyrics = 'mesic.lyrics';
 
+  /// Desktop lyrics overlay: on, snapped, where, and its look (core/platform/lyrics_overlay.dart).
+  static const lyricsOverlay = 'mesic.desktop.lyricsOverlay';
+
   static const deviceOnly = 'mesic.device_only';
 }
 

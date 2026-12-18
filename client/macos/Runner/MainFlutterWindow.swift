@@ -17,6 +17,7 @@ class MainFlutterWindow: NSWindow {
 
     RegisterGeneratedPlugins(registry: flutterViewController)
     setUpWindowChannel(flutterViewController.engine.binaryMessenger)
+    lyricsOverlay = LyricsOverlayHost(appMessenger: flutterViewController.engine.binaryMessenger)
 
     super.awakeFromNib()
   }
@@ -24,6 +25,8 @@ class MainFlutterWindow: NSWindow {
   // "mesic/window" (lib/core/platform/window_mode.dart): full screen and keep-awake for the
   // full-screen player.
   private var windowChannel: FlutterMethodChannel?
+  // Desktop lyrics (LyricsOverlayHost below): a second panel and engine, made on demand.
+  private var lyricsOverlay: LyricsOverlayHost?
   private var sleepAssertion: IOPMAssertionID = 0
   private var observers: [NSObjectProtocol] = []
 
@@ -159,5 +162,179 @@ class MainFlutterWindow: NSWindow {
       IOPMAssertionRelease(sleepAssertion)
       sleepAssertion = 0
     }
+  }
+}
+
+/// The desktop lyrics overlay (lib/core/platform/lyrics_overlay.dart): a borderless, clear,
+/// floating panel on every Space running a second Flutter engine with `--lyrics-overlay`
+/// (lib/features/lyrics_overlay/overlay_app.dart). The app's engine drives it over the
+/// "mesic/lyrics_overlay" channel; messages between the two engines pass through here.
+///
+/// From the app: open {x, y, w, h, clickThrough}, close, setClickThrough(bool), setBounds,
+/// getBounds, workArea, send(message) -> the overlay's "message". From the overlay: startDrag,
+/// setSize {w, h}, getBounds, send(message) -> the app's "overlayMessage". Coordinates are
+/// points from the top-left of the main screen (AppKit's are from the bottom-left).
+final class LyricsOverlayHost {
+  private let appChannel: FlutterMethodChannel
+  private var overlayChannel: FlutterMethodChannel?
+  private var panel: NSPanel?
+  private var engine: FlutterEngine?
+  private var clickThrough = false
+  private var dragMonitor: Any?
+  private var dragOrigin: NSPoint = .zero
+  private var dragFrameOrigin: NSPoint = .zero
+  private var dragDone: FlutterResult?
+
+  init(appMessenger: FlutterBinaryMessenger) {
+    appChannel = FlutterMethodChannel(name: "mesic/lyrics_overlay", binaryMessenger: appMessenger)
+    appChannel.setMethodCallHandler { [weak self] call, result in
+      self?.onAppCall(call, result) ?? result(nil)
+    }
+  }
+
+  // MARK: Coordinates
+
+  /// Height of the main screen: flips between AppKit's bottom-left origin and the top-left one.
+  private var flipHeight: CGFloat { NSScreen.screens.first?.frame.maxY ?? 0 }
+
+  private func rect(_ args: Any?) -> NSRect? {
+    guard let m = args as? [String: Any] else { return nil }
+    func n(_ k: String, _ d: Double) -> CGFloat { CGFloat((m[k] as? NSNumber)?.doubleValue ?? d) }
+    let w = n("w", 900), h = n("h", 124)
+    return NSRect(x: n("x", 0), y: flipHeight - n("y", 0) - h, width: w, height: h)
+  }
+
+  private func value(_ r: NSRect) -> [String: Double] {
+    ["x": Double(r.minX), "y": Double(flipHeight - r.maxY), "w": Double(r.width), "h": Double(r.height)]
+  }
+
+  // MARK: Channels
+
+  private func onAppCall(_ call: FlutterMethodCall, _ result: @escaping FlutterResult) {
+    switch call.method {
+    case "open":
+      clickThrough = (call.arguments as? [String: Any])?["clickThrough"] as? Bool ?? false
+      open(rect(call.arguments) ?? NSRect(x: 200, y: 120, width: 900, height: 124))
+      result(nil)
+    case "close":
+      close()
+      result(nil)
+    case "setClickThrough":
+      clickThrough = call.arguments as? Bool ?? false
+      panel?.ignoresMouseEvents = clickThrough
+      result(nil)
+    case "setBounds":
+      if let r = rect(call.arguments) { panel?.setFrame(r, display: true) }
+      result(nil)
+    case "getBounds":
+      result(panel.map { value($0.frame) })
+    case "workArea":
+      let screen = panel?.screen ?? NSScreen.main ?? NSScreen.screens.first
+      result(screen.map { value($0.visibleFrame) })
+    case "send":
+      overlayChannel?.invokeMethod("message", arguments: call.arguments)
+      result(nil)
+    default:
+      result(FlutterMethodNotImplemented)
+    }
+  }
+
+  private func onOverlayCall(_ call: FlutterMethodCall, _ result: @escaping FlutterResult) {
+    switch call.method {
+    case "send":
+      appChannel.invokeMethod("overlayMessage", arguments: call.arguments)
+      result(nil)
+    case "startDrag":
+      startDrag(result)
+    case "setSize":
+      if let panel = panel, let m = call.arguments as? [String: Any],
+        let w = (m["w"] as? NSNumber)?.doubleValue, let h = (m["h"] as? NSNumber)?.doubleValue
+      {
+        // The top-left corner stays put.
+        let top = panel.frame.maxY
+        panel.setFrame(NSRect(x: panel.frame.minX, y: top - h, width: w, height: h), display: true)
+      }
+      result(nil)
+    case "getBounds":
+      result(panel.map { value($0.frame) })
+    default:
+      result(FlutterMethodNotImplemented)
+    }
+  }
+
+  // MARK: The panel
+
+  private func open(_ frame: NSRect) {
+    if let panel = panel {
+      panel.setFrame(frame, display: true)
+      panel.ignoresMouseEvents = clickThrough
+      return
+    }
+    let project = FlutterDartProject()
+    project.dartEntrypointArguments = ["--lyrics-overlay"]
+    let engine = FlutterEngine(name: "lyrics_overlay", project: project)
+    engine.run(withEntrypoint: nil)
+    let controller = FlutterViewController(engine: engine, nibName: nil, bundle: nil)
+    controller.backgroundColor = .clear
+
+    let panel = NSPanel(
+      contentRect: frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+    panel.isOpaque = false
+    panel.backgroundColor = .clear
+    panel.hasShadow = false
+    panel.level = .floating
+    panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
+    panel.hidesOnDeactivate = false
+    panel.isReleasedWhenClosed = false
+    panel.becomesKeyOnlyIfNeeded = true
+    panel.contentViewController = controller
+    panel.setFrame(frame, display: false)
+    panel.ignoresMouseEvents = clickThrough
+    panel.orderFrontRegardless()
+
+    let channel = FlutterMethodChannel(name: "mesic/lyrics_overlay", binaryMessenger: engine.binaryMessenger)
+    channel.setMethodCallHandler { [weak self] call, result in
+      self?.onOverlayCall(call, result) ?? result(nil)
+    }
+    self.engine = engine
+    self.panel = panel
+    overlayChannel = channel
+  }
+
+  private func close() {
+    endDrag()
+    overlayChannel?.setMethodCallHandler(nil)
+    overlayChannel = nil
+    panel?.orderOut(nil)
+    panel?.contentViewController = nil
+    panel = nil
+    engine?.shutDownEngine()
+    engine = nil
+  }
+
+  /// Moves the panel with the mouse until the button is let go (the Flutter view keeps the
+  /// mouse-down, so AppKit's own window drag can't start from it).
+  private func startDrag(_ result: @escaping FlutterResult) {
+    guard let panel = panel else { return result(nil) }
+    endDrag()
+    dragOrigin = NSEvent.mouseLocation
+    dragFrameOrigin = panel.frame.origin
+    dragDone = result
+    dragMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDragged, .leftMouseUp]) {
+      [weak self] event in
+      guard let self = self, let panel = self.panel else { return event }
+      let now = NSEvent.mouseLocation
+      panel.setFrameOrigin(
+        NSPoint(x: self.dragFrameOrigin.x + now.x - self.dragOrigin.x, y: self.dragFrameOrigin.y + now.y - self.dragOrigin.y))
+      if event.type == .leftMouseUp { self.endDrag() }
+      return event
+    }
+  }
+
+  private func endDrag() {
+    if let m = dragMonitor { NSEvent.removeMonitor(m) }
+    dragMonitor = nil
+    dragDone?(nil)
+    dragDone = nil
   }
 }

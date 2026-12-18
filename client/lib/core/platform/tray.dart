@@ -12,9 +12,10 @@ import 'package:tray_manager/tray_manager.dart' as tray;
 import '../models/models.dart';
 import '../player/player_providers.dart';
 import 'desktop_window.dart';
+import 'lyrics_overlay.dart';
 import 'window_mode.dart';
 
-enum TrayAction { nowPlaying, toggle, next, previous, mini, show, quit }
+enum TrayAction { nowPlaying, toggle, next, previous, mini, lyrics, show, quit }
 
 @immutable
 class TrayEntry {
@@ -51,7 +52,7 @@ class TrayEntry {
 String _short(String s, [int max = 48]) => s.length <= max ? s : '${s.substring(0, max - 1)}…';
 
 /// The tray menu for the player's state.
-List<TrayEntry> trayMenuFor({Track? track, required bool playing, required bool mini}) => [
+List<TrayEntry> trayMenuFor({Track? track, required bool playing, required bool mini, bool? lyrics}) => [
   TrayEntry(
     track == null ? 'Nothing playing' : _short('${track.title} · ${track.artist}'),
     TrayAction.nowPlaying,
@@ -63,6 +64,7 @@ List<TrayEntry> trayMenuFor({Track? track, required bool playing, required bool 
   TrayEntry('Previous', TrayAction.previous, enabled: track != null),
   const TrayEntry.separator(),
   TrayEntry('Mini player', TrayAction.mini, checked: mini),
+  if (lyrics != null) TrayEntry('Desktop lyrics', TrayAction.lyrics, checked: lyrics),
   const TrayEntry('Show Mesic', TrayAction.show),
   const TrayEntry.separator(),
   const TrayEntry('Quit Mesic', TrayAction.quit),
@@ -86,6 +88,8 @@ Future<void> runTrayAction(Ref ref, TrayAction action) async {
       await p.previous();
     case TrayAction.mini:
       await ref.read(miniPlayerProvider.notifier).toggle();
+    case TrayAction.lyrics:
+      await ref.read(lyricsOverlayProvider.notifier).toggle();
     case TrayAction.show:
       await WindowMode.showWindow();
     case TrayAction.quit:
@@ -141,7 +145,8 @@ class _NativeTray {
       _subs
         ..add(_ref.listen(currentTrackProvider, (_, _) => _sync()))
         ..add(_ref.listen(playerProvider.select((s) => s.playing), (_, _) => _sync()))
-        ..add(_ref.listen(miniPlayerProvider, (_, _) => _sync()));
+        ..add(_ref.listen(miniPlayerProvider, (_, _) => _sync()))
+        ..add(_ref.listen(lyricsOverlayProvider.select((p) => p.enabled), (_, _) => _sync()));
       unawaited(
         _hasTrayHost().then((ok) {
           if (!_disposed) _ref.read(trayAvailableProvider.notifier).set(ok);
@@ -187,6 +192,7 @@ class _NativeTray {
       track: track,
       playing: _ref.read(playerProvider).playing,
       mini: _ref.read(miniPlayerProvider),
+      lyrics: lyricsOverlaySupported ? _ref.read(lyricsOverlayProvider).enabled : null,
     );
     icon.setTooltip(trayTooltipFor(track));
     if (listEquals(entries, _shown)) return;
