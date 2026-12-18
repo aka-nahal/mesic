@@ -1,11 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Cover (MediaWidgets.kt): the cover fills the widget, shaded at the bottom where the song
-     and the buttons sit. Small: just the play button. Large: previous, next and Like too. -->
+<!-- Cover (MediaWidgets.kt): the cover edge to edge, shaded at the foot in the song's own dark
+     colour; the song in bold, and the controls on a translucent capsule around a play button
+     in the song's colour. A line in that colour along the foot shows how far the song is.
+     Small: just the play button. Large: previous, next and Like too. -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/widget_root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@drawable/widget_background"
+    android:background="@drawable/widget_root_dark"
     android:clipToOutline="true">
 
     <ImageView
@@ -43,23 +45,22 @@
         android:contentDescription="@string/widget_like"
         android:padding="9dp"
         android:src="@drawable/ic_widget_like_off"
-        android:tint="#FFFFFFFF"
         android:visibility="gone" />
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_gravity="bottom"
-        android:gravity="center_vertical"
-        android:orientation="horizontal"
-        android:padding="12dp">
+        android:orientation="vertical"
+        android:paddingHorizontal="12dp"
+        android:paddingTop="12dp"
+        android:paddingBottom="14dp">
 
         <LinearLayout
             android:id="@+id/widget_text"
-            android:layout_width="0dp"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginEnd="8dp"
-            android:layout_weight="1"
+            android:layout_marginBottom="8dp"
             android:orientation="vertical">
 
             <TextView
@@ -67,59 +68,101 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:ellipsize="end"
-                android:fontFamily="sans-serif-medium"
+                android:fontFamily="sans-serif-black"
                 android:maxLines="1"
-                android:shadowColor="#66000000"
-                android:shadowRadius="6"
                 android:text="@string/widget_nothing_playing"
                 android:textColor="#FFFFFFFF"
-                android:textSize="15sp" />
+                android:textSize="18sp"
+                android:shadowColor="#80000000"
+                android:shadowRadius="8" />
 
             <TextView
                 android:id="@+id/widget_artist"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:ellipsize="end"
+                android:fontFamily="sans-serif-medium"
                 android:maxLines="1"
-                android:shadowColor="#66000000"
-                android:shadowRadius="6"
                 android:text="@string/widget_tap_to_open"
-                android:textColor="#D9FFFFFF"
-                android:textSize="12sp" />
+                android:textColor="#C7FFFFFF"
+                android:textSize="13sp"
+                android:shadowColor="#80000000"
+                android:shadowRadius="8" />
         </LinearLayout>
 
-        <ImageView
-            android:id="@+id/widget_prev"
-            android:layout_width="36dp"
-            android:layout_height="36dp"
-            android:layout_marginEnd="6dp"
-            android:background="@drawable/widget_glass_button"
-            android:contentDescription="@string/widget_previous"
-            android:padding="8dp"
-            android:src="@drawable/ic_widget_previous"
-            android:tint="#FFFFFFFF"
-            android:visibility="gone" />
+        <FrameLayout
+            android:id="@+id/widget_controls"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="end">
+
+            <ImageView
+                android:id="@+id/widget_frost"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:importantForAccessibility="no"
+                android:scaleType="fitXY"
+                android:src="@drawable/widget_frost"
+                android:visibility="gone" />
+
+            <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:padding="4dp">
+
+                <ImageView
+        android:id="@+id/widget_prev"
+        android:layout_width="40dp"
+        android:layout_height="40dp"
+        android:layout_marginHorizontal="4dp"
+        android:contentDescription="@string/widget_previous"
+        android:padding="9dp"
+        android:src="@drawable/ic_widget_previous"
+        android:visibility="gone" />
+
+                <FrameLayout
+        android:id="@+id/widget_play"
+        android:layout_width="46dp"
+        android:layout_height="46dp"
+        android:contentDescription="@string/widget_play">
 
         <ImageView
-            android:id="@+id/widget_play"
-            android:layout_width="44dp"
-            android:layout_height="44dp"
-            android:background="@drawable/widget_cover_play_background"
-            android:contentDescription="@string/widget_play"
-            android:padding="11dp"
-            android:src="@drawable/ic_widget_play"
-            android:tint="#FF111111" />
+            android:id="@+id/widget_play_bg"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:importantForAccessibility="no"
+            android:scaleType="fitXY"
+            android:src="@drawable/widget_disc" />
 
         <ImageView
-            android:id="@+id/widget_next"
-            android:layout_width="36dp"
-            android:layout_height="36dp"
-            android:layout_marginStart="6dp"
-            android:background="@drawable/widget_glass_button"
-            android:contentDescription="@string/widget_next"
-            android:padding="8dp"
-            android:src="@drawable/ic_widget_next"
-            android:tint="#FFFFFFFF"
-            android:visibility="gone" />
+            android:id="@+id/widget_play_icon"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:importantForAccessibility="no"
+            android:padding="13dp"
+            android:src="@drawable/ic_widget_play" />
+    </FrameLayout>
+
+                <ImageView
+        android:id="@+id/widget_next"
+        android:layout_width="40dp"
+        android:layout_height="40dp"
+        android:layout_marginHorizontal="4dp"
+        android:contentDescription="@string/widget_next"
+        android:padding="9dp"
+        android:src="@drawable/ic_widget_next"
+        android:visibility="gone" />
+            </LinearLayout>
+        </FrameLayout>
     </LinearLayout>
+
+    <ImageView
+        android:id="@+id/widget_progress"
+        android:layout_width="match_parent"
+        android:layout_height="3dp"
+        android:layout_gravity="bottom"
+        android:importantForAccessibility="no"
+        android:scaleType="fitXY" />
 </FrameLayout>

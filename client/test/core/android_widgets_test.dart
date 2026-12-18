@@ -29,6 +29,9 @@ void main() {
         'shuffle': false,
         'repeat': 'off',
         'upNext': null,
+        'positionMs': 0,
+        'positionAt': 0,
+        'durationMs': 0,
       });
     });
 
@@ -45,7 +48,20 @@ void main() {
         'shuffle': false,
         'repeat': 'off',
         'upNext': null,
+        'positionMs': 0,
+        'positionAt': 0,
+        'durationMs': track(3).durationMs,
       });
+    });
+
+    test('how far the song is, and when that was', () {
+      final s = PlayerSnapshot(queue: [QueueEntry(1, track(3))], index: 0, playing: true);
+      const p = PositionState(Duration(seconds: 42), Duration.zero, Duration(seconds: 200));
+      final m = widgetStateFor(s, position: p, nowMs: 1234);
+      expect([m['positionMs'], m['positionAt'], m['durationMs']], [42000, 1234, 200000]);
+      // The player doesn't know the length yet: the track's.
+      final early = widgetStateFor(s, position: PositionState.zero, nowMs: 1);
+      expect(early['durationMs'], track(3).durationMs);
     });
 
     test('what plays next follows the queue and repeat', () {
@@ -131,6 +147,15 @@ void main() {
       await c.pause();
       await Future<void>.delayed(Duration.zero);
       expect(sent.last['playing'], false);
+
+      // A seek moves the bar and the time on the widgets.
+      final beforeSeek = sent.length;
+      await c.seek(const Duration(seconds: 90));
+      for (var i = 0; i < 50 && sent.length == beforeSeek; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+      expect(sent.length, greaterThan(beforeSeek));
+      expect(sent.last['positionMs'], 90000);
       await sync.dispose();
     });
   });

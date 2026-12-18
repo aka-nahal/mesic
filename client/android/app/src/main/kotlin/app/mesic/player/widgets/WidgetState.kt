@@ -26,7 +26,18 @@ data class WidgetState(
     val repeat: Int = REPEAT_OFF,
     /** "Title · Artist" of the song after this one; null when nothing follows. */
     val upNext: String? = null,
+    /** Where the song was ([positionMs]) at [positionAt] (wall clock, ms); its length, 0 if unknown. */
+    val positionMs: Long = 0,
+    val positionAt: Long = 0,
+    val durationMs: Long = 0,
 ) {
+    /** Where the song is now: it moved on since [positionAt] while playing. */
+    fun positionNow(now: Long = System.currentTimeMillis()): Long {
+        val moved = if (playing && positionAt > 0) (now - positionAt).coerceAtLeast(0L) else 0L
+        val p = (positionMs + moved).coerceAtLeast(0)
+        return if (durationMs > 0) p.coerceAtMost(durationMs) else p
+    }
+
     fun save(context: Context) {
         prefs(context).edit()
             .putBoolean("hasTrack", hasTrack)
@@ -39,6 +50,9 @@ data class WidgetState(
             .putBoolean("shuffle", shuffle)
             .putInt("repeat", repeat)
             .putString("upNext", upNext)
+            .putLong("positionMs", positionMs)
+            .putLong("positionAt", positionAt)
+            .putLong("durationMs", durationMs)
             .apply()
     }
 
@@ -62,6 +76,9 @@ data class WidgetState(
                 shuffle = p.getBoolean("shuffle", false),
                 repeat = p.getInt("repeat", REPEAT_OFF),
                 upNext = p.getString("upNext", null),
+                positionMs = p.getLong("positionMs", 0),
+                positionAt = p.getLong("positionAt", 0),
+                durationMs = p.getLong("durationMs", 0),
             )
         }
 
@@ -76,6 +93,9 @@ data class WidgetState(
             shuffle = m["shuffle"] as? Boolean ?: false,
             repeat = when (m["repeat"] as? String) { "all" -> REPEAT_ALL; "one" -> REPEAT_ONE; else -> REPEAT_OFF },
             upNext = m["upNext"] as? String,
+            positionMs = (m["positionMs"] as? Number)?.toLong() ?: 0,
+            positionAt = (m["positionAt"] as? Number)?.toLong() ?: 0,
+            durationMs = (m["durationMs"] as? Number)?.toLong() ?: 0,
         )
 
         /** Stores [state] and redraws every widget and the tile. */

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The Strip widget: a capsule. -->
+<!-- A translucent capsule under the controls on the cover, tinted with the song's dark colour. -->
 <shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
-    <solid android:color="@color/widget_surface" />
+    <solid android:color="#A6FFFFFF" />
     <corners android:radius="999dp" />
 </shape>

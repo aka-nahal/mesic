@@ -1,53 +1,77 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Strip (MediaWidgets.kt): a thin capsule with a round cover, "Title · Artist" on one line,
-     play and next. -->
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<!-- Strip (MediaWidgets.kt): a slim capsule of the song's blurred cover with a round cover,
+     "Title · Artist" on one line, and a play button in the song's colour. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/widget_root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@drawable/widget_pill_background"
-    android:clipToOutline="true"
-    android:gravity="center_vertical"
-    android:orientation="horizontal"
-    android:paddingHorizontal="6dp"
-    android:paddingVertical="4dp">
+    android:background="@drawable/widget_root_capsule"
+    android:clipToOutline="true">
 
     <ImageView
-        android:id="@+id/widget_art"
-        android:layout_width="36dp"
-        android:layout_height="36dp"
-        android:contentDescription="@string/widget_cover"
-        android:scaleType="centerCrop"
-        android:src="@drawable/widget_art_placeholder_circle" />
+        android:id="@+id/widget_bg"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:importantForAccessibility="no"
+        android:scaleType="fitXY" />
 
-    <TextView
-        android:id="@+id/widget_title"
-        android:layout_width="0dp"
-        android:layout_height="wrap_content"
-        android:layout_marginHorizontal="10dp"
-        android:layout_weight="1"
-        android:ellipsize="end"
-        android:maxLines="1"
-        android:text="@string/widget_nothing_playing"
-        android:textColor="@color/widget_on_surface"
-        android:textSize="14sp" />
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingHorizontal="6dp"
+        android:paddingVertical="4dp">
 
-    <ImageView
+        <ImageView
+            android:id="@+id/widget_art"
+            android:layout_width="36dp"
+            android:layout_height="36dp"
+            android:contentDescription="@string/widget_cover"
+            android:scaleType="fitCenter"
+            android:src="@drawable/widget_art_placeholder_circle" />
+
+        <TextView
+            android:id="@+id/widget_title"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginHorizontal="10dp"
+            android:layout_weight="1"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:text="@string/widget_nothing_playing"
+            android:textColor="#FFFFFFFF"
+            android:textSize="14sp" />
+
+        <FrameLayout
         android:id="@+id/widget_play"
         android:layout_width="36dp"
         android:layout_height="36dp"
-        android:background="@drawable/widget_play_background"
-        android:contentDescription="@string/widget_play"
-        android:padding="9dp"
-        android:src="@drawable/ic_widget_play"
-        android:tint="@color/widget_on_accent" />
+        android:contentDescription="@string/widget_play">
 
-    <ImageView
+        <ImageView
+            android:id="@+id/widget_play_bg"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:importantForAccessibility="no"
+            android:scaleType="fitXY"
+            android:src="@drawable/widget_disc" />
+
+        <ImageView
+            android:id="@+id/widget_play_icon"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:importantForAccessibility="no"
+            android:padding="9dp"
+            android:src="@drawable/ic_widget_play" />
+    </FrameLayout>
+
+        <ImageView
         android:id="@+id/widget_next"
         android:layout_width="36dp"
         android:layout_height="36dp"
         android:contentDescription="@string/widget_next"
         android:padding="8dp"
-        android:src="@drawable/ic_widget_next"
-        android:tint="@color/widget_on_surface" />
-</LinearLayout>
+        android:src="@drawable/ic_widget_next" />
+    </LinearLayout>
+</FrameLayout>

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- One tile of the Quick actions widget. -->
+<!-- A Quick actions tile over the song's colours: translucent white. -->
 <shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
-    <solid android:color="@color/widget_surface_variant" />
+    <solid android:color="#24FFFFFF" />
     <corners android:radius="@dimen/widget_inner_radius" />
 </shape>
