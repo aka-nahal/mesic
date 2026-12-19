@@ -10,6 +10,7 @@
 </p>
 
 <p align="center">
+  <a href="https://play.google.com/store/apps/details?id=com.lonedetective.mesic"><img src="https://img.shields.io/badge/Google_Play-get_it-01875f?logo=googleplay&logoColor=white" alt="Get it on Google Play"></a>
   <a href="https://github.com/aka-nahal/mesic/releases/latest"><img src="https://img.shields.io/github/v/release/aka-nahal/mesic?label=release&color=d42a6c" alt="Latest release"></a>
   <a href="https://github.com/aka-nahal/mesic/actions/workflows/ci.yml"><img src="https://github.com/aka-nahal/mesic/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <a href="https://github.com/aka-nahal/mesic/pkgs/container/mesic"><img src="https://img.shields.io/badge/docker-ghcr.io-2496ed" alt="Docker image"></a>
@@ -20,6 +21,7 @@
   <a href="https://mesic.lonedetective.moe">Website</a> ·
   <a href="https://mesic.lonedetective.moe/docs/">Docs</a> ·
   <a href="https://github.com/aka-nahal/mesic/releases/latest">Download</a> ·
+  <a href="https://play.google.com/store/apps/details?id=com.lonedetective.mesic">Google Play</a> ·
   <a href="#run-it">Run it</a>
 </p>
 
@@ -38,7 +40,7 @@
 
 | Platform | Download |
 |---|---|
-| Android | [`mesic-android.apk`](https://github.com/aka-nahal/mesic/releases/latest/download/mesic-android.apk) |
+| Android | [Google Play](https://play.google.com/store/apps/details?id=com.lonedetective.mesic), or [`mesic-android.apk`](https://github.com/aka-nahal/mesic/releases/latest/download/mesic-android.apk) |
 | Linux | [`.deb`](https://github.com/aka-nahal/mesic/releases/latest/download/mesic-linux-amd64.deb) or [`.tar.gz`](https://github.com/aka-nahal/mesic/releases/latest/download/mesic-linux-x64.tar.gz) |
 | Windows | [`mesic-windows-x64.zip`](https://github.com/aka-nahal/mesic/releases/latest/download/mesic-windows-x64.zip) |
 | macOS | [`mesic-macos.dmg`](https://github.com/aka-nahal/mesic/releases/latest/download/mesic-macos.dmg) |
@@ -47,8 +49,8 @@
 No server yet? **Use without a server** on the sign-in screen plays the music already on the
 device; connect a server any time from Settings.
 
-The Android app (`com.lonedetective.mesic`) is updated by Google Play once it is listed there, or by
-installing a newer APK over it. The desktop apps check for updates themselves. Windows and macOS builds are not code-signed, so the first launch
+The Android app (`com.lonedetective.mesic`) is [on Google Play](https://play.google.com/store/apps/details?id=com.lonedetective.mesic), which keeps it updated. If you
+install the APK instead, install a newer APK over it to update. The desktop apps check for updates themselves. Windows and macOS builds are not code-signed, so the first launch
 needs a click through the system warning.
 
 ## Screenshots
@@ -148,7 +150,7 @@ remove the variables afterwards.
 - APIs: JSON API at `/api/v1` (OpenAPI at `/api/docs`), OpenSubsonic API at `/rest`.
 - Auth: argon2 passwords, JWT access + refresh tokens for apps, cookie sessions for the admin panel and the web player (separate, never interchangeable), admin/user roles, login rate limit.
 - Search: SQLite FTS5 trigram (typo-tolerant), grouped results, recent searches.
-- Synced lyrics: embedded → `.lrc` file → LRCLIB lookup, cached.
+- Synced lyrics: embedded → `.lrc` file → LRCLIB lookup, cached. Synced lyrics from LRCLIB replace unsynced local ones; when nothing matches, the closest-named song on LRCLIB is offered instead.
 - Home feed, liked songs, saved albums, followed artists, playlists.
 
 **Admin panel** at `/admin`
@@ -159,12 +161,14 @@ remove the variables afterwards.
 
 **App** (Flutter, in `client/`)
 - Login to any server URL, then a short first-run setup; browse, search, queue (reorder, shuffle, repeat), Now Playing with synced lyrics and cover-tinted background.
-- Lyrics that follow the song frame by frame: a smooth scroll to the line being sung, word-by-word fill for enhanced LRC (`<mm:ss.xx>` word stamps), and dots that fill through instrumental breaks.
+- Lyrics that follow the song frame by frame: a smooth scroll to the line being sung, word-by-word fill for enhanced LRC (`<mm:ss.xx>` word stamps), and dots that fill through instrumental breaks. **Choose lyrics** (in the lyrics view or a song's menu) picks other lyrics from LRCLIB for any song.
 - **On this device**: the music already on the phone (Android, through MediaStore) or in your folders (desktop) plays next to the server's, with its tags, cover art and lyrics read from the files (embedded or a `.lrc` next to them). You can also import an `.lrc` file or look lyrics up on LRCLIB. These songs stay on the device: no play reports, playlists or Connect.
 - Full-screen player with visualizers that follow the music (Halo, Bars, Aurora, Embers, Pulse, plus the classic Scope, Kaleido and Tunnel), smoothed between analysis frames and auto-levelled so quiet masters move too, or a calm mode with less motion.
 - Playback via just_audio (ExoPlayer on Android, libmpv on Linux and Windows, AVPlayer on macOS) with media keys, MPRIS, Windows media controls and Android media controls (notification, Quick Settings card, lock screen, Bluetooth) with cover art, Like, Shuffle and Repeat.
 - Desktop extras: a mini player (a small window with the song and its controls, optionally kept on top) and a tray / menu bar icon with play, next, previous and the mini player; closing the window can keep Mesic playing in the tray. On Windows and macOS, global shortcuts (Ctrl+Alt+Shift with Space, ←, →, L or M) control playback from any app. Optionally, your Discord status shows the song you're playing (Settings > Playback > Discord; needs the Discord desktop app). Drop music files or folders on the window to play them; they join On this device.
-- Android extras: five home-screen widgets in Material You colors (Now playing, which grows from one row to a tall card with shuffle, repeat and what plays next; Mini player; Cover, the art edge to edge; Strip, a slim capsule; Quick actions), a play/pause Quick Settings tile, and long-press launcher shortcuts (Shuffle Liked Songs, Resume, On this device).
+- Desktop lyrics (Linux, Windows, macOS): a click-through strip on your screen that shows the line being sung; turn it on and off from the tray.
+- Ambient display (Android): the song on true black for a phone on the table, in seven designs (Lyrics, Aura, Visualizer, Clock, Cover, Turntable, Minimal). It keeps the screen on, stays over the lock screen and drifts slightly so nothing burns in.
+- Android extras: five home-screen widgets in the colours of the song playing (Now playing, which grows from one row to a tall card with shuffle, repeat and what plays next; Mini player; Cover, the art edge to edge; Strip, a slim capsule; Quick actions), a play/pause Quick Settings tile, and long-press launcher shortcuts (Shuffle Liked Songs, Resume, On this device).
 - Encrypted offline downloads (AES-256-GCM, key in the OS keychain), served to the player by a local decrypting server; downloads lock if the device doesn't check in for 30 days or is revoked.
 - Quality per network, sleep timer, resume where you left off, listen together with a tap-to-calibrate latency offset.
 - Friends: send and accept friend requests, see what friends are playing, and play along.
@@ -220,9 +224,10 @@ GHCR and has Coolify redeploy it. **Update automatically** does this once per re
 webhook, redeploy in Coolify or run `docker compose pull && docker compose up -d`.
 Details: [`deploy/README.md`](deploy/README.md#updates).
 
-**App.** The app asks GitHub for the latest release at most once a day (toggle and **Check for
-updates** under Settings, **About & updates**) on desktop, and shows an "update available" prompt that opens the right
-download (`.deb` or `.tar.gz` on Linux, `.zip` on Windows, `.dmg` on macOS).
+**App.** On Android, [Google Play](https://play.google.com/store/apps/details?id=com.lonedetective.mesic) updates the app. On desktop, the app asks GitHub for
+the latest release at most once a day (toggle and **Check for updates** under Settings, **About &
+updates**) and shows an "update available" prompt that opens the right download (`.deb` or
+`.tar.gz` on Linux, `.zip` on Windows, `.dmg` on macOS).
 
 ## Backups
 
@@ -249,7 +254,7 @@ Restore steps: [`deploy/README.md`](deploy/README.md#restore).
 | Friends and friend requests | Done, tested |
 | Full-screen visualizers (server-side spectrum) | Done, tested; real GPU frame times not yet measured |
 | Docker image + Coolify deploy | Done: 72 MB image, ~17 MB idle RAM |
-| App (Android, Linux, Windows, macOS) | Built and widget-tested; Linux and Android debug builds run; not yet run on real phones, Windows or macOS |
+| App (Android, Linux, Windows, macOS) | Built and widget-tested; on Google Play; runs on Linux and Android; not yet run on Windows or macOS |
 
 ## What's inside
 
