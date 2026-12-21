@@ -50,7 +50,7 @@ const MAP: &[(&str, &str, &str, &str)] = &[
     (
         "Files",
         "/admin/files",
-        "Upload, rename, move and delete files in the music and upload folders.",
+        "Rename, move, copy and delete files in the music and upload folders, and restore them from the trash.",
         "files",
     ),
     (

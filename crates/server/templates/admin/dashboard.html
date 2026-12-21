@@ -28,7 +28,7 @@
   {% if update.webhook %}
     <form method="post" action="/admin/update"><button class="primary" type="submit" data-confirm="Mesic restarts when the new version is running. Listeners may hear a short gap." data-confirm-title="Update to v{{ v }}?" data-confirm-ok="Update now">Update now</button></form>
   {% else %}
-    <a class="btn primary" href="/admin/settings#integrations">Set up one-click updates</a>
+    <a class="btn primary" href="/admin/settings?tab=integrations">Set up one-click updates</a>
   {% endif %}
   </div>
   {% if !update.webhook %}
@@ -37,7 +37,7 @@
     <ul>
       <li><b>Coolify:</b> open the resource and choose <b>Redeploy</b> (image <code>ghcr.io/aka-nahal/mesic:stable</code>).</li>
       <li><b>Docker Compose:</b> run <code>docker compose pull &amp;&amp; docker compose up -d</code>.</li>
-      <li><b>One click:</b> add the deploy webhook URL and API token under <a href="/admin/settings#integrations">Settings, Integrations</a> to turn on <b>Update now</b>.</li>
+      <li><b>One click:</b> add the deploy webhook URL and API token under <a href="/admin/settings?tab=integrations">Settings, Integrations</a> to turn on <b>Update now</b>.</li>
     </ul>
   </details>
   {% endif %}
