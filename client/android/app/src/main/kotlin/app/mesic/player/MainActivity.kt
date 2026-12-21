@@ -2,6 +2,7 @@ package app.mesic.player
 
 import android.Manifest
 import android.content.ContentUris
+import android.content.Context
 import android.content.pm.PackageManager
 import android.os.BatteryManager
 import android.os.Build
@@ -64,6 +65,19 @@ class MainActivity : AudioServiceActivity() {
                             WidgetState.publish(app, WidgetState.fromMap(m))
                             result.success(null)
                         }
+                    }
+                    else -> result.notImplemented()
+                }
+            }
+        // The flash pulsing with the beat (lib/core/lights/flash_lights.dart). One per process:
+        // it outlives this activity during background playback, like the engine.
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "mesic/torch")
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "levels" -> result.success(torch(app).levels)
+                    "set" -> {
+                        torch(app).set((call.arguments as? Number)?.toInt() ?: 0)
+                        result.success(null)
                     }
                     else -> result.notImplemented()
                 }
@@ -192,5 +206,11 @@ class MainActivity : AudioServiceActivity() {
 
     companion object {
         private const val AUDIO_PERMISSION_REQUEST = 4207
+
+        @Volatile
+        private var torchLight: TorchLight? = null
+
+        private fun torch(context: Context): TorchLight =
+            torchLight ?: synchronized(this) { torchLight ?: TorchLight(context).also { torchLight = it } }
     }
 }

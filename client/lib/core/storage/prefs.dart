@@ -59,6 +59,9 @@ abstract final class PrefKeys {
   /// Full screen & visualizer: `{on, style, accent, calm, osFullscreen}` (JSON).
   static const visualizer = 'mesic.visualizer.settings';
 
+  /// Android: the camera flash pulses on the beat (bool, core/lights/flash_lights.dart).
+  static const flash = 'mesic.lights.flash';
+
   /// Desktop window: close to tray, mini player on top (core/platform/desktop_window.dart).
   static const desktopWindow = 'mesic.desktop.window';
   static const discord = 'mesic.discord';
