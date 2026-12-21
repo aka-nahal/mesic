@@ -1,0 +1,70 @@
+{% extends "admin/base.html" %}
+{% block title %}Duplicates{% endblock %}
+{% block content %}
+<div class="page-header">
+  <div>
+    <p class="eyebrow">Library</p>
+    <h1>Duplicates</h1>
+    <p class="page-desc">Songs that are in the library more than once: same artist and title, and lengths within a few seconds. The best copy is kept; the others are ticked for removal. Removed files go to the trash, and their likes, ratings, plays and playlist entries move to the copy that stays.</p>
+  </div>
+  <div class="page-actions">
+    <nav class="segmented" aria-label="Match">
+      <a href="/admin/duplicates"{% if !same_album %} aria-current="page"{% endif %}>Any album</a>
+      <a href="/admin/duplicates?scope=album"{% if same_album %} aria-current="page"{% endif %}>Same album only</a>
+    </nav>
+  </div>
+</div>
+
+<div class="stats ppl-4">
+  <div class="stat"><div class="stat-label"><span class="stat-icon"><span class="i i-copy" aria-hidden="true"></span></span>Songs with copies</div><div class="stat-value">{{ total_groups }}</div><div class="stat-sub">{% if shown < total_groups %}first {{ shown }} listed{% else %}checked just now{% endif %}</div></div>
+  <div class="stat"><div class="stat-label"><span class="stat-icon"><span class="i i-note" aria-hidden="true"></span></span>Extra copies</div><div class="stat-value">{{ extra }}</div><div class="stat-sub">beyond one of each</div></div>
+  <div class="stat"><div class="stat-label"><span class="stat-icon"><span class="i i-disk" aria-hidden="true"></span></span>Space to free</div><div class="stat-value">{{ reclaim }}</div><div class="stat-sub">keeping the best copies</div></div>
+</div>
+
+{% if read_only > 0 %}<div class="callout warn small"><span class="callout-icon" aria-hidden="true"></span><div><strong class="callout-title">Read-only music folder</strong><p>{{ read_only }} {% if read_only == 1 %}copy is{% else %}copies are{% endif %} in the music folder, which is mounted read-only. Mount <code>/music</code> without <code>:ro</code> to remove them here.</p></div></div>{% endif %}
+
+{% if groups.is_empty() %}
+<div class="empty-state">
+  <div class="empty-icon"><span class="i i-check" aria-hidden="true"></span></div>
+  <p class="empty-title">No duplicates</p>
+  <p class="empty-text">Every song is in the library once{% if same_album %} per album{% endif %}. New uploads and scans are checked whenever you open this page.</p>
+  {% if same_album %}<div class="cluster"><a class="btn" href="/admin/duplicates">Check across albums</a></div>{% endif %}
+</div>
+{% else %}
+<form method="post" action="/admin/duplicates" data-dups data-confirm="Move the selected copies to the trash? Their likes, plays and playlist entries move to the copy that stays." data-confirm-title="Remove duplicates" data-confirm-ok="Move to trash">
+<input type="hidden" name="scope" value="{% if same_album %}album{% endif %}">
+<div class="ppl-toolbar">
+  <span class="muted small" data-dup-count aria-live="polite"></span>
+  <button class="danger" type="submit"><span class="i i-trash" aria-hidden="true"></span>Remove selected</button>
+</div>
+{% for g in groups %}
+<div class="panel section dup-group" data-dup-group>
+  <div class="panel-head"><div><h2>{{ g.rows[0].title }}</h2><p>{{ g.rows[0].artist }} · {{ g.n }} copies</p></div></div>
+  <table class="responsive">
+  <thead><tr>
+    <th class="cb" scope="col" data-label=""><span class="sr-only">Remove</span></th>
+    <th scope="col">Album</th>
+    <th scope="col">Quality</th>
+    <th scope="col" class="num">Length</th>
+    <th scope="col" class="num">Size</th>
+    <th scope="col" class="num">Plays · likes · playlists</th>
+    <th scope="col">File</th>
+  </tr></thead>
+  <tbody>
+  {% for r in g.rows %}<tr>
+    <td class="cb">{% if r.removable %}<input type="checkbox" name="id" value="{{ r.id }}"{% if !r.keep %} checked{% endif %} aria-label="Remove the copy on {{ r.album }}">{% else %}<span class="i i-lock" title="Read-only" aria-label="Read-only"></span>{% endif %}</td>
+    <td data-label="Album"><a href="/admin/library/album/{{ r.album_id }}">{{ r.album }}</a>{% if r.keep %} <span class="badge ok">best</span>{% endif %}</td>
+    <td data-label="Quality"><a href="/admin/library/track/{{ r.id }}">{{ r.quality }}</a></td>
+    <td data-label="Length" class="num">{{ r.duration }}</td>
+    <td data-label="Size" class="num">{{ r.size }}</td>
+    <td data-label="Plays · likes · playlists" class="num muted">{{ r.plays }} · {{ r.likes }} · {{ r.playlists }}</td>
+    <td data-label="File" class="small muted truncate" title="{{ r.path }}">{% if let Some(h) = r.folder %}<a href="{{ h }}">{{ r.path }}</a>{% else %}{{ r.path }}{% endif %}</td>
+  </tr>
+  {% endfor %}
+  </tbody>
+  </table>
+</div>
+{% endfor %}
+</form>
+{% endif %}
+{% endblock %}

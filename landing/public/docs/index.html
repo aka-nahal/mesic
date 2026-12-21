@@ -148,6 +148,7 @@ ADMIN_USER=admin ADMIN_PASSWORD=change-me docker compose up -d</code></pre>
       <h2>File manager</h2>
       <p>The <b>Files</b> page browses three folders: Uploads (<code>DATA_DIR/uploads</code>), the music folder (<code>MUSIC_DIR</code>) and the Trash (<code>DATA_DIR/trash</code>). It creates folders, renames, and moves, copies or deletes several items at once. Moves and renames keep library tracks with their likes, plays and playlists. Copies become new tracks. Existing files are never overwritten.</p>
       <p>Deleted items go to the Trash (one folder per delete). To restore an item, move it back. The Trash is never scanned. If <code>/music</code> is mounted with <code>:ro</code>, the music folder shows a read-only badge: you can browse it and copy files from it, but you can’t change it.</p>
+      <p>The <b>Duplicates</b> page finds songs that are in the library more than once: same artist and title (ignoring case, punctuation and <code>feat.</code> credits) and lengths within 3 seconds, on any album or only the same album. The best copy (lossless first, then the highest bitrate) is kept and the others are ticked. Removing them moves the files to the Trash, and their likes, ratings, plays and playlist entries go to the copy that stays.</p>
       <figure class="doc-shot"><img src="/img/docs/admin-files.webp" width="1440" height="900" alt="The admin file manager on the music folder, with Uploads and Trash tabs" loading="lazy"></figure>
     </section>
 

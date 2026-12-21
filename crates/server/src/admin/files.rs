@@ -922,7 +922,6 @@ async fn transfer(
     items: &[&str],
     dest: &str,
 ) -> Result<Done, FsError> {
-    let cfg = st.config.clone();
     if items.is_empty() {
         return Err(bad("select at least one file or folder"));
     }
@@ -930,6 +929,48 @@ async fn transfer(
         .iter()
         .map(|i| item_rel(path, i))
         .collect::<Result<Vec<_>, _>>()?;
+    transfer_rels(st, op, root, rels, dest).await
+}
+
+/// Moves the library files at `paths` (absolute, inside uploads or MUSIC_DIR) to the trash,
+/// one trash batch per root; their tracks leave the library. Refuses the lot when one path is
+/// outside the scanned roots or on a read-only root. Returns how many files were moved.
+pub(crate) async fn trash_library_files(st: &AppState, paths: &[String]) -> Result<usize, FsError> {
+    let mut by_root: Vec<(Root, Vec<String>)> = Vec::new();
+    for p in paths {
+        let (root, rel) = library_rel(&st.config, p)
+            .ok_or_else(|| bad("a file is outside the library folders"))?;
+        need_writable(&st.config, root)?;
+        match by_root.iter_mut().find(|(r, _)| *r == root) {
+            Some((_, v)) => v.push(rel),
+            None => by_root.push((root, vec![rel])),
+        }
+    }
+    let mut n = 0;
+    for (root, rels) in by_root {
+        n += rels.len();
+        transfer_rels(st, "delete", root, rels, "").await?;
+    }
+    Ok(n)
+}
+
+/// Absolute library path -> (root, relative path), for files under uploads or MUSIC_DIR.
+pub(crate) fn library_rel(cfg: &Config, path: &str) -> Option<(Root, String)> {
+    let p = Path::new(path);
+    [Root::Uploads, Root::Music].into_iter().find_map(|root| {
+        let rel = p.strip_prefix(root.path(cfg)).ok()?.to_str()?;
+        (!rel.is_empty() && split_rel(rel).is_ok()).then(|| (root, rel.to_string()))
+    })
+}
+
+async fn transfer_rels(
+    st: &AppState,
+    op: &str,
+    root: Root,
+    rels: Vec<String>,
+    dest: &str,
+) -> Result<Done, FsError> {
+    let cfg = st.config.clone();
     let permanent = op == "delete" && root == Root::Trash;
     if op != "copy" {
         need_writable(&cfg, root)?;

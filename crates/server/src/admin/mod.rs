@@ -18,6 +18,7 @@ use mesic_core::Role;
 use serde::Deserialize;
 use sha2::Sha256;
 
+mod duplicates;
 mod files;
 mod library;
 mod live;
@@ -28,6 +29,8 @@ mod setup;
 mod system;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_duplicates;
 #[cfg(test)]
 mod tests_files;
 #[cfg(test)]
@@ -69,6 +72,10 @@ pub fn router() -> Router<AppState> {
         )
         .route("/admin/scan/events", get(overview::scan_events))
         .route("/admin/files", get(files::index).post(files::action))
+        .route(
+            "/admin/duplicates",
+            get(duplicates::page).post(duplicates::remove),
+        )
         .route("/admin/meta/track/{id}", get(meta::track))
         .route("/admin/meta/track/{id}/apply", post(meta::apply_track))
         .route("/admin/meta/album/{id}", get(meta::album))
@@ -190,6 +197,7 @@ const NAV: &[(&str, &str, &str, &str)] = &[
     ("/admin/library", "Library", "library", "Library"),
     ("/admin/upload", "Upload", "upload", "Library"),
     ("/admin/files", "Files", "files", "Library"),
+    ("/admin/duplicates", "Duplicates", "duplicates", "Library"),
     ("/admin/scan", "Scan", "scan", "Library"),
     ("/admin/analysis", "Analysis", "analysis", "Library"),
     ("/admin/users", "Users", "users", "Listeners"),

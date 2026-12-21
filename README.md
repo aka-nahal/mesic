@@ -195,6 +195,12 @@ Deleted items go to the Trash (one folder per delete). To restore an item, move 
 Trash is never scanned. If `/music` is mounted with `:ro`, the music folder shows a read-only
 badge: you can browse it and copy files from it, but you can't change it.
 
+The **Duplicates** page finds songs that are in the library more than once: same artist and
+title (ignoring case, punctuation and `feat.` credits) and lengths within 3 seconds, on any album
+or only the same album. The best copy (lossless first, then the highest bitrate) is kept and the
+others are ticked. Removing them moves the files to the Trash, and their likes, ratings, plays and
+playlist entries go to the copy that stays.
+
 ![Look up online for one track: candidates from MusicBrainz, iTunes and Deezer, ranked by match, and the changes field by field](landing/public/img/docs/admin-lookup.webp)
 
 **Look up online** (on a track page, an album page, or selected tracks in the Library's

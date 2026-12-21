@@ -257,6 +257,7 @@ body.app::before {
 .nav a[href="/admin/library"]::before { -webkit-mask-image: var(--i-library); mask-image: var(--i-library); }
 .nav a[href="/admin/upload"]::before { -webkit-mask-image: var(--i-upload); mask-image: var(--i-upload); }
 .nav a[href="/admin/files"]::before { -webkit-mask-image: var(--i-files); mask-image: var(--i-files); }
+.nav a[href="/admin/duplicates"]::before { -webkit-mask-image: var(--i-copy); mask-image: var(--i-copy); }
 .nav a[href="/admin/scan"]::before { -webkit-mask-image: var(--i-scan); mask-image: var(--i-scan); }
 .nav a[href="/admin/users"]::before { -webkit-mask-image: var(--i-users); mask-image: var(--i-users); }
 .nav a[href="/admin/stats"]::before { -webkit-mask-image: var(--i-stats); mask-image: var(--i-stats); }

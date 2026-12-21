@@ -1541,3 +1541,31 @@
   }
 })();
 // === pages: system (end) ===
+
+// === pages: duplicates ===
+(function () {
+  "use strict";
+  var doc = document;
+  var form = doc.querySelector("form[data-dups]");
+  if (!form) return;
+  var count = form.querySelector("[data-dup-count]");
+  var submit = form.querySelector("button[type=submit]");
+  function sync() {
+    var n = form.querySelectorAll("input[name=id]:checked").length;
+    count.textContent = n === 1 ? "1 copy selected" : n + " copies selected";
+    submit.disabled = n === 0;
+  }
+  // A song can't lose every copy: ticking the last one unticks it again.
+  form.addEventListener("change", function (e) {
+    var box = e.target;
+    if (box.name !== "id") return;
+    var g = box.closest("[data-dup-group]");
+    if (box.checked && g && !g.querySelector("input[name=id]:not(:checked)") && !g.querySelector(".i-lock")) {
+      box.checked = false;
+      if (window.Mesic) window.Mesic.toast("Keep at least one copy of each song.", "info");
+    }
+    sync();
+  });
+  sync();
+})();
+// === pages: duplicates (end) ===
