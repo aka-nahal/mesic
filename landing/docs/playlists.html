@@ -1,0 +1,81 @@
+<!--
+title: Playlists & discovery
+description: Playlists, collaborative and smart playlists, likes and ratings, radio, autoplay, Daily Mixes, Discover Weekly, history and Wrapped in Mesic.
+-->
+    <section id="playlists">
+      <p class="eyebrow eyebrow-pink">/ Listen /</p>
+      <h1>Playlists &amp; discovery</h1>
+      <p class="doc-lead">Your likes, playlists and listening history belong to your account and follow you to every device. Mesic uses them, and how each song sounds, to suggest more.</p>
+    </section>
+
+    <section id="likes">
+      <h2>Likes and ratings</h2>
+      <ul class="doc-list" role="list">
+        <li><b>Like</b> a song with the heart on any song, the player, full screen, a widget or a media control (<kbd>Ctrl</kbd> <kbd>L</kbd> in the app). Liked songs make up <b>Liked Songs</b> in your library.</li>
+        <li><b>Rate</b> a song 1 to 5 stars from the Now playing menu. Choosing the same rating again clears it. Ratings are for you: smart playlists and Subsonic apps use them.</li>
+      </ul>
+    </section>
+
+    <section id="make-playlist">
+      <h2>Playlists</h2>
+      <ol class="doc-steps" role="list">
+        <li><p>Click <b>New playlist</b> in your library and give it a name and, if you like, a description.</p></li>
+        <li><p>Add songs with <b>Add to playlist…</b> in any song’s menu, or select several songs and add them at once.</p></li>
+        <li><p>Open the playlist to reorder or remove songs (<b>Edit songs</b> in the app).</p></li>
+      </ol>
+      <p><b>Edit details</b> changes the name, description and cover. The cover is a mosaic of the songs until you choose an image (JPEG, PNG or WebP, up to 5 MB).</p>
+      <h3>Collaborative playlists</h3>
+      <p>Turn on <b>Collaborative</b> in Edit details, then open <b>Collaborators</b> and add people by username. Collaborators can add, remove and reorder songs. The owner can remove anyone; a collaborator can leave.</p>
+      <h3>Smart shuffle</h3>
+      <p>The <b>Smart shuffle</b> switch on a playlist mixes songs you might like into the order: one suggestion after every three playlist songs. <b>Reshuffle</b> makes a new order. The switch is remembered per playlist.</p>
+    </section>
+
+    <section id="smart-playlists">
+      <h2>Smart playlists</h2>
+      <p>A smart playlist fills itself from your library by rules, and keeps up as music is added and as you listen. Create one with <b>Smart playlist</b> (<b>New smart playlist</b> in the app); change it later with <b>Edit rules</b>.</p>
+      <ul class="doc-list" role="list">
+        <li><b>Match</b> all rules or any rule. Up to 20 rules.</li>
+        <li><b>Sort</b> by date added, title, artist, album, year, play count, last played, rating or random, ascending or descending.</li>
+        <li><b>Limit</b> the number of songs, 1 to 5000 (500 by default).</li>
+      </ul>
+      <div class="doc-table" tabindex="0" role="region" aria-label="Smart playlist rules">
+        <table>
+          <thead><tr><th>Field</th><th>Conditions</th></tr></thead>
+          <tbody>
+            <tr><td>Genre, Artist, Album, Title</td><td>contains, is, is not</td></tr>
+            <tr><td>Year, Play count, Rating (0–5)</td><td>=, ≠, &gt;, &lt;, between</td></tr>
+            <tr><td>Added, Last played</td><td>in the last … days, not in the last … days</td></tr>
+            <tr><td>Liked</td><td>is yes / no</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <h3>Examples</h3>
+      <ul class="doc-list" role="list">
+        <li><b>New this month</b>: Added in the last 30 days, sorted by date added, descending.</li>
+        <li><b>Heavy rotation</b>: Play count &gt; 10, Last played in the last 30 days, sorted by play count.</li>
+        <li><b>Rediscover</b>: Liked is yes, Last played not in the last 180 days, sorted randomly, limit 50.</li>
+        <li><b>90s rock</b>: Genre contains “rock”, Year between 1990 and 1999.</li>
+      </ul>
+    </section>
+
+    <section id="mixes">
+      <h2>Radio and mixes</h2>
+      <p>The server listens to every song once in the background to learn how it sounds. Suggestions combine that with tags (same artist, genre, era, album), what people on your server play together, and your own likes, plays and skips. Songs you skip early more often than you finish are never suggested to you. Until a song has been analysed it is matched by tags and listening alone.</p>
+      <ul class="doc-list" role="list">
+        <li><b>Radio</b>: <b>Start radio</b> on a song, album or artist plays an endless station of similar music.</li>
+        <li><b>Autoplay</b>: when your queue runs out, similar songs keep playing, skipping anything you played in the last three hours. Turn it off in Settings.</li>
+        <li><b>Daily Mix 1–6</b>: your songs of the last 90 days and your likes, grouped by sound, each filled out with similar songs you haven’t played. 30 songs each, new every day.</li>
+        <li><b>Discover Weekly</b>: 30 songs you’ve never or hardly played, closest to your taste. Fresh every Monday. It appears once you’ve listened to some music.</li>
+      </ul>
+      <p>Mixes are under <b>Made for you</b> on Home. Admins can tune how radio weighs sound, artist, genre and the rest on the admin <a href="/docs/admin/#analysis">Analysis</a> page.</p>
+    </section>
+
+    <section id="history">
+      <h2>History</h2>
+      <p><b>History</b> lists every play from all your devices, newest first, grouped by day, with how long you listened, the device, and <b>Skipped</b> for skips. Plays count for recommendations, smart playlists, Wrapped, your friends’ activity and scrobbling.</p>
+    </section>
+
+    <section id="wrapped">
+      <h2>Wrapped</h2>
+      <p><b>Wrapped</b> sums up your listening for a whole year (any of the last six) or any month so far: minutes listened, plays, days with music, different songs and artists, your top artists, top songs (with <b>Play your top songs</b>) and top genres. Plays count only songs you didn’t skip; minutes count everything you listened to. In the app each card can be saved as an image to share.</p>
+    </section>

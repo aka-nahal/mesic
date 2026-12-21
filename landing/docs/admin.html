@@ -1,0 +1,141 @@
+<!--
+title: Admin panel
+description: A guide to every page of the Mesic admin panel: dashboard, library, upload, files, duplicates, scan, analysis, users, stats, playlists, share links, group sessions, transcodes, settings and logs.
+-->
+    <section id="admin">
+      <p class="eyebrow eyebrow-pink">/ Manage /</p>
+      <h1>Admin panel</h1>
+      <p class="doc-lead">Open <code>/admin</code> on your server and sign in with an admin account. Listeners can’t sign in here. Changes apply at once; nothing needs a restart.</p>
+      <figure class="doc-shot"><img src="/img/docs/admin-dashboard.webp" width="1440" height="900" alt="The Mesic admin dashboard: library totals, listening activity, live streams and background jobs"></figure>
+    </section>
+
+    <section id="getting-around">
+      <h2>Getting around</h2>
+      <ul class="doc-list" role="list">
+        <li>The sidebar groups the pages into <b>Library</b> (Library, Upload, Files, Duplicates, Scan, Analysis), <b>Listeners</b> (Users, Stats, Playlists, Share links, Group sessions) and <b>System</b> (Transcodes, Settings, Logs).</li>
+        <li><kbd>Ctrl</kbd> <kbd>K</kbd> (or <kbd>/</kbd>) opens <b>Jump to</b>: type part of a page name, or an action such as “Start a library scan”, “Run the setup wizard”, a colour theme or “Log out”. It finds pages and actions, not songs.</li>
+        <li>The top bar shows when the last scan finished, a <b>Scan library</b> button and the <b>Colour theme</b> menu (System, Light, Dark).</li>
+        <li>An admin session lasts 7 days.</li>
+      </ul>
+    </section>
+
+    <section id="dashboard">
+      <h2>Dashboard</h2>
+      <ul class="doc-list" role="list">
+        <li><b>Tiles</b>: tracks (and how many were added this week), albums and artists, listeners active this week, and plays in the last 24 hours.</li>
+        <li><b>Listening activity</b> for the last 14 days, <b>Recent plays</b>, <b>Recently added</b> albums, and a <b>Library breakdown</b> by format and top genres (with a link to tracks that have no genre).</li>
+        <li><b>Right now</b>: songs streaming at this moment, group sessions, and the state of audio analysis and transcoding.</li>
+        <li><b>Library scan</b> progress, <b>Storage</b> (music, transcode cache, other files and free space on the data disk; red at 90 % full) and <b>Server</b> version.</li>
+        <li>An <b>Update available</b> banner when a new release is out (see <a href="/docs/maintenance/#update-server">Updating the server</a>), and the <a href="/docs/first-steps/#checklist">Getting started</a> checklist on a new server.</li>
+      </ul>
+    </section>
+
+    <section id="admin-library">
+      <h2>Library</h2>
+      <p>Browse <b>Artists</b>, <b>Albums</b>, <b>Tracks</b> and <b>Missing metadata</b>, with sorting, a format filter and a search box that searches as you type. Artist pages list their albums and tracks; album pages show year, genre, size and formats, with <b>Look up album online</b> and <b>Open folder</b> (in Files), and warn when the cover, year or genre is missing.</p>
+      <p>A track page is where tags are edited (see <a href="/docs/library/#edit-tags">Editing tags</a>), with the file’s facts (format, length, size, bitrate, sample rate, channels), its path, <b>Look up online</b> and buttons for the previous and next track of the album.</p>
+      <figure class="doc-shot"><img src="/img/docs/admin-library.webp" width="1440" height="660" alt="An album in the admin library: cover, tracks, and per-track tag editing and online lookup" loading="lazy"></figure>
+    </section>
+
+    <section id="admin-upload">
+      <h2>Upload, Files and Duplicates</h2>
+      <ul class="doc-list" role="list">
+        <li><b>Upload</b> adds music from your browser, sorted by tags into the Uploads folder. See <a href="/docs/library/#uploads">Uploading in the browser</a>.</li>
+        <li><b>Files</b> browses, renames, moves, copies and deletes in Uploads, the music folder and the Trash. See <a href="/docs/library/#file-manager">The file manager</a>.</li>
+        <li><b>Duplicates</b> finds songs that are in the library twice and removes the extra copies. See <a href="/docs/library/#duplicates">Finding duplicates</a>.</li>
+      </ul>
+    </section>
+
+    <section id="scan">
+      <h2>Scan</h2>
+      <p><b>Start scan</b> and live progress (files checked, added, updated, removed), what’s in the library, the scanned folders with their status, recently added tracks and <b>Skipped files</b> (files the scanner couldn’t read; they are retried when they change). If the music folder is missing, a warning says so, and its tracks stay in the library until it’s back.</p>
+    </section>
+
+    <section id="analysis">
+      <h2>Analysis</h2>
+      <p>Mesic listens to every track once to learn how it sounds; radio, autoplay, Daily Mixes, Discover Weekly and smart shuffle use this. The page shows progress (analysed, remaining, unreadable), with <b>Check for new tracks</b>, <b>Pause</b>/<b>Resume</b> and <b>Number of workers</b> (1 to 8). It runs at the lowest CPU and disk priority and carries on after a restart. While paused, radio uses tags only.</p>
+      <p><b>Unreadable tracks</b> lists failures, marked “temporary, retried” or “file problem”, with <b>Retry failed</b>.</p>
+      <h3>Recommendations</h3>
+      <p><b>Autoplay on by default</b> (on) sets the starting choice for listeners. <b>Radio mix weights</b> (0 to 5 each) tune how suggestions are picked:</p>
+      <div class="doc-table" tabindex="0" role="region" aria-label="Radio weights">
+        <table>
+          <thead><tr><th>Weight</th><th>Default</th><th>Favours</th></tr></thead>
+          <tbody>
+            <tr><td>Sound</td><td>1.0</td><td>Songs that sound alike</td></tr>
+            <tr><td>Same artist</td><td>0.3</td><td>The same artist</td></tr>
+            <tr><td>Same genre</td><td>0.45</td><td>The same genre</td></tr>
+            <tr><td>Close year</td><td>0.15</td><td>Songs within 10 years</td></tr>
+            <tr><td>Same album</td><td>0.05</td><td>The same album</td></tr>
+            <tr><td>Co-listens</td><td>0.3</td><td>Songs people play close together</td></tr>
+            <tr><td>Liked</td><td>0.15</td><td>Songs the listener liked</td></tr>
+            <tr><td>Plays</td><td>0.05</td><td>Songs played often (a bonus in radio, a penalty in Discover Weekly)</td></tr>
+            <tr><td>Skips</td><td>0.6</td><td>Penalty for songs the listener skips</td></tr>
+            <tr><td>Not analysed yet</td><td>0.2</td><td>Penalty for songs without analysis</td></tr>
+            <tr><td>Randomness</td><td>0.05</td><td>Variety</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p><b>Save recommendation settings</b> applies them to the next radio or mix; <b>Reset weights to defaults</b> puts them back.</p>
+    </section>
+
+    <section id="users">
+      <h2>Users</h2>
+      <p>All accounts, with role, status, last activity, plays, devices and Subsonic access, a search box and filters (Admins, Active, Suspended). <b>New user</b> makes an account (see <a href="/docs/first-steps/#users">Make accounts for your listeners</a>). Each row’s menu has quick actions; <b>Manage</b> opens the user:</p>
+      <ul class="doc-list" role="list">
+        <li><b>Listening</b>: plays, minutes, skip rate, the last 30 days, top artists and tracks, and playlists.</li>
+        <li><b>Devices</b>: every device the user signed in on, with last seen and last check-in. <b>Revoke</b> signs a device out; its downloads lock at the next check-in.</li>
+        <li><b>Access</b>:
+          <ul class="doc-list" role="list">
+            <li><b>Subsonic app password</b>: <b>Generate</b> (shown once), or choose one (8 to 128 characters), or clear it.</li>
+            <li><b>Password</b>: set a new one or <b>Generate one</b>. This signs the user out everywhere.</li>
+            <li><b>Offline downloads</b>: turning it off locks the user’s downloads at their next check-in.</li>
+            <li><b>Sign out everywhere</b>: ends app, web player and admin sessions. Devices stay registered.</li>
+          </ul></li>
+        <li><b>Make admin</b> / <b>Make user</b>. Demoting an admin ends their sessions.</li>
+        <li><b>Suspend</b> blocks every sign-in and ends sessions without deleting anything; <b>Restore</b> undoes it. <b>Delete user</b> removes their playlists, likes, history and devices.</li>
+      </ul>
+      <p>You can’t change the role of, suspend or delete your own account.</p>
+    </section>
+
+    <section id="stats">
+      <h2>Stats</h2>
+      <p>Listening across the server for 7 days, 30 days, 90 days or a year: plays and skips, listening time, active listeners, skip rate, share of the library played, plays per day, top tracks and artists, time of day, and a table per listener. Times are in UTC.</p>
+    </section>
+
+    <section id="admin-playlists">
+      <h2>Playlists</h2>
+      <p>Every playlist on the server, private, public, collaborative and smart, with owner, songs, length and last change. Listeners make and edit playlists in the apps; here you can only <b>Delete</b> one.</p>
+    </section>
+
+    <section id="shares">
+      <h2>Share links</h2>
+      <p>Every share link listeners have made: what it shares, who made it, the link, when it expires and how often it was opened. <b>Revoke</b> stops a link at once; <b>Remove expired</b> clears out old ones.</p>
+    </section>
+
+    <section id="groups">
+      <h2>Group sessions</h2>
+      <p>Live group sessions, refreshed every few seconds: code, mode (Jam or Listen together), what’s playing, members, how long it has run and when it ends. <b>End session</b> stops one. Limits and guest access are under Settings → General.</p>
+    </section>
+
+    <section id="transcodes">
+      <h2>Transcodes</h2>
+      <p>The background encoder: worker state, queue with an estimate, builds in the last hour and cache size, progress per tier, cache use on the data disk, and the most recent builds.</p>
+      <ul class="doc-list" role="list">
+        <li><b>Pause</b>/<b>Resume</b> the background builds. Songs played at a tier that isn’t built are still encoded on the spot.</li>
+        <li><b>Clear tier</b> deletes one tier’s copies (a pre-built tier is queued again).</li>
+        <li><b>Retry failed builds</b>, and <b>Rebuild everything…</b>, which deletes every copy and starts over.</li>
+        <li><b>Choose tiers</b> opens Settings → Streaming.</li>
+      </ul>
+      <p>If songs are waiting and nothing finished in 10 minutes, a warning says the encoder seems stuck; check the Logs.</p>
+    </section>
+
+    <section id="admin-settings">
+      <h2>Settings</h2>
+      <p>Four tabs: <b>General</b> (download expiry, online lyrics and metadata, group sessions), <b>Streaming</b> (pre-built tiers, original streaming), <b>Integrations</b> (Last.fm, Coolify webhook) and <b>Updates</b>. Every setting is described in <a href="/docs/configuration/#settings">Configuration → Admin settings</a>.</p>
+      <figure class="doc-shot"><img src="/img/docs/admin-settings.webp" width="1440" height="900" alt="Admin settings, Integrations: Last.fm keys and the Coolify deploy webhook" loading="lazy"></figure>
+    </section>
+
+    <section id="logs">
+      <h2>Logs</h2>
+      <p>The last 500 log lines, newest first, following live. Filter by level (All, Info+, Warnings, Errors), search, <b>Pause</b>/<b>Follow</b>, <b>Wrap</b>, <b>Copy</b> and <b>Download</b>. The page keeps lines in memory only, so they reset on restart; the full log is in <code>docker logs</code>.</p>
+    </section>

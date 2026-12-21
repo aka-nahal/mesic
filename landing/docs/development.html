@@ -1,0 +1,65 @@
+<!--
+title: Development
+description: Building and testing Mesic from source: the Rust server, the SvelteKit web player, the Flutter app, test tools, the docs site and the release process.
+-->
+    <section id="development">
+      <p class="eyebrow eyebrow-pink">/ Reference /</p>
+      <h1>Development</h1>
+      <p class="doc-lead">Mesic is open source under the MIT licence. The repository holds the server, the web player, the app and this website.</p>
+      <div class="doc-table" tabindex="0" role="region" aria-label="Repository layout">
+        <table>
+          <thead><tr><th>Folder</th><th>What it is</th></tr></thead>
+          <tbody>
+            <tr><td><code>crates/server</code></td><td>The server (Rust, axum, SQLite via sqlx). Admin panel templates in <code>templates/admin</code>.</td></tr>
+            <tr><td><code>crates/core</code></td><td>Types shared by the server and the OpenAPI spec.</td></tr>
+            <tr><td><code>app</code></td><td>The web player (SvelteKit), embedded into the server binary at build time.</td></tr>
+            <tr><td><code>client</code></td><td>The Mesic app (Flutter) for Android, Linux, Windows and macOS.</td></tr>
+            <tr><td><code>deploy</code></td><td>Dockerfile, Compose file and the deploy guide.</td></tr>
+            <tr><td><code>landing</code></td><td>This website and docs (static files on Cloudflare).</td></tr>
+            <tr><td><code>scripts</code></td><td>Test-library generator and a Subsonic smoke test.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="build">
+      <h2>Build and test</h2>
+      <h3>Server</h3>
+<pre><code>(cd app &amp;&amp; npm ci &amp;&amp; npm run build)          # the server embeds app/build
+cargo test --workspace
+cargo clippy --workspace --all-targets -- -D warnings
+MUSIC_DIR=/tmp/lib DATA_DIR=/tmp/mesic-data cargo run -p mesic-server</code></pre>
+      <p>The server needs <code>ffmpeg</code> on the <code>PATH</code>.</p>
+      <h3>Web player</h3>
+<pre><code>cd app
+npm ci
+npm run check &amp;&amp; npm test &amp;&amp; npm run build</code></pre>
+      <h3>App</h3>
+<pre><code>cd client
+flutter pub get
+flutter analyze &amp;&amp; flutter test
+flutter run -d linux          # or windows, macos, an Android device</code></pre>
+      <p>The app needs Flutter 3.50.2. Release builds for every platform run in CI (<code>.github/workflows/app.yml</code>).</p>
+      <h3>Test data</h3>
+<pre><code>bash scripts/gen-test-library.sh /tmp/lib 120     # 120 tagged files in 5 formats
+python3 scripts/subsonic-smoke.py --url http://127.0.0.1:8080 --user admin --password secret
+# (pip install py-opensonic)</code></pre>
+    </section>
+
+    <section id="docs-site">
+      <h2>The website and these docs</h2>
+      <p>The site in <code>landing/public</code> is plain static files. Docs pages are written in <code>landing/docs/&lt;page&gt;.html</code> and wrapped in the shared header, sidebar and footer by a small script; the output in <code>landing/public/docs</code> is committed, so there is no build step on deploy.</p>
+<pre><code>python3 landing/scripts/build-docs.py     # after editing landing/docs/*.html
+python3 -m http.server -d landing/public  # preview at http://localhost:8000/docs/</code></pre>
+      <p>The script also checks that every link between docs pages points at a page and section that exist. Pushing to <code>main</code> deploys the site.</p>
+    </section>
+
+    <section id="releasing">
+      <h2>Releasing</h2>
+      <ol class="doc-steps" role="list">
+        <li><p>Bump the version in <code>Cargo.toml</code> (workspace), <code>app/package.json</code> (<code>npm version X.Y.Z --no-git-tag-version</code>) and <code>client/pubspec.yaml</code> (and its build number), then <code>cargo update -w</code>.</p></li>
+        <li><p>Commit as “Release X.Y.Z”, tag <code>vX.Y.Z</code> and push both: <code>git push origin main vX.Y.Z</code>.</p></li>
+        <li><p>CI publishes the image (<code>X.Y.Z</code>, <code>X.Y</code>, <code>stable</code>) and the “Mesic vX.Y.Z” release with <code>mesic-android.apk</code>, <code>mesic-android.aab</code>, <code>mesic-linux-x64.tar.gz</code>, <code>mesic-linux-amd64.deb</code>, <code>mesic-windows-x64.zip</code> and <code>mesic-macos.dmg</code>. The release stays a draft until all six are attached.</p></li>
+      </ol>
+      <p>Repository secrets: <code>ANDROID_KEYSTORE</code> (base64), <code>ANDROID_KEYSTORE_PASSWORD</code>, <code>ANDROID_KEY_ALIAS</code>, <code>ANDROID_KEY_PASSWORD</code>. Android only installs an update signed with the same keystore, so back it up. The Windows and macOS builds are not code-signed.</p>
+    </section>

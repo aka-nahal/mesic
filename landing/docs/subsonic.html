@@ -1,0 +1,53 @@
+<!--
+title: Subsonic apps
+description: Connecting Symfonium, Feishin, Tempo and other Subsonic or OpenSubsonic apps to Mesic: app passwords, settings, and which features are supported.
+-->
+    <section id="subsonic">
+      <p class="eyebrow eyebrow-pink">/ Reference /</p>
+      <h1>Subsonic apps</h1>
+      <p class="doc-lead">Mesic speaks the Subsonic API (version 1.16.1) with OpenSubsonic extensions at <code>/rest</code>, so the many apps built for Subsonic and Navidrome servers work with it: Symfonium, Feishin, Tempo, Sonixd, play:Sub, Substreamer and others.</p>
+    </section>
+
+    <section id="app-password">
+      <h2>Get a Subsonic app password</h2>
+      <p>Most Subsonic apps sign in with a “token”, which needs a password the server can read. Mesic never stores your real password that way, so these apps use a separate <b>Subsonic app password</b>.</p>
+      <ul class="doc-list" role="list">
+        <li><b>Admins</b>: admin panel → Users → the user → Access → <b>Subsonic app password</b> → <b>Generate</b>, or choose one (8 to 128 characters). The setup wizard can make one for your own account.</li>
+        <li><b>Through the API</b>: <code>POST /api/v1/me/subsonic-password</code> with your app sign-in token makes a random one (or sets the <code>password</code> you send); <code>DELETE</code> turns it off.</li>
+      </ul>
+      <p>The password is shown once. It is stored encrypted, with a key derived from <code>JWT_SECRET</code>: if you change that key, set new app passwords.</p>
+    </section>
+
+    <section id="connect-subsonic">
+      <h2>Connect an app</h2>
+      <ol class="doc-steps" role="list">
+        <li><p>Add a server of type <b>Subsonic</b>, <b>OpenSubsonic</b> or <b>Navidrome</b> (whichever the app offers).</p></li>
+        <li><p>Server address: the same one you use for Mesic, e.g. <code>https://music.example.com</code> (no <code>/rest</code>).</p></li>
+        <li><p>Username: your Mesic username. Password: your Subsonic app password.</p></li>
+      </ol>
+      <p>Apps that send the password in plain form (“legacy authentication”) also work with your normal account password, but the app password is safer. API-key sign-in (OpenSubsonic <code>apiKey</code>) uses the app password too.</p>
+      <h3>Streaming quality</h3>
+      <p>The app’s bitrate limit picks a Mesic tier: up to 96 kbps gives Low, up to 160 Normal, above that High. Choosing “original”/“raw” streams the source file only when the admin has allowed original streaming. Downloads in Subsonic apps always get the original file.</p>
+    </section>
+
+    <section id="supported">
+      <h2>What works</h2>
+      <div class="doc-table" tabindex="0" role="region" aria-label="Subsonic support">
+        <table>
+          <thead><tr><th>Feature</th><th>Support</th></tr></thead>
+          <tbody>
+            <tr><td>Browsing artists, albums, folders, genres, album lists, random and top songs</td><td>Yes</td></tr>
+            <tr><td>Search (<code>search3</code>)</td><td>Yes</td></tr>
+            <tr><td>Streaming, downloads, cover art</td><td>Yes</td></tr>
+            <tr><td>Playlists: create, edit, delete, make public</td><td>Yes</td></tr>
+            <tr><td>Star / unstar</td><td>Yes: starred songs are your Mesic likes; starred albums and artists are saved</td></tr>
+            <tr><td>Scrobble (plays)</td><td>Yes, into your Mesic history (and on to ListenBrainz/Last.fm)</td></tr>
+            <tr><td>Lyrics (incl. OpenSubsonic synced lyrics)</td><td>Yes</td></tr>
+            <tr><td>Scan status, start a scan</td><td>Yes</td></tr>
+            <tr><td>Now playing, artist/album info, similar songs, bookmarks, play queue, shares, podcasts, internet radio</td><td>Answer empty</td></tr>
+            <tr><td>Ratings (<code>setRating</code>), saving the play queue, jukebox, chat, user management</td><td>Not supported</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>Mesic features such as group sessions, Connect, mixes and encrypted downloads are only in the Mesic app.</p>
+    </section>

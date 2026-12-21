@@ -1,0 +1,84 @@
+<!--
+title: Security & privacy
+description: How Mesic protects accounts and music: passwords, sessions and tokens, signed stream links, devices and revocation, rate limits, and what the server sends to outside services.
+-->
+    <section id="security">
+      <p class="eyebrow eyebrow-pink">/ Reference /</p>
+      <h1>Security &amp; privacy</h1>
+      <p class="doc-lead">Your music and listening history stay on your server. This page explains how accounts and streams are protected, and lists every outside service Mesic can talk to.</p>
+    </section>
+
+    <section id="accounts">
+      <h2>Accounts and passwords</h2>
+      <ul class="doc-list" role="list">
+        <li>There is no public sign-up; only admins create accounts. There are two roles: <b>admin</b> and <b>user</b> (listener).</li>
+        <li>Passwords are stored as argon2id hashes. Sign-in takes the same time whether or not the username exists.</li>
+        <li>Changing a password signs that account out of every app and browser.</li>
+        <li>Too many attempts are refused for a minute: 10 per username and 30 per IP address a minute (10 a minute for failed Subsonic sign-ins).</li>
+        <li><b>Suspend</b> blocks an account at once without deleting anything.</li>
+      </ul>
+    </section>
+
+    <section id="sessions">
+      <h2>Sessions and tokens</h2>
+      <div class="doc-table" tabindex="0" role="region" aria-label="Sessions">
+        <table>
+          <thead><tr><th>Used by</th><th>How</th><th>Lasts</th></tr></thead>
+          <tbody>
+            <tr><td>Mesic app, scripts</td><td>Access token (Bearer) + refresh token</td><td>15 minutes; refresh token 30 days, replaced on every use</td></tr>
+            <tr><td>Web player</td><td>Cookie, for <code>/api/v1</code> only</td><td>30 days</td></tr>
+            <tr><td>Admin panel</td><td>Separate cookie, admins only</td><td>7 days</td></tr>
+            <tr><td>Subsonic apps</td><td>Username + Subsonic app password (or account password, sent plain)</td><td>Until the app password is changed</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <ul class="doc-list" role="list">
+        <li>The web player and admin cookies can’t be used for each other, and the player cookie can’t reach admin endpoints.</li>
+        <li>Cookies are <code>SameSite=Strict</code>, and every change request must come from the server’s own address. They’re marked <code>Secure</code> on https.</li>
+        <li>If a refresh token is used twice (a sign it was copied), that whole login is signed out.</li>
+        <li>Admin pages and the web player send a strict Content Security Policy and can’t be framed by other sites.</li>
+      </ul>
+    </section>
+
+    <section id="streams">
+      <h2>Signed stream links</h2>
+      <p>Songs are only served through links signed by the server for one song and one quality, valid for 10 minutes. A link that leaks stops working shortly after. Share links (<code>/s/…</code>) are different: they are public on purpose, can be revoked any time, and only stream at Normal quality in the browser.</p>
+    </section>
+
+    <section id="devices">
+      <h2>Devices and downloads</h2>
+      <ul class="doc-list" role="list">
+        <li>Every app sign-in registers a device. Admins see each user’s devices and can <b>Revoke</b> one, which signs it out at once (live connections are re-checked within a minute).</li>
+        <li>Offline downloads are encrypted with a per-device key and lock when the device is revoked, when downloads are turned off for the user, or when the device hasn’t checked in within the download expiry (30 days by default). See <a href="/docs/offline/#check-in">Check-ins and locked downloads</a>.</li>
+      </ul>
+    </section>
+
+    <section id="hardening">
+      <h2>Running it safely</h2>
+      <ul class="doc-list" role="list">
+        <li>Use HTTPS for anything outside your home network, and set <code>PUBLIC_URL</code> to the https address.</li>
+        <li>Expose port 8080 only through your proxy, and have the proxy overwrite <code>X-Forwarded-Proto</code>.</li>
+        <li>Set a long admin password and remove <code>ADMIN_PASSWORD</code> from the environment once the account exists.</li>
+        <li>Mount the music folder <code>:ro</code> if you don’t need to manage files from the admin panel.</li>
+        <li>The container runs as an unprivileged user (uid 65532) on a minimal base image. Decoding files for analysis happens in separate, low-priority, limited processes.</li>
+        <li>Keep the server updated and back up the database (<a href="/docs/maintenance/">Updates &amp; backups</a>).</li>
+      </ul>
+    </section>
+
+    <section id="outside-services">
+      <h2>What leaves your server</h2>
+      <p>Mesic works without the internet. These are the only outside requests it can make, and what they contain:</p>
+      <div class="doc-table" tabindex="0" role="region" aria-label="Outside services">
+        <table>
+          <thead><tr><th>Service</th><th>When</th><th>Sent</th><th>Turn off</th></tr></thead>
+          <tbody>
+            <tr><td>LRCLIB</td><td>A song without synced lyrics is opened</td><td>Title, artist, album, length</td><td>Settings → <b>Look up lyrics online</b></td></tr>
+            <tr><td>MusicBrainz, Cover Art Archive, iTunes, Deezer</td><td>An admin clicks <b>Look up online</b></td><td>Title, artist, album</td><td>Settings → <b>Look up tags and covers online</b></td></tr>
+            <tr><td>GitHub</td><td>Once a day</td><td>Nothing: it fetches the latest release number</td><td>Settings → <b>Check for new releases daily</b></td></tr>
+            <tr><td>GHCR, your deploy webhook</td><td><b>Update now</b> or automatic updates</td><td>The version being installed</td><td>Don’t set the webhook</td></tr>
+            <tr><td>ListenBrainz, Last.fm</td><td>A listener links their account</td><td>That listener’s plays</td><td>The listener unlinks</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>The apps contact your server, plus LRCLIB for the lyrics of songs on the device itself, GitHub for desktop update checks, Discord on your computer when you turn on the Discord status, and the light devices you set up. The apps have no analytics, ads or crash reporting. Nothing is sent to the Mesic developers. See also the <a href="https://github.com/aka-nahal/mesic/blob/main/PRIVACY.md" rel="noopener">privacy policy</a>.</p>
+    </section>

@@ -1,0 +1,82 @@
+<!--
+title: Friends & listening together
+description: Friends and listening activity, group sessions in Mesic (Listen together and Jam), Connect, share links, scrobbling to ListenBrainz and Last.fm, and Discord.
+-->
+    <section id="social">
+      <p class="eyebrow eyebrow-pink">/ Listen /</p>
+      <h1>Friends &amp; listening together</h1>
+      <p class="doc-lead">Everyone on your server can be friends, see what each other plays (if they choose to), listen to the same song at the same second, and share music with people who have no account.</p>
+    </section>
+
+    <section id="friends">
+      <h2>Friends</h2>
+      <ol class="doc-steps" role="list">
+        <li><p>Open <b>Friends</b> and add someone on your server by their username. They get a request to <b>Accept</b> or <b>Decline</b>; you can <b>Cancel</b> it while it waits.</p></li>
+        <li><p>Once you’re friends, turn on <b>Share what I’m playing</b> (Settings → Friends &amp; privacy). Both of you need it on to see each other: it’s off by default, and nobody sees your listening unless you share yours too.</p></li>
+        <li><p>Friends who share show up under <b>Listening now</b> and <b>Recently</b> (the last 15 minutes). <b>Play along</b> starts the same song at the same point on your device.</p></li>
+      </ol>
+      <p><b>Remove friend</b> (or <b>Unfriend</b> on the web) ends it. After a declined request, you can ask again after a week.</p>
+    </section>
+
+    <section id="group-sessions">
+      <h2>Group sessions</h2>
+      <p>A group session is a shared queue for up to five people (your admin can set fewer). They are in the Mesic app.</p>
+      <ol class="doc-steps" role="list">
+        <li><p>Open <b>Group session</b> and <b>Start a session</b>, or choose <b>Start group session</b> on a song or a friend.</p></li>
+        <li><p>Pick <b>how you listen</b>:</p>
+          <ul class="doc-list" role="list">
+            <li><b>Listen together</b>: everyone hears it on their own device, in sync, wherever they are.</li>
+            <li><b>Jam</b>: music plays on your device (say, the living-room speaker) and friends add to the queue from theirs.</li>
+          </ul></li>
+        <li><p>Pick <b>who decides</b>:</p>
+          <ul class="doc-list" role="list">
+            <li><b>Party</b>: everyone can do everything.</li>
+            <li><b>Democratic</b> (default): skips, pauses and reordering go to a vote of more than half; up to 10 queued songs each.</li>
+            <li><b>Host controls</b>: only the host skips, reorders and pauses; up to 5 queued songs each.</li>
+          </ul></li>
+        <li><p>Invite people with <b>Invite friends</b>, or <b>Copy invite link</b> (<code>https://&lt;server&gt;/join/CODE</code>). Others can also type the six-character code under <b>Join with a code</b>.</p></li>
+      </ol>
+      <p>In the session: the queue (with votes on songs), <b>People</b>, <b>Chat</b> and emoji reactions. The host can <b>Make host</b>, <b>Remove from session</b>, change <b>Songs per person in the queue</b>, turn on <b>Fair queue</b> (takes turns between people), allow <b>Guests can control playback</b>, <b>Lock session</b> and <b>End session for everyone</b>. Someone who loses connection keeps their place for a minute.</p>
+      <p>When it ends, <b>Session over</b> shows who added what and what played, with <b>Save as playlist</b>. Sessions also end by themselves after the admin’s time limit (8 hours by default).</p>
+      <h3>Guests</h3>
+      <p>If the admin turns on <b>Let guests join without an account</b>, people without an account can open an invite link and <b>Join as guest</b>. Guests can listen along but can’t control playback (unless the host allows it) or see the library.</p>
+      <h3>Staying in sync</h3>
+      <p>The server tells every device when to start each song, slightly ahead, in a shared clock. Bluetooth speakers and headphones add their own delay, usually 150–300 ms. To correct it, open Settings → Playback → <b>Output latency</b> and <b>Calibrate: tap on the beat</b>: after four count-in clicks, tap on every click, then <b>Use N ms</b>. A session also has <b>Speaker delay</b> for the device you’re on.</p>
+    </section>
+
+    <section id="connect">
+      <h2>Connect</h2>
+      <p>Connect controls playback on your other devices. The devices button on the player opens <b>Listen on</b>, listing your devices that are online now. Pick one to move what’s playing there (it continues at the same point), then control it from where you are: play, pause, skip, seek and volume. While another device plays, the player says <b>Playing on &lt;device&gt;</b>. Connect is in the Mesic app.</p>
+    </section>
+
+    <section id="share-links">
+      <h2>Share links</h2>
+      <p><b>Share</b> on a song, album or playlist makes a public link (<code>https://&lt;server&gt;/s/…</code>) and copies it. Anyone with the link can see the cover and songs and listen in their browser at Normal quality, with no account. The links don’t download files.</p>
+      <ul class="doc-list" role="list">
+        <li>A playlist link stops working when its creator loses access to the playlist.</li>
+        <li>In the app, Settings → Friends &amp; privacy → <b>Share links</b> lists your links with <b>Copy link</b> and <b>Delete link</b>.</li>
+        <li>Admins see every link, with views and expiry, on the admin <a href="/docs/admin/#shares">Share links</a> page, and can revoke any.</li>
+        <li>Set <code>PUBLIC_URL</code> on the server so links use your public address.</li>
+      </ul>
+    </section>
+
+    <section id="scrobbling">
+      <h2>Scrobbling</h2>
+      <p>Your server sends what you play to ListenBrainz or Last.fm, from every device, even when a device was offline at the time. A play counts when the song is at least 30 seconds long and you listened to half of it or four minutes, whichever comes first.</p>
+      <h3>ListenBrainz</h3>
+      <ol class="doc-steps" role="list">
+        <li><p>Copy your user token from <a href="https://listenbrainz.org/settings/" rel="noopener">listenbrainz.org/settings</a>.</p></li>
+        <li><p>Paste it under Settings → Friends &amp; privacy → <b>ListenBrainz</b> (app) or Settings → Scrobbling (web), and save. Clear it to unlink.</p></li>
+      </ol>
+      <h3>Last.fm</h3>
+      <ol class="doc-steps" role="list">
+        <li><p>Your admin adds a Last.fm API key and shared secret under admin Settings → Integrations (once per server).</p></li>
+        <li><p>In the app, Settings → Friends &amp; privacy → <b>Last.fm</b> → <b>Connect</b>, and approve Mesic on last.fm. You’re sent back to the app.</p></li>
+      </ol>
+      <p>Plays that can’t be sent are retried later. Last.fm refuses plays older than 14 days.</p>
+    </section>
+
+    <section id="discord">
+      <h2>Discord</h2>
+      <p>On desktop, Settings → Playback → <b>Show what I’m listening to</b> shows the song on your Discord profile while the Discord desktop app runs. <b>Show cover art</b> needs your server on a public https address. See <a href="/docs/apps/#desktop">Desktop extras</a>.</p>
+    </section>

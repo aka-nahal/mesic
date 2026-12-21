@@ -1,0 +1,138 @@
+<!--
+title: Install the server
+description: Run the Mesic server with Docker Compose, Coolify or from source, put it behind a reverse proxy and sign in for the first time.
+-->
+    <section id="install">
+      <p class="eyebrow eyebrow-pink">/ Get started /</p>
+      <h1>Install the server</h1>
+      <p class="doc-lead">Mesic is one container: the <code>mesic-server</code> binary plus a small audio-only ffmpeg. It needs two folders, your music and a data folder, and one port.</p>
+      <ul class="doc-facts" role="list">
+        <li><b>Image</b> <code>ghcr.io/aka-nahal/mesic:stable</code>, amd64 and arm64.</li>
+        <li><b>Port</b> 8080 inside the container: the admin panel, web player and APIs.</li>
+        <li><b>Folders</b> <code>/music</code> (your library) and <code>/data</code> (database, covers, transcodes).</li>
+      </ul>
+    </section>
+
+    <section id="requirements">
+      <h2>What you need</h2>
+      <ul class="doc-list" role="list">
+        <li>A machine with Docker: a home server, a NAS, a small VPS or a Raspberry Pi 4/5 (arm64). The server idles at about 17 MB of RAM; encoding a song briefly uses one CPU core.</li>
+        <li>Your music as files: <code>mp3</code>, <code>flac</code>, <code>m4a</code>/<code>mp4</code> (AAC or ALAC), <code>aac</code>, <code>ogg</code> (Vorbis or Opus), <code>opus</code> or <code>wav</code>.</li>
+        <li>Disk space for the data folder. Pre-built Normal-quality copies take about 1.2 MB per minute of music (roughly 20 % of a FLAC library). See <a href="/docs/configuration/#transcoding">Transcoding</a>.</li>
+        <li>For listening away from home: a domain name and HTTPS, usually through a reverse proxy (below) or a tunnel.</li>
+      </ul>
+    </section>
+
+    <section id="docker">
+      <h2>Docker Compose <span class="doc-tag">recommended</span></h2>
+      <ol class="doc-steps" role="list">
+        <li><p>Get the compose file. Clone the repository, or download <a href="https://github.com/aka-nahal/mesic/blob/main/deploy/docker-compose.yml" rel="noopener">deploy/docker-compose.yml</a> into an empty folder.</p>
+<pre><code>git clone https://github.com/aka-nahal/mesic.git
+cd mesic/deploy</code></pre></li>
+        <li><p>Put your music in <code>deploy/music</code>, or point <code>MUSIC_HOST_DIR</code> at the folder where it already is.</p></li>
+        <li><p>Create a <code>.env</code> file next to the compose file:</p>
+<pre><code>ADMIN_USER=admin
+ADMIN_PASSWORD=choose-a-long-password
+PUBLIC_URL=https://music.example.com   # leave empty while you only use it at home
+MUSIC_HOST_DIR=/srv/music              # optional, default ./music
+HOST_PORT=8080                         # optional</code></pre></li>
+        <li><p>Start it with the published image:</p>
+<pre><code>docker compose pull
+docker compose up -d</code></pre>
+          <p>(<code>docker compose up -d --build</code> builds the image from the repository instead.)</p></li>
+        <li><p>Open <code>http://&lt;server&gt;:8080/admin</code> and sign in with <code>ADMIN_USER</code> and <code>ADMIN_PASSWORD</code>. The setup wizard takes it from there: see <a href="/docs/first-steps/">First steps</a>.</p></li>
+      </ol>
+      <div class="doc-note"><p><b>No password set?</b> If <code>ADMIN_PASSWORD</code> is empty on the first start, Mesic makes a random one and prints it once in the container log (<code>docker compose logs mesic</code>). It is not shown in the admin panel’s log viewer.</p><p><code>ADMIN_USER</code> and <code>ADMIN_PASSWORD</code> are only read while there are no users. Change the password later in the admin panel, then remove the variable.</p></div>
+      <p>The compose file mounts the music folder read-write, so the file manager, upload, duplicate finder and tag editor can change it. Add <code>:ro</code> to the volume to lock it: everything still plays, and tag edits are kept in the database instead of the files.</p>
+    </section>
+
+    <section id="docker-run">
+      <h2>Plain <code>docker run</code></h2>
+<pre><code>docker run -d --name mesic --restart unless-stopped \
+  -p 8080:8080 \
+  -v /srv/music:/music \
+  -v mesic-data:/data \
+  -e ADMIN_PASSWORD=choose-a-long-password \
+  -e PUBLIC_URL=https://music.example.com \
+  ghcr.io/aka-nahal/mesic:stable</code></pre>
+      <p>The container runs as uid/gid 65532. The music folder must be readable by that user (and writable if you want to manage files from the admin panel).</p>
+    </section>
+
+    <section id="image-tags">
+      <h2>Image tags</h2>
+      <div class="doc-table" tabindex="0" role="region" aria-label="Image tags">
+        <table>
+          <thead><tr><th>Tag</th><th>What it is</th><th>Platforms</th></tr></thead>
+          <tbody>
+            <tr><td><code>stable</code></td><td>The newest release. Use this: a redeploy, or <b>Update now</b> in the admin panel, moves you to the next release.</td><td>amd64, arm64</td></tr>
+            <tr><td><code>X.Y.Z</code>, <code>X.Y</code></td><td>A fixed release, for pinning.</td><td>amd64, arm64</td></tr>
+            <tr><td><code>latest</code>, <code>sha-&lt;short&gt;</code></td><td>Every push to <code>main</code>: newest code, not a release.</td><td>amd64</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="coolify">
+      <h2>Coolify</h2>
+      <p>Pick one of three ways:</p>
+      <ol class="doc-steps" role="list">
+        <li><p><b>Prebuilt image</b> (fastest; recommended). New resource → <b>Docker Image</b> → <code>ghcr.io/aka-nahal/mesic:stable</code>. Ports Exposes <code>8080</code>.</p></li>
+        <li><p><b>Dockerfile</b>. New resource → your fork of the repository → Build Pack <b>Dockerfile</b>, Base Directory <code>/</code>, Dockerfile Location <code>/deploy/Dockerfile</code>. Ports Exposes <code>8080</code>. Your server compiles Rust, which takes a while.</p></li>
+        <li><p><b>Docker Compose</b>. Build Pack <b>Docker Compose</b>, Base Directory <code>/</code>, Docker Compose Location <code>/deploy/docker-compose.yml</code>. Coolify lists the <code>${VAR}</code> entries as environment variables.</p></li>
+      </ol>
+      <p>For the first two, add <b>Persistent Storage</b>: <code>/music</code> for your library and a named volume at <code>/data</code>. Set the domain to port 8080 and set <code>PUBLIC_URL</code> to the same address. The image has its own health check (<code>mesic-server healthcheck</code>, which calls <code>GET /health</code>), and Coolify uses it.</p>
+      <p>To update from the admin panel with one click, add Coolify’s deploy webhook: see <a href="/docs/maintenance/#update-server">Updating the server</a>. For nightly database snapshots, add a scheduled task: see <a href="/docs/maintenance/#backups">Backups</a>.</p>
+    </section>
+
+    <section id="reverse-proxy">
+      <h2>Reverse proxy and HTTPS</h2>
+      <p>To listen outside your home network, put Mesic behind a proxy that terminates TLS (Coolify/Traefik, Caddy, nginx) and expose port 8080 only through it.</p>
+      <ul class="doc-list" role="list">
+        <li>Set <code>PUBLIC_URL</code> to the external address, for example <code>https://music.example.com</code>. It is used in share links and stream links, and an <code>https://</code> value marks the sign-in cookies <code>Secure</code>. A wrong value, such as <code>http://localhost:8080</code>, breaks links for every client; leave it empty rather than guessing.</li>
+        <li>Have the proxy <b>overwrite</b> <code>X-Forwarded-Proto</code>, not pass it through: Mesic trusts it to decide whether the connection is secure.</li>
+        <li>Allow WebSocket upgrades on <code>/api/v1/ws</code>. Connect, group sessions and live friend activity use it.</li>
+        <li>Don’t cache <code>/api/</code> or <code>/rest/</code> responses at the proxy, and allow long requests and large bodies on <code>/admin/upload</code> (uploads can be up to 500 MB).</li>
+      </ul>
+      <h3>Caddy</h3>
+<pre><code>music.example.com {
+    reverse_proxy 127.0.0.1:8080
+}</code></pre>
+      <p>Caddy gets the certificate, handles WebSockets and sets <code>X-Forwarded-Proto</code> itself.</p>
+      <h3>nginx</h3>
+<pre><code>server {
+    listen 443 ssl;
+    server_name music.example.com;
+    # ssl_certificate ...; ssl_certificate_key ...;
+    client_max_body_size 512m;
+
+    location / {
+        proxy_pass http://127.0.0.1:8080;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_read_timeout 1h;
+        proxy_buffering off;
+    }
+}</code></pre>
+    </section>
+
+    <section id="from-source">
+      <h2>From source</h2>
+      <p>You need a recent stable Rust toolchain and <code>ffmpeg</code> on your <code>PATH</code> (or <code>FFMPEG_PATH</code>). The web player is built with Node.</p>
+<pre><code>git clone https://github.com/aka-nahal/mesic.git
+cd mesic
+(cd app &amp;&amp; npm ci &amp;&amp; npm run build)      # web player
+MUSIC_DIR=~/Music DATA_DIR=~/.local/share/mesic \
+  cargo run -p mesic-server --release</code></pre>
+      <p><code>DATA_DIR</code> must not be inside <code>MUSIC_DIR</code>: the server refuses to start, because it would scan its own transcodes.</p>
+    </section>
+
+    <section id="next">
+      <h2>Next</h2>
+      <div class="doc-cards">
+        <a href="/docs/first-steps/"><b>First steps</b><span>The setup wizard, your first scan, adding listeners and installing the apps.</span></a>
+        <a href="/docs/configuration/"><b>Configuration</b><span>Every environment variable and admin setting.</span></a>
+      </div>
+    </section>

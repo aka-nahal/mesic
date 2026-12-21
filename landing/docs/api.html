@@ -1,0 +1,91 @@
+<!--
+title: APIs
+description: The Mesic JSON API at /api/v1 with OpenAPI docs, signing in with tokens, signed stream links, the WebSocket, share links, the Subsonic API and the health endpoint.
+-->
+    <section id="api">
+      <p class="eyebrow eyebrow-pink">/ Reference /</p>
+      <h1>APIs</h1>
+      <p class="doc-lead">Everything the Mesic apps do goes through a documented JSON API, so you can script your server or build your own client.</p>
+      <div class="doc-table" tabindex="0" role="region" aria-label="Endpoints">
+        <table>
+          <thead><tr><th>Path</th><th>What it is</th></tr></thead>
+          <tbody>
+            <tr><td><code>/api/v1/…</code></td><td>The JSON API used by the Mesic app and web player.</td></tr>
+            <tr><td><code>/api/docs</code></td><td>Interactive reference for it; the OpenAPI spec is at <code>/api/docs/openapi.json</code>.</td></tr>
+            <tr><td><code>/api/v1/ws</code></td><td>WebSocket for Connect, group sessions and live updates.</td></tr>
+            <tr><td><code>/rest/…</code></td><td>The Subsonic / OpenSubsonic API (see <a href="/docs/subsonic/">Subsonic apps</a>).</td></tr>
+            <tr><td><code>/s/{token}</code></td><td>Public share-link pages.</td></tr>
+            <tr><td><code>/join/{code}</code></td><td>Group session invite page.</td></tr>
+            <tr><td><code>/health</code></td><td>Returns <code>ok</code> when the server is up; for monitoring.</td></tr>
+            <tr><td><code>/api/v1/version</code></td><td>The server’s version and build.</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>The full list of endpoints, with request and response shapes, is on your own server at <code>/api/docs</code>. This page covers the parts you need to get started.</p>
+    </section>
+
+    <section id="auth">
+      <h2>Signing in</h2>
+      <p>Exchange a username and password for a token pair:</p>
+<pre><code>curl -s https://music.example.com/api/v1/auth/login \
+  -H 'Content-Type: application/json' \
+  -d '{"username":"alice","password":"…","device_name":"my-script"}'
+# → {"access_token":"…","refresh_token":"…", …}</code></pre>
+      <ul class="doc-list" role="list">
+        <li>Send the access token as <code>Authorization: Bearer &lt;access_token&gt;</code>. It lasts 15 minutes.</li>
+        <li>Get a new pair with <code>POST /api/v1/auth/refresh</code> and <code>{"refresh_token":"…"}</code>. Refresh tokens last 30 days and are replaced each time they’re used; reusing an old one signs that login out entirely.</li>
+        <li><code>POST /api/v1/auth/logout</code> with the refresh token ends the login.</li>
+        <li>Each login registers a device (named by <code>device_name</code>), which admins see and can revoke.</li>
+      </ul>
+      <p>Login attempts are limited to 10 a minute per username and 30 per IP address.</p>
+    </section>
+
+    <section id="examples">
+      <h2>Examples</h2>
+<pre><code>TOKEN=…   # access_token from /auth/login
+H="Authorization: Bearer $TOKEN"
+S=https://music.example.com/api/v1
+
+curl -s -H "$H" "$S/me"                          # who am I
+curl -s -H "$H" "$S/search?q=daft+punk"          # search
+curl -s -H "$H" "$S/albums/42"                   # an album with its tracks
+curl -s -H "$H" -X PUT "$S/tracks/1234/like"     # like a song (DELETE unlikes)
+curl -s -H "$H" "$S/me/wrapped?year=2026"        # Wrapped
+curl -s -H "$H" -X POST "$S/admin/scan"          # start a scan (admins)</code></pre>
+      <p>Query parameters and bodies for each endpoint are in <code>/api/docs</code>.</p>
+    </section>
+
+    <section id="streaming-api">
+      <h2>Streaming</h2>
+      <p>Audio is never served at a guessable address. Ask for a signed link, then play it:</p>
+<pre><code>curl -s -H "$H" "$S/tracks/1234/stream-url?tier=normal"
+# → {"url":"/api/v1/stream/1234?…","expires_at":…,"tier":"normal","codec":"AAC",…}</code></pre>
+      <ul class="doc-list" role="list">
+        <li><code>tier</code> is <code>low</code>, <code>normal</code> (default), <code>high</code> or <code>original</code> (only when the admin allows it).</li>
+        <li>The link works without a token for 10 minutes, supports HTTP range requests, and is cached by players.</li>
+        <li>When <code>PUBLIC_URL</code> is set the link is absolute.</li>
+      </ul>
+    </section>
+
+    <section id="websocket">
+      <h2>WebSocket</h2>
+      <p>Connect to <code>wss://&lt;server&gt;/api/v1/ws?token=&lt;access_token&gt;</code> (or send the token as a Bearer header). It carries Connect (your devices and remote commands), group sessions (queue, playback clock, chat) and live updates such as friend requests. The server pings every 15 seconds and closes connections idle for 45. Messages are JSON; their shapes are in the server source (<code>crates/server/src/ws</code>).</p>
+    </section>
+
+    <section id="areas">
+      <h2>What’s in the API</h2>
+      <div class="doc-table" tabindex="0" role="region" aria-label="API areas">
+        <table>
+          <thead><tr><th>Area</th><th>Endpoints</th></tr></thead>
+          <tbody>
+            <tr><td>Library</td><td><code>/artists</code>, <code>/albums</code>, <code>/tracks/{id}</code>, <code>/covers/{id}</code>, <code>/search</code>, <code>/search/lyrics</code>, <code>/home</code></td></tr>
+            <tr><td>You</td><td><code>/me</code>, <code>/me/liked</code>, <code>/me/albums</code>, <code>/me/artists</code>, <code>/me/history</code>, <code>/me/wrapped</code>, <code>/me/privacy</code>, <code>/me/scrobble</code>, <code>/me/subsonic-password</code></td></tr>
+            <tr><td>Playback</td><td><code>/tracks/{id}/stream-url</code>, <code>/plays</code>, <code>/tracks/{id}/lyrics</code>, <code>/tracks/{id}/spectrum</code>, <code>/tracks/{id}/like</code>, <code>/tracks/{id}/rating</code></td></tr>
+            <tr><td>Playlists</td><td><code>/playlists</code> (tracks, reorder, cover, collaborators, smart shuffle), <code>/playlist-folders</code></td></tr>
+            <tr><td>Discovery</td><td><code>/mixes</code>, <code>/mixes/discover-weekly</code>, <code>/radio</code>, <code>/autoplay</code></td></tr>
+            <tr><td>Social</td><td><code>/friends</code>, <code>/friends/requests</code>, <code>/friends/activity</code>, <code>/shares</code>, <code>/group</code></td></tr>
+            <tr><td>Devices</td><td><code>/devices</code>, <code>/devices/checkin</code></td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>

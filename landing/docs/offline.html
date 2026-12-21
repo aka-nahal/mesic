@@ -1,0 +1,74 @@
+<!--
+title: Offline & downloads
+description: Encrypted offline downloads in the Mesic app: what to download, quality, storage, Liked Songs and recently played, check-ins and locks, and playing music already on the device.
+-->
+    <section id="offline">
+      <p class="eyebrow eyebrow-pink">/ Listen /</p>
+      <h1>Offline &amp; downloads</h1>
+      <p class="doc-lead">The Mesic app keeps music on the device for planes, the underground and bad signal. Downloads are encrypted and stay tied to your account and device.</p>
+    </section>
+
+    <section id="download">
+      <h2>Downloading music</h2>
+      <ul class="doc-list" role="list">
+        <li>Albums, playlists and mixes have a round <b>download</b> button. A single song has <b>Download</b> in its menu.</li>
+        <li>While it works the button shows <b>Downloading N%</b>; its menu has <b>Pause</b>, <b>Resume</b>, <b>Try again</b>, <b>Download the rest</b> and <b>Open Downloads</b>. Once done, <b>Remove download</b>.</li>
+        <li>The <b>Downloads</b> page (in the sidebar on desktop) lists everything, with <b>Play all downloads</b>, <b>Shuffle downloads</b>, <b>Pause downloads</b> and <b>Retry failed</b>.</li>
+        <li>If songs are added to a downloaded album or playlist later, <b>Download the rest</b> fetches them.</li>
+      </ul>
+      <p>When the device is offline, a banner says so. Downloaded music still plays, and likes and plays are sent to the server when you’re back.</p>
+    </section>
+
+    <section id="download-settings">
+      <h2>Download settings</h2>
+      <p>Open them from the Downloads page, or Settings → <b>Downloads &amp; storage</b>.</p>
+      <div class="doc-table" tabindex="0" role="region" aria-label="Download settings">
+        <table>
+          <thead><tr><th>Setting</th><th>Default</th><th>What it does</th></tr></thead>
+          <tbody>
+            <tr><td><b>Quality</b></td><td>Normal</td><td>Low, Normal, High, or <b>Lossless / original</b> when your admin allows originals.</td></tr>
+            <tr><td><b>Download on Wi-Fi only</b></td><td>On</td><td>Waits for Wi-Fi before downloading.</td></tr>
+            <tr><td><b>Download Liked Songs</b></td><td>Off</td><td>Keeps every song you like downloaded, automatically.</td></tr>
+            <tr><td><b>Keep recently played</b></td><td>Off</td><td>Keeps songs you played lately, up to 512 MB to 10 GB (2 GB when turned on).</td></tr>
+            <tr><td><b>Parallel downloads</b></td><td>2</td><td>1 to 4 at once.</td></tr>
+            <tr><td><b>Storage limit</b></td><td>No limit</td><td>1 to 50 GB or a custom size. Past the limit, the oldest downloads are removed.</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p><b>Remove all downloads</b> frees the space at once.</p>
+    </section>
+
+    <section id="encryption">
+      <h2>How downloads are protected</h2>
+      <p>Downloaded songs are stored encrypted (AES-256-GCM) in the app’s own folder, not as music files. The key comes from your server at check-in and is kept in the system’s key store (Android Keystore, macOS Keychain, Secret Service on Linux, DPAPI on Windows). The app plays them through a small player-only server on the device that decrypts as it reads.</p>
+      <p>This stops downloads from being copied off and played elsewhere. It isn’t meant to stop someone with full control of the device.</p>
+    </section>
+
+    <section id="check-in">
+      <h2>Check-ins and locked downloads</h2>
+      <p>Each time the app reaches your server, it checks in. Downloads lock, but are not deleted, when:</p>
+      <div class="doc-table" tabindex="0" role="region" aria-label="Download locks">
+        <table>
+          <thead><tr><th>You see</th><th>Why</th><th>Fix</th></tr></thead>
+          <tbody>
+            <tr><td><b>Check-in needed</b></td><td>The device hasn’t reached the server within the <b>Download expiry</b> (30 days unless your admin changed it).</td><td>Connect to your server (<b>Connect now</b>).</td></tr>
+            <tr><td><b>This device’s clock went back</b></td><td>The clock moved back by more than a day.</td><td>Set the right time, then connect.</td></tr>
+            <tr><td><b>This device was signed out on the server</b></td><td>An admin revoked the device.</td><td>Sign in again. Removed devices download again.</td></tr>
+            <tr><td><b>Your session ended</b></td><td>Your sign-in expired or your password changed.</td><td>Sign in again.</td></tr>
+            <tr><td><b>Downloads are turned off</b></td><td>An admin turned off downloads for your account.</td><td>Ask your admin.</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>Signing out of the app deletes all downloads on the device.</p>
+    </section>
+
+    <section id="on-device">
+      <h2>Music on this device</h2>
+      <p><b>On this device</b> plays music files that are already on your phone or computer, signed in to a server or not.</p>
+      <ul class="doc-list" role="list">
+        <li><b>Android</b> asks for permission to read your music (<b>Allow access</b>) and lists it.</li>
+        <li><b>Desktop</b> scans your Music folder. <b>Add a folder</b> adds more; <b>Look for new music</b> scans again; <b>Stop scanning this folder</b> removes one. Dropping files or folders on the window adds them too.</li>
+        <li>Formats: MP3, FLAC, M4A, OGG, Opus and WAV, with covers and lyrics from their tags. For lyrics there’s also <b>Import lyrics file…</b> and <b>Find lyrics online</b>.</li>
+      </ul>
+      <p>Without a server at all, choose <b>Use without a server</b> on the sign-in screen (see <a href="/docs/apps/#sign-in">Signing in</a>).</p>
+    </section>

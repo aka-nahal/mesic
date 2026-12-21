@@ -1,0 +1,72 @@
+<!--
+title: Overview
+description: Guides for Mesic, your own music streaming service: install the server, use the apps and web player, manage your library and keep it running.
+-->
+    <section id="overview">
+      <p class="eyebrow eyebrow-pink">/ Docs /</p>
+      <h1>Mesic docs</h1>
+      <p class="doc-lead">Mesic is your own music streaming service. One small Rust server scans your music folder and streams it. You listen in the Mesic app (Android, Windows, macOS, Linux), in any browser, or in a Subsonic app you already use.</p>
+      <ul class="doc-facts" role="list">
+        <li><b>Small</b> About 17 MB of RAM at idle and a ~72 MB Docker image, ffmpeg included.</li>
+        <li><b>Instant play</b> Songs are encoded ahead of time, so pressing play only reads a file.</li>
+        <li><b>Private</b> Your files on your server. Stream links are signed and expire after 10 minutes.</li>
+      </ul>
+      <figure class="doc-shot"><img src="/img/docs/app-home.webp" width="1440" height="900" alt="The Mesic app on the desktop: home with shortcuts, new albums and Jump back in, a song playing"></figure>
+    </section>
+
+    <section id="quick-start">
+      <h2>Quick start</h2>
+      <ol class="doc-steps" role="list">
+        <li><p>Start the server with Docker, pointing it at your music:</p>
+<pre><code>docker run -d --name mesic -p 8080:8080 \
+  -v /path/to/music:/music -v mesic-data:/data \
+  -e ADMIN_PASSWORD=change-me \
+  ghcr.io/aka-nahal/mesic:stable</code></pre></li>
+        <li><p>Open <code>http://&lt;server&gt;:8080/admin</code>, sign in as <code>admin</code> and follow the setup wizard. It checks your music folder and runs the first scan.</p></li>
+        <li><p>Listen: open <code>http://&lt;server&gt;:8080/</code> in a browser, or install the app and type the same address.</p></li>
+      </ol>
+      <p>The full version, with Compose, Coolify and HTTPS, is in <a href="/docs/install/">Install the server</a>.</p>
+    </section>
+
+    <section id="how-it-fits">
+      <h2>How the pieces fit</h2>
+      <ul class="doc-list" role="list">
+        <li><b>The server</b> (<code>mesic-server</code>) indexes the music folder, keeps users, playlists and listening history in an SQLite database, encodes songs into quality tiers and serves everything over HTTP on one port.</li>
+        <li><b>The admin panel</b> at <code>/admin</code> is where admins add music, fix tags, manage users and settings. Listeners never need it.</li>
+        <li><b>The web player</b> at <code>/</code> is built into the server: home, search, library, playlists, lyrics, full screen, Wrapped and friends.</li>
+        <li><b>The Mesic app</b> adds offline downloads, group sessions, Connect (control playback on your other devices), desktop lyrics, Android widgets, lights and more.</li>
+        <li><b>Subsonic apps</b> such as Symfonium, Feishin and Tempo connect through the OpenSubsonic API at <code>/rest</code>.</li>
+      </ul>
+    </section>
+
+    <section id="guides">
+      <h2>Guides</h2>
+      <h3>Get started</h3>
+      <div class="doc-cards">
+        <a href="/docs/install/"><b>Install the server</b><span>Docker Compose, Coolify, from source, HTTPS and reverse proxies.</span></a>
+        <a href="/docs/first-steps/"><b>First steps</b><span>Setup wizard, first scan, accounts for your listeners, connecting apps.</span></a>
+      </div>
+      <h3>Listen</h3>
+      <div class="doc-cards">
+        <a href="/docs/apps/"><b>Mesic app</b><span>Sign in, playback, quality, lyrics, full screen, widgets, shortcuts and lights.</span></a>
+        <a href="/docs/web-player/"><b>Web player</b><span>Listening in a browser: pages, settings and keyboard shortcuts.</span></a>
+        <a href="/docs/offline/"><b>Offline &amp; downloads</b><span>Encrypted downloads, storage, check-ins, and music on the device.</span></a>
+        <a href="/docs/playlists/"><b>Playlists &amp; discovery</b><span>Playlists, smart playlists, likes, radio, mixes, history and Wrapped.</span></a>
+        <a href="/docs/social/"><b>Friends &amp; listening together</b><span>Friends, activity, group sessions, Connect, share links and scrobbling.</span></a>
+      </div>
+      <h3>Manage</h3>
+      <div class="doc-cards">
+        <a href="/docs/library/"><b>Your library</b><span>Folders, tags, covers, albums, uploads, lyrics, metadata lookup and duplicates.</span></a>
+        <a href="/docs/admin/"><b>Admin panel</b><span>Every page of the admin panel, from the dashboard to the logs.</span></a>
+        <a href="/docs/maintenance/"><b>Updates &amp; backups</b><span>One-click updates, app updates, snapshots and restoring.</span></a>
+      </div>
+      <h3>Reference</h3>
+      <div class="doc-cards">
+        <a href="/docs/configuration/"><b>Configuration</b><span>Environment variables, admin settings, quality tiers, the data folder.</span></a>
+        <a href="/docs/subsonic/"><b>Subsonic apps</b><span>Connecting Symfonium, Feishin, Tempo and others; what is supported.</span></a>
+        <a href="/docs/api/"><b>APIs</b><span>The JSON API, OpenAPI docs, WebSocket and share-link endpoints.</span></a>
+        <a href="/docs/security/"><b>Security &amp; privacy</b><span>Sign-in, tokens, signed links, devices and what leaves your server.</span></a>
+        <a href="/docs/troubleshooting/"><b>Troubleshooting</b><span>Common problems and how to fix them.</span></a>
+        <a href="/docs/development/"><b>Development</b><span>Building, testing and releasing Mesic.</span></a>
+      </div>
+    </section>

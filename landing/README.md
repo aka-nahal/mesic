@@ -4,12 +4,14 @@ A static site served by a Cloudflare Worker (Workers static assets, no server co
 
 ```
 landing/
+  docs/              docs page sources, one file per page (edit these)
+  scripts/build-docs.py  wraps them into public/docs/ (shared header, sidebar, footer)
   wrangler.toml      Worker config: serves ./public, 404.html for unknown paths, custom domain
   public/
     index.html       the page
     style.css        styles (desktop sizes are written against 1440px and scale with the window)
     main.js          motion (GSAP + ScrollTrigger + SplitText + Lenis) and tabs / rail state
-    docs/index.html  docs page at /docs/ (uses style.css, no motion scripts)
+    docs/            generated docs pages (/docs/, /docs/<page>/) and docs.js; see below
     404.html         not-found page (uses style.css)
     _headers         security and cache headers
     favicon.svg
@@ -27,6 +29,21 @@ npx wrangler dev --port 8790      # http://127.0.0.1:8790
 ```
 
 Any static server works too, e.g. `python3 -m http.server -d public`.
+
+## Docs
+
+The docs at `/docs/` are written in `docs/<page>.html`: a header comment with `title:` and
+`description:`, then `<section id="..."><h2>...</h2>...</section>` blocks. The page list and
+sidebar order are in `NAV` in `scripts/build-docs.py`. After editing, run
+
+```sh
+python3 landing/scripts/build-docs.py
+```
+
+and commit the regenerated `public/docs/`. The script fails on a page missing from `NAV`, a
+duplicate id, or a link to a docs page or section that doesn't exist. `public/docs/docs.js`
+highlights the current section and sends old one-page anchors (`/docs/#docker`...) to their
+new pages.
 
 ## Deploy
 

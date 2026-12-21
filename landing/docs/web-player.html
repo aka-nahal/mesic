@@ -1,0 +1,101 @@
+<!--
+title: Web player
+description: Listening to Mesic in a browser: signing in, home, search, library, the player, full screen, settings and keyboard shortcuts.
+-->
+    <section id="web-player">
+      <p class="eyebrow eyebrow-pink">/ Listen /</p>
+      <h1>Web player</h1>
+      <p class="doc-lead">Every Mesic server has a player built in. Open the server’s address in a browser, sign in, and listen: nothing to install, on a computer or a phone.</p>
+      <figure class="doc-shot"><img src="/img/docs/web-home.webp" width="1440" height="900" alt="The web player in a browser: home with greeting, quick picks, a spotlight album and a song playing"></figure>
+    </section>
+
+    <section id="sign-in-web">
+      <h2>Signing in</h2>
+      <p>Go to <code>https://&lt;your server&gt;/</code> and sign in with your username and password. There is no public sign-up: ask your server’s admin for an account. The first time on each browser, <b>Quick setup</b> asks for your sound quality on Wi-Fi, autoplay and whether to share what you’re playing; <b>Skip for now</b> keeps the defaults.</p>
+      <p>The web player has what you need to listen. Offline downloads, group sessions, Connect and picking lyrics by hand are in the <a href="/docs/apps/">Mesic app</a>.</p>
+    </section>
+
+    <section id="pages">
+      <h2>Pages</h2>
+      <h3>Home</h3>
+      <p>A greeting for the time of day, then quick picks (Liked Songs, albums you were playing, mixes, your playlists and new albums) and a <b>Spotlight</b> carousel of new albums. Below that, the sections that have something in them:</p>
+      <ul class="doc-list" role="list">
+        <li><b>Jump back in</b>: albums you were playing.</li>
+        <li><b>Recently played</b>: your last 20 songs.</li>
+        <li><b>Made for you</b>: your Daily Mixes and Discover Weekly (see <a href="/docs/playlists/#mixes">Radio and mixes</a>).</li>
+        <li><b>New in library</b>: the newest albums.</li>
+        <li><b>Top songs this month</b>: your most played songs of the last 30 days, with <b>Play all</b>.</li>
+        <li><b>Forgotten favorites</b>: songs you liked over 60 days ago and haven’t played since.</li>
+        <li><b>Your playlists</b>, <b>Artists in your library</b> and what your friends are playing.</li>
+      </ul>
+      <h3>Search</h3>
+      <p>Search songs, artists, albums and playlists, with filter chips for each. <kbd>Enter</kbd> plays or opens the top result. Before you type, it shows recent searches and <b>Browse by genre</b>, built from your library’s genre tags (spellings like “hip hop” and “Hip-Hop” are merged).</p>
+      <h3>Library</h3>
+      <p>Tabs for <b>Playlists</b>, <b>Albums</b>, <b>Artists</b> and <b>Liked Songs</b>, with a filter box, Recent or A to Z order, and grid or list view. <b>New playlist</b> and <b>Smart playlist</b> are at the top, with links to <b>History</b> and <b>Wrapped</b>.</p>
+      <h3>Albums, artists, playlists and mixes</h3>
+      <p>Albums and artists have play, shuffle and <b>Start radio</b>. Playlists add <b>Smart shuffle</b>, editing, collaborators and sharing (see <a href="/docs/playlists/">Playlists &amp; discovery</a>). Every song has a menu: <b>Play next</b>, <b>Add to queue</b>, <b>Add to playlist…</b>, <b>Start radio</b>, <b>Share</b>, <b>Go to album</b>, <b>Go to artist</b>.</p>
+      <h3>Queue and history</h3>
+      <p><b>Queue</b> shows what’s playing and what’s next, with clear, shuffle and repeat. <b>History</b> lists every play on all your devices, newest first, with how long you listened, skips and the device.</p>
+    </section>
+
+    <section id="player">
+      <h2>The player</h2>
+      <p>The bar at the bottom has previous, play, next, shuffle, repeat (off, all, one), volume, <b>Up next</b>, <b>Lyrics</b> and <b>Full screen</b>. Click the song to open Now playing. Its menu has <b>Start radio</b>, <b>Add to playlist</b>, <b>Rate</b> (0 to 5 stars), <b>Share</b>, <b>Full-screen lyrics</b> and <b>Sleep timer</b>. The browser’s media controls and your keyboard’s media keys work too, including on a phone’s lock screen.</p>
+      <p>Synced lyrics highlight the line being sung; click a line to jump to it. Scrolling yourself pauses the auto-scroll for a few seconds.</p>
+      <h3>Full screen</h3>
+      <p>Press <kbd>F</kbd> for a dark stage in the cover’s colours with a visualizer (<b>Halo</b>, <b>Bars</b>, <b>Ribbons</b>, <b>Embers</b> or off) and a lyrics or up-next panel. The controls fade after a few seconds without input, and the screen stays awake while music plays. Visuals follow the server’s analysis of each song; songs not analysed yet show an <b>Ambient</b> label and calmer visuals.</p>
+      <div class="doc-shots with-phone">
+        <figure class="doc-shot"><img src="/img/docs/web-fullscreen.webp" width="1440" height="900" alt="The web player in full screen with the Halo visualizer" loading="lazy"></figure>
+        <figure class="doc-shot"><img src="/img/docs/web-phone.webp" width="400" height="671" alt="The web player on a phone: Now Playing with the cover and controls" loading="lazy"></figure>
+      </div>
+    </section>
+
+    <section id="web-settings">
+      <h2>Settings</h2>
+      <div class="doc-table" tabindex="0" role="region" aria-label="Web player settings">
+        <table>
+          <thead><tr><th>Setting</th><th>Default</th><th>What it does</th></tr></thead>
+          <tbody>
+            <tr><td><b>Theme</b></td><td>Dark</td><td>Dark, Light or System. <b>True black</b> for dark mode.</td></tr>
+            <tr><td><b>Visualizer</b>, <b>Style</b></td><td>On, Halo</td><td>The full-screen visuals.</td></tr>
+            <tr><td><b>Reduce motion</b></td><td>Off</td><td>Calmer visuals; forced on when your system asks for less motion.</td></tr>
+            <tr><td><b>Use the whole screen</b></td><td>On</td><td>Off keeps full screen inside the browser window.</td></tr>
+            <tr><td><b>Wi-Fi</b>, <b>Mobile data</b></td><td>Auto</td><td>Sound quality per network: Auto, Low, Normal, High or Original. Auto is High on Wi-Fi and Normal on mobile data, stepping down when the stream stalls.</td></tr>
+            <tr><td><b>Data saver</b></td><td>Off</td><td>Always Low on mobile data.</td></tr>
+            <tr><td><b>Volume</b></td><td>100 %</td><td></td></tr>
+            <tr><td><b>Sleep timer</b></td><td>Off</td><td>Stop after 15, 30, 45 or 60 minutes, or at the end of the song.</td></tr>
+            <tr><td><b>Share what I’m playing</b></td><td>Off</td><td>Lets friends who share too see what you play. Saved on the server, so it applies to all your devices.</td></tr>
+            <tr><td><b>Autoplay</b></td><td>Server’s choice</td><td>Keep playing similar songs when the queue ends.</td></tr>
+            <tr><td><b>Scrobbling</b></td><td></td><td>ListenBrainz token; Last.fm status (link Last.fm in the app). See <a href="/docs/social/#scrobbling">Scrobbling</a>.</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <figure class="doc-shot"><img src="/img/docs/web-quality.webp" width="1440" height="900" alt="The web player's sound quality selector" loading="lazy"></figure>
+    </section>
+
+    <section id="web-shortcuts">
+      <h2>Keyboard shortcuts</h2>
+      <p>Shortcuts don’t fire while you’re typing in a field. On a Mac, use <kbd>⌘</kbd> for <kbd>Ctrl</kbd>, except volume (<kbd>⌃</kbd>).</p>
+      <div class="doc-table" tabindex="0" role="region" aria-label="Web player shortcuts">
+        <table>
+          <thead><tr><th>Keys</th><th>Action</th></tr></thead>
+          <tbody>
+            <tr><td><kbd>Space</kbd></td><td>Play or pause</td></tr>
+            <tr><td><kbd>←</kbd> / <kbd>→</kbd></td><td>Seek 5 seconds</td></tr>
+            <tr><td><kbd>Shift</kbd> <kbd>←</kbd> / <kbd>Shift</kbd> <kbd>→</kbd></td><td>Previous / next song</td></tr>
+            <tr><td><kbd>Ctrl</kbd> <kbd>↑</kbd> / <kbd>Ctrl</kbd> <kbd>↓</kbd></td><td>Volume up / down</td></tr>
+            <tr><td><kbd>Ctrl</kbd> <kbd>K</kbd> or <kbd>/</kbd></td><td>Search</td></tr>
+            <tr><td><kbd>Ctrl</kbd> <kbd>,</kbd></td><td>Settings</td></tr>
+            <tr><td><kbd>F</kbd></td><td>Full screen</td></tr>
+            <tr><td><kbd>V</kbd> / <kbd>Shift</kbd> <kbd>V</kbd></td><td>Full screen: next / previous visualizer style</td></tr>
+            <tr><td><kbd>L</kbd>, <kbd>Q</kbd></td><td>Full screen: lyrics, up next</td></tr>
+            <tr><td><kbd>Esc</kbd></td><td>Close the player sheet or leave full screen</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="install-pwa">
+      <h2>Add it to your home screen</h2>
+      <p>The web player can be installed like an app: in Chrome or Edge use <b>Install</b> in the address bar or menu; on an iPhone, <b>Share → Add to Home Screen</b>. It then opens in its own window. For downloads and the other app-only features, use the <a href="/docs/apps/">Mesic app</a>.</p>
+    </section>
