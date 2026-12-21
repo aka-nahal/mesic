@@ -11,6 +11,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:mesic/app.dart';
 import 'package:mesic/core/api/mesic_api.dart';
 import 'package:mesic/core/auth/session.dart';
+import 'package:mesic/core/lights/lights.dart';
 import 'package:mesic/core/models/models.dart';
 import 'package:mesic/core/platform/platform_bootstrap.dart';
 import 'package:mesic/core/platform/updates.dart';
@@ -460,6 +461,45 @@ void main() {
     await _settle(tester, 3);
     expect(c.read(visualizerSettingsProvider).on, isFalse);
     expect(sp.getString(PrefKeys.visualizer), contains('"on":false'));
+  }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
+
+  testWidgets('lights: OpenRGB server and WLED strips persist', (tester) async {
+    final f = await _pump(tester, at: '/settings?s=appearance');
+    final c = f.container;
+    final sp = c.read(sharedPreferencesProvider);
+    // No flash off Android.
+    expect(find.text('Flash on the beat'), findsNothing);
+
+    await _reveal(tester, find.text('OpenRGB'));
+    await tester.tap(find.text('OpenRGB'));
+    await _settle(tester, 3);
+    expect(c.read(lightsSettingsProvider).openRgb, isTrue);
+    await _reveal(tester, find.text('OpenRGB server'));
+    await tester.tap(find.text('OpenRGB server'));
+    await _settle(tester);
+    await tester.enterText(find.byType(TextField), '192.168.1.20:6800');
+    await tester.tap(find.text('Save'));
+    await _settle(tester, 3);
+    expect(c.read(lightsSettingsProvider).openRgbHost, '192.168.1.20');
+    expect(c.read(lightsSettingsProvider).openRgbPort, 6800);
+
+    await _reveal(tester, find.text('WLED'));
+    await tester.tap(find.text('WLED'));
+    await _settle(tester, 3);
+    await _reveal(tester, find.text('Add a strip'));
+    await tester.tap(find.text('Add a strip'));
+    await _settle(tester);
+    await tester.enterText(find.byType(TextField), '192.168.1.40');
+    await tester.pump();
+    await tester.tap(find.text('Add'));
+    await _settle(tester, 3);
+    expect(c.read(lightsSettingsProvider).wledAddresses, ['192.168.1.40']);
+    expect(find.text('192.168.1.40'), findsOneWidget);
+    expect(sp.getString(PrefKeys.lights), contains('192.168.1.40'));
+
+    await tester.tap(find.byTooltip('Remove'));
+    await _settle(tester, 3);
+    expect(c.read(lightsSettingsProvider).wledAddresses, isEmpty);
   }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
 
   testWidgets('visualizer settings: the system asking for less motion shows reduce motion on and locked', (

@@ -12,7 +12,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'app.dart';
 import 'core/auth/session.dart';
-import 'core/lights/flash_lights.dart';
+import 'core/lights/lights.dart';
 import 'core/platform/android_widgets.dart';
 import 'core/platform/desktop_window.dart';
 import 'core/platform/discord_presence.dart';
@@ -97,8 +97,8 @@ Future<void> main(List<String> args) async {
     // Desktop lyrics: opens the overlay again where it was snapped, if it was on.
     container.listen(lyricsOverlayProvider, (_, _) {});
   }
-  // Android: the camera flash on the beat, when turned on (core/lights/flash_lights.dart).
-  if (!kIsWeb && Platform.isAndroid) container.listen(flashLightsProvider, (_, _) {});
+  // Lights that follow the music (flash, OpenRGB, WLED), when turned on (core/lights/lights.dart).
+  container.listen(lightsProvider, (_, _) {});
   // The next song's lyrics load while this one plays.
   container.listen(lyricsPrefetchProvider, (_, _) {});
   // Deep links, update checks, onboarding flags (core/platform/platform_bootstrap.dart).

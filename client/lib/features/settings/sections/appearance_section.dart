@@ -1,5 +1,6 @@
 // Appearance: theme (dark / light / system) with live previews, true black, dynamic colour, and
 // the full-screen player's visualizer.
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -13,6 +14,7 @@ import '../../../core/widgets/widgets.dart';
 import '../../ambient/ambient_picker.dart';
 import '../../ambient/ambient_prefs.dart';
 import '../settings_widgets.dart';
+import 'lights_group.dart';
 import 'visualizer_group.dart';
 
 class AppearanceSection extends ConsumerWidget {
@@ -106,6 +108,7 @@ class AppearanceSection extends ConsumerWidget {
         ),
         if (ambientSupported) const _AmbientGroup(),
         const VisualizerSettingsGroup(),
+        if (!kIsWeb) const LightsSettingsGroup(),
       ],
     );
   }

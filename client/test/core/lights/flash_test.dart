@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:mesic/core/lights/flash_lights.dart';
 import 'package:mesic/core/lights/flash_pulse.dart';
+import 'package:mesic/core/lights/light_signal.dart';
+import 'package:mesic/core/lights/lights.dart' show FlashSink;
 import 'package:mesic/core/player/player_controller.dart' show PositionState;
 import 'package:mesic/core/visualizer/spectrum.dart';
 
@@ -51,7 +52,7 @@ void main() {
     });
   });
 
-  group('FlashDriver', () {
+  group('FlashSink on the light signal', () {
     /// Loud kicks twice a second (every 12.5 frames), quiet in between.
     SpectrumData kicks() => SpectrumData.parse(
       spectrumBytes(
@@ -66,13 +67,12 @@ void main() {
 
     var now = 0.0;
 
-    (FlashDriver, List<int>) driver({bool calm = false}) {
+    (LightSignal, List<int>) driver({bool calm = false}) {
       final sent = <int>[];
       now = 0;
-      final d = FlashDriver(
+      final d = LightSignal(
         wallSeconds: () => now,
-        levels: 10,
-        send: (l) async => sent.add(l),
+        sinks: [FlashSink(levels: 10, send: (l) async => sent.add(l))],
         osCalm: () => calm,
         tickEvery: const Duration(days: 1), // ticked by hand
       );
@@ -99,6 +99,11 @@ void main() {
       }
       expect(pulses(sent), inInclusiveRange(4, 9));
       d.setPlaying(false, const PositionState(Duration(seconds: 4), Duration.zero, Duration(seconds: 10)));
+      // The engine fades out after a pause, then the lights rest.
+      for (var i = 0; i < 1 / dt; i++) {
+        now += dt;
+        d.tick(dt);
+      }
       expect(sent.last, 0);
       d.dispose();
     });
