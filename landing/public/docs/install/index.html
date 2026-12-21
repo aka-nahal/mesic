@@ -43,6 +43,7 @@
     <li class="is-cur"><a href="/docs/install/" aria-current="page">Install the server</a>
       <ol class="doc-toc-sub" role="list">
         <li><a href="#requirements">What you need</a></li>
+        <li><a href="#one-line">One-line install</a></li>
         <li><a href="#docker">Docker Compose</a></li>
         <li><a href="#docker-run">Plain docker run</a></li>
         <li><a href="#image-tags">Image tags</a></li>
@@ -83,7 +84,7 @@
 <section id="install">
       <p class="eyebrow eyebrow-pink">/ Get started /</p>
       <h1>Install the server</h1>
-      <p class="doc-lead">Mesic is one container: the <code>mesic-server</code> binary plus a small audio-only ffmpeg. It needs two folders, your music and a data folder, and one port.</p>
+      <p class="doc-lead">Mesic is one container: the <code>mesic-server</code> binary plus a small audio-only ffmpeg. It needs two folders, your music and a data folder, and one port. The quickest start is the <a href="#one-line">one-line install</a>.</p>
       <ul class="doc-facts" role="list">
         <li><b>Image</b> <code>ghcr.io/aka-nahal/mesic:stable</code>, amd64 and arm64.</li>
         <li><b>Port</b> 8080 inside the container: the admin panel, web player and APIs.</li>
@@ -99,6 +100,30 @@
         <li>Disk space for the data folder. Pre-built Normal-quality copies take about 1.2 MB per minute of music (roughly 20 % of a FLAC library). See <a href="/docs/configuration/#transcoding">Transcoding</a>.</li>
         <li>For listening away from home: a domain name and HTTPS, usually through a reverse proxy (below) or a tunnel.</li>
       </ul>
+    </section>
+
+    <section id="one-line">
+      <h2>One-line install</h2>
+      <p>On a Linux machine or a Mac with Docker, this sets everything up in <code>~/mesic</code> and starts the server:</p>
+<pre><code>curl -fsSL https://mesic.lonedetective.moe/install.sh | sh</code></pre>
+      <p>It writes a compose file for the <code>stable</code> image, a <code>.env</code> with a random admin password and a <code>music</code> folder, starts Mesic, waits until it answers and prints the admin address with your sign-in. It doesn’t install Docker itself: without Docker it stops and says how to get it. If your user can’t reach Docker, it uses <code>sudo docker</code>.</p>
+      <p>Change the defaults by setting variables before <code>sh</code>:</p>
+<pre><code>curl -fsSL https://mesic.lonedetective.moe/install.sh | \
+  MESIC_MUSIC_DIR=/srv/music MESIC_PORT=8080 MESIC_PUBLIC_URL=https://music.example.com sh</code></pre>
+      <div class="doc-table" tabindex="0" role="region" aria-label="Installer options">
+        <table>
+          <thead><tr><th>Variable</th><th>Default</th><th>Meaning</th></tr></thead>
+          <tbody>
+            <tr><td><code>MESIC_DIR</code></td><td><code>~/mesic</code></td><td>Where the compose file and <code>.env</code> go</td></tr>
+            <tr><td><code>MESIC_MUSIC_DIR</code></td><td><code>~/mesic/music</code></td><td>Your music folder</td></tr>
+            <tr><td><code>MESIC_PORT</code></td><td><code>8080</code></td><td>Port on this machine</td></tr>
+            <tr><td><code>MESIC_PUBLIC_URL</code></td><td>empty</td><td>External address; see <a href="#reverse-proxy">Reverse proxy and HTTPS</a></td></tr>
+            <tr><td><code>MESIC_ADMIN_USER</code></td><td><code>admin</code></td><td>The first admin’s name</td></tr>
+            <tr><td><code>MESIC_TAG</code></td><td><code>stable</code></td><td>Image tag; see <a href="#image-tags">Image tags</a></td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>The options are only used on the first run. After that, your settings live in <code>~/mesic/.env</code>: edit it and run the installer again, which also pulls the newest release. To read the script before running it, open <a href="/install.sh">install.sh</a>.</p>
     </section>
 
     <section id="docker">

@@ -91,7 +91,18 @@ needs a click through the system warning.
 
 ## Run it
 
-### Docker (recommended)
+### One-line install
+
+```sh
+curl -fsSL https://mesic.lonedetective.moe/install.sh | sh
+```
+
+Needs Docker. Sets up Docker Compose in `~/mesic` with a random admin password, starts the
+server and prints where to sign in. Run it again to update. Options (music folder, port, public
+URL): [docs](https://mesic.lonedetective.moe/docs/install/#one-line). The script is
+[`landing/public/install.sh`](landing/public/install.sh).
+
+### Docker Compose
 
 ```sh
 cd deploy
