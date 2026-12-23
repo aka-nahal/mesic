@@ -1,18 +1,18 @@
 # Mesic server. From the repo root:
 #   docker compose -f deploy/docker-compose.yml up -d --build   # build from repo
-#   docker compose -f deploy/docker-compose.yml pull && ... up -d  # use the GHCR image
+#   docker compose -f deploy/docker-compose.yml pull && ... up -d  # use the GHCR image (newest release)
 # Secrets come from the environment or a .env file next to this file (see README).
 services:
   mesic:
     build:
       context: ..
       dockerfile: deploy/Dockerfile
-    image: ghcr.io/aka-nahal/mesic:latest
+    image: ghcr.io/aka-nahal/mesic:${MESIC_TAG:-stable}   # MESIC_TAG=latest follows main (amd64 only)
     restart: unless-stopped
     ports:
-      - "${HOST_PORT:-8080}:8080"   # on Coolify you can drop this and just set the domain to port 8080
+      - "${HOST_PORT:-8080}:8080"   # 127.0.0.1:8080 also works; on Coolify you can drop this and just set the domain to port 8080
     volumes:
-      - ${MUSIC_HOST_DIR:-./music}:/music
+      - ${MUSIC_HOST_DIR:-./music}:/music   # readable by uid 65532; writable to manage files
       - mesic-data:/data
     environment:
       MUSIC_DIR: /music

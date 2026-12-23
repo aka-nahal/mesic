@@ -98,23 +98,27 @@ curl -fsSL https://mesic.lonedetective.moe/install.sh | sh
 ```
 
 Needs Docker. Sets up Docker Compose in `~/mesic` with a random admin password, starts the
-server and prints where to sign in. Run it again to update. Options (music folder, port, public
-URL): [docs](https://mesic.lonedetective.moe/docs/install/#one-line). The script is
+server and prints where to sign in. Run it again to update: it keeps your settings, data and
+music. Options (music folder, port, public URL):
+[docs](https://mesic.lonedetective.moe/docs/install/#one-line). The script is
 [`landing/public/install.sh`](landing/public/install.sh).
 
 ### Docker Compose
 
 ```sh
 cd deploy
+docker compose pull
 ADMIN_USER=admin ADMIN_PASSWORD=change-me docker compose up -d
 ```
 
-Put music in `deploy/music`. It is mounted read-write at `/music`, so the file manager and tag
-editor can change it; add `:ro` to lock it. Open `http://localhost:8080/admin` to manage the
+Put music in `deploy/music`, readable by the server's user id 65532
+([permissions](https://mesic.lonedetective.moe/docs/install/#music-permissions)).
+It is mounted read-write at `/music`, so the file manager and tag editor can change it; add `:ro` to lock it. Open `http://localhost:8080/admin` to manage the
 server, or `http://localhost:8080/` to listen in a browser. Data (database, covers, transcodes)
 lives in the `mesic-data` volume at `/data`.
 
-Prebuilt images: `ghcr.io/aka-nahal/mesic:stable` (newest release) or `:latest` (`main`).
+Prebuilt images: `ghcr.io/aka-nahal/mesic:stable` (newest release, the default) or `:latest`
+(`main`, amd64 only; set `MESIC_TAG=latest`).
 
 ### Coolify
 

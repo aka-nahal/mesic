@@ -10,10 +10,10 @@ description: The Mesic setup wizard, your first library scan, accounts for the p
 
     <section id="wizard">
       <h2>The setup wizard</h2>
-      <p>The first time you sign in at <code>/admin</code>, the admin panel opens the setup wizard. It has four steps; <b>Skip setup</b> leaves it, and <b>Run setup again</b> in Settings brings it back.</p>
+      <p>Sign in at <code>/admin</code> with the name and password the installer printed (also in <code>~/mesic/.env</code>), or the ones you chose. The first time, the admin panel opens the setup wizard. It has four steps; <b>Skip setup</b> leaves it, and <b>Run setup again</b> in Settings brings it back.</p>
       <ol class="doc-steps" role="list">
         <li><p><b>Secure your account.</b> Set a new admin password (at least 4 characters; use a long one). Changing it signs the account out everywhere else. If the password was generated on first start, the wizard tells you to change it now.</p></li>
-        <li><p><b>Your music library.</b> The wizard checks the music folder: found, readable, writable, how many audio files it holds and how many are already in the library. A read-only folder is fine for listening (tag edits are then kept in the database). If it finds no audio, it shows how to mount the folder with Docker Compose (<code>MUSIC_HOST_DIR</code>) or Coolify (<code>/music</code>). <b>Scan now</b> starts the first scan; it keeps running when you go on.</p></li>
+        <li><p><b>Your music library.</b> The wizard checks the music folder: found, readable, writable, how many audio files it holds and how many are already in the library. A read-only folder is fine for listening (tag edits are then kept in the database). If it finds no audio, it shows how to mount the folder with Docker Compose (<code>MUSIC_HOST_DIR</code>) or Coolify (<code>/music</code>). If it can’t read the folder, see <a href="/docs/install/#music-permissions">Music folder permissions</a>. <b>Scan now</b> starts the first scan; it keeps running when you go on.</p></li>
         <li><p><b>Connect your apps.</b> Shows the <b>Server URL</b> to type into the apps, with a copy button, and links to the app downloads. If <code>PUBLIC_URL</code> is not set, the address is guessed from your browser and the wizard suggests setting it. <b>Generate app password</b> makes a password for Subsonic apps (shown once).</p></li>
         <li><p><b>You’re all set.</b> A short tour of the panel’s pages.</p></li>
       </ol>

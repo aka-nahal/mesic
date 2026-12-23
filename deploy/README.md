@@ -21,7 +21,7 @@ Pick one of these:
    Base Directory `/`, Dockerfile Location `/deploy/Dockerfile`. Ports Exposes `8080`.
 2. **Docker Compose (build from repo).** Build Pack **Docker Compose**, Base Directory `/`,
    Docker Compose Location `/deploy/docker-compose.yml`. Coolify reads the `${VAR}` entries
-   and shows them as environment variables. Required ones are marked with `:?`.
+   and shows them as environment variables. All are optional.
 3. **Prebuilt image (fastest deploys, recommended once a release is published).** New resource, then Docker Image,
    `ghcr.io/aka-nahal/mesic:stable` (newest release; `latest` follows `main`). If the package is private, add a GHCR login on the server
    (`docker login ghcr.io` with a PAT that has `read:packages`). Ports Exposes `8080`.
@@ -36,7 +36,15 @@ For options 1 and 3, add the volumes under **Persistent Storage**:
 The image has its own `HEALTHCHECK` (`mesic-server healthcheck`, which calls `GET /health`).
 Coolify uses it automatically. Set the domain to port 8080.
 
+On a plain Docker host, the one-line installer
+([`landing/public/install.sh`](../landing/public/install.sh)) writes its own compose file with the
+same settings; see the [docs](https://mesic.lonedetective.moe/docs/install/#one-line).
+
 ## Environment
+
+These are read by the compose file, not the server: `MESIC_TAG` (image tag, default `stable`)
+and `HOST_PORT` (default `8080`; `127.0.0.1:8080` keeps it on this machine). `MUSIC_HOST_DIR`
+(default `./music`) is the music folder on the host; uid 65532 must be able to read it.
 
 | Variable | Default | Notes |
 |---|---|---|

@@ -10,6 +10,8 @@
 <meta property="og:description" content="Run the Mesic server with Docker Compose, Coolify or from source, put it behind a reverse proxy and sign in for the first time.">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://mesic.lonedetective.moe/docs/install/">
+<meta property="og:image" content="https://mesic.lonedetective.moe/img/share.jpg">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="canonical" href="https://mesic.lonedetective.moe/docs/install/">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="preload" href="/fonts/figtree-latin.woff2" as="font" type="font/woff2" crossorigin>
@@ -106,7 +108,7 @@
       <h2>One-line install</h2>
       <p>On a Linux machine or a Mac with Docker, this sets everything up in <code>~/mesic</code> and starts the server:</p>
 <pre><code>curl -fsSL https://mesic.lonedetective.moe/install.sh | sh</code></pre>
-      <p>It writes a compose file for the <code>stable</code> image, a <code>.env</code> with a random admin password and a <code>music</code> folder, starts Mesic, waits until it answers and prints the admin address with your sign-in. It doesn’t install Docker itself: without Docker it stops and says how to get it. If your user can’t reach Docker, it uses <code>sudo docker</code>.</p>
+      <p>It writes a compose file for the <code>stable</code> image, a <code>.env</code> with a random admin password and a <code>music</code> folder, starts Mesic, waits until it answers and prints the admin address with your sign-in. It doesn’t install Docker itself: without Docker it stops and says how to get it. If your user can’t reach Docker, it uses <code>sudo docker</code> and may ask for your password.</p>
       <p>Change the defaults by setting variables before <code>sh</code>:</p>
 <pre><code>curl -fsSL https://mesic.lonedetective.moe/install.sh | \
   MESIC_MUSIC_DIR=/srv/music MESIC_PORT=8080 MESIC_PUBLIC_URL=https://music.example.com sh</code></pre>
@@ -116,14 +118,16 @@
           <tbody>
             <tr><td><code>MESIC_DIR</code></td><td><code>~/mesic</code></td><td>Where the compose file and <code>.env</code> go</td></tr>
             <tr><td><code>MESIC_MUSIC_DIR</code></td><td><code>~/mesic/music</code></td><td>Your music folder</td></tr>
-            <tr><td><code>MESIC_PORT</code></td><td><code>8080</code></td><td>Port on this machine</td></tr>
+            <tr><td><code>MESIC_PORT</code></td><td><code>8080</code></td><td>Port on this machine. <code>127.0.0.1:8080</code> makes it reachable only from the machine itself, for a reverse proxy there</td></tr>
             <tr><td><code>MESIC_PUBLIC_URL</code></td><td>empty</td><td>External address; see <a href="#reverse-proxy">Reverse proxy and HTTPS</a></td></tr>
             <tr><td><code>MESIC_ADMIN_USER</code></td><td><code>admin</code></td><td>The first admin’s name</td></tr>
             <tr><td><code>MESIC_TAG</code></td><td><code>stable</code></td><td>Image tag; see <a href="#image-tags">Image tags</a></td></tr>
           </tbody>
         </table>
       </div>
-      <p>The options are only used on the first run. After that, your settings live in <code>~/mesic/.env</code>: edit it and run the installer again, which also pulls the newest release. To read the script before running it, open <a href="/install.sh">install.sh</a>.</p>
+      <p>Your settings live in <code>~/mesic/.env</code>. <b>To update, run the installer again</b>: it keeps your settings, data and music and pulls the newest release. To change a setting, edit <code>.env</code> and run it again, or set the option on that run: options you set are changed in <code>.env</code>, the rest stay as they are. (<code>MESIC_ADMIN_USER</code> only works on the first install.) If you installed into another folder, set <code>MESIC_DIR</code> to it every time.</p>
+      <p>The installer replaces its <code>docker-compose.yml</code> on every run. Put changes of your own in <code>docker-compose.override.yml</code> next to it. It never touches a compose file it didn’t write.</p>
+      <p>To read the script before running it, open <a href="/install.sh">install.sh</a>.</p>
     </section>
 
     <section id="docker">
@@ -132,7 +136,7 @@
         <li><p>Get the compose file. Clone the repository, or download <a href="https://github.com/aka-nahal/mesic/blob/main/deploy/docker-compose.yml" rel="noopener">deploy/docker-compose.yml</a> into an empty folder.</p>
 <pre><code>git clone https://github.com/aka-nahal/mesic.git
 cd mesic/deploy</code></pre></li>
-        <li><p>Put your music in <code>deploy/music</code>, or point <code>MUSIC_HOST_DIR</code> at the folder where it already is.</p></li>
+        <li><p>Put your music in <code>deploy/music</code>, or point <code>MUSIC_HOST_DIR</code> at the folder where it already is. The server must be able to read it: see <a href="#music-permissions">Music folder permissions</a>.</p></li>
         <li><p>Create a <code>.env</code> file next to the compose file:</p>
 <pre><code>ADMIN_USER=admin
 ADMIN_PASSWORD=choose-a-long-password
@@ -142,11 +146,22 @@ HOST_PORT=8080                         # optional</code></pre></li>
         <li><p>Start it with the published image:</p>
 <pre><code>docker compose pull
 docker compose up -d</code></pre>
-          <p>(<code>docker compose up -d --build</code> builds the image from the repository instead.)</p></li>
+          <p>This runs the newest release; set <code>MESIC_TAG</code> in <code>.env</code> for another <a href="#image-tags">image tag</a>. (<code>docker compose up -d --build</code> builds the image from the repository instead.)</p></li>
         <li><p>Open <code>http://&lt;server&gt;:8080/admin</code> and sign in with <code>ADMIN_USER</code> and <code>ADMIN_PASSWORD</code>. The setup wizard takes it from there: see <a href="/docs/first-steps/">First steps</a>.</p></li>
       </ol>
       <div class="doc-note"><p><b>No password set?</b> If <code>ADMIN_PASSWORD</code> is empty on the first start, Mesic makes a random one and prints it once in the container log (<code>docker compose logs mesic</code>). It is not shown in the admin panel’s log viewer.</p><p><code>ADMIN_USER</code> and <code>ADMIN_PASSWORD</code> are only read while there are no users. Change the password later in the admin panel, then remove the variable.</p></div>
-      <p>The compose file mounts the music folder read-write, so the file manager, upload, duplicate finder and tag editor can change it. Add <code>:ro</code> to the volume to lock it: everything still plays, and tag edits are kept in the database instead of the files.</p>
+      <p>The compose file mounts the music folder read-write, so the file manager, upload, duplicate finder and tag editor can change it. Add <code>:ro</code> to the volume to lock it: everything still plays, and tag edits are kept in the database instead of the files. With the one-line install, do that in <code>~/mesic/docker-compose.override.yml</code>:</p>
+<pre><code>services:
+  mesic:
+    volumes:
+      - ${MUSIC_HOST_DIR:-./music}:/music:ro</code></pre>
+      <h3 id="music-permissions">Music folder permissions</h3>
+      <p>On Linux, the server runs as user id 65532, not as you. To play your music it needs to read the folder:</p>
+<pre><code>chmod -R o+rX /srv/music</code></pre>
+      <p>To also change files from the admin panel (file manager, tag editor), it needs to write there. This gives it access through the group, and you stay the owner:</p>
+<pre><code>sudo chgrp -R 65532 /srv/music
+sudo chmod -R g+rwX /srv/music</code></pre>
+      <p>Run it again after adding files the server should be able to change.</p>
     </section>
 
     <section id="docker-run">
@@ -158,7 +173,7 @@ docker compose up -d</code></pre>
   -e ADMIN_PASSWORD=choose-a-long-password \
   -e PUBLIC_URL=https://music.example.com \
   ghcr.io/aka-nahal/mesic:stable</code></pre>
-      <p>The container runs as uid/gid 65532. The music folder must be readable by that user (and writable if you want to manage files from the admin panel).</p>
+      <p>The container runs as uid/gid 65532. The music folder must be readable by that user (and writable if you want to manage files from the admin panel): see <a href="#music-permissions">Music folder permissions</a>.</p>
     </section>
 
     <section id="image-tags">
@@ -189,7 +204,7 @@ docker compose up -d</code></pre>
 
     <section id="reverse-proxy">
       <h2>Reverse proxy and HTTPS</h2>
-      <p>To listen outside your home network, put Mesic behind a proxy that terminates TLS (Coolify/Traefik, Caddy, nginx) and expose port 8080 only through it.</p>
+      <p>To listen outside your home network, put Mesic behind a proxy that terminates TLS (Coolify/Traefik, Caddy, nginx) and expose port 8080 only through it. If the proxy runs on the same machine, outside Docker, <code>HOST_PORT=127.0.0.1:8080</code> in <code>.env</code> closes the port to everyone else.</p>
       <ul class="doc-list" role="list">
         <li>Set <code>PUBLIC_URL</code> to the external address, for example <code>https://music.example.com</code>. It is used in share links and stream links, and an <code>https://</code> value marks the sign-in cookies <code>Secure</code>. A wrong value, such as <code>http://localhost:8080</code>, breaks links for every client; leave it empty rather than guessing.</li>
         <li>Have the proxy <b>overwrite</b> <code>X-Forwarded-Proto</code>, not pass it through: Mesic trusts it to decide whether the connection is secure.</li>
