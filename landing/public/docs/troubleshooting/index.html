@@ -10,6 +10,8 @@
 <meta property="og:description" content="Fixes for common Mesic problems: signing in, the app can&#x27;t connect, missing music, wrong albums, slow first plays, share links, sync in group sessions, locked downloads and reading the logs.">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://mesic.lonedetective.moe/docs/troubleshooting/">
+<meta property="og:image" content="https://mesic.lonedetective.moe/img/share.jpg">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="canonical" href="https://mesic.lonedetective.moe/docs/troubleshooting/">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="preload" href="/fonts/figtree-latin.woff2" as="font" type="font/woff2" crossorigin>
@@ -151,7 +153,7 @@
       <ul class="doc-list" role="list">
         <li>Check that <b>Look up lyrics online</b> is on (admin Settings → General).</li>
         <li>In the app, <b>Search again</b>, or <b>Choose lyrics…</b> to pick the right song on LRCLIB; <b>Wrong lyrics?</b> under lyrics that don’t match.</li>
-        <li>Put an <code>.lrc</code> file with the same name next to the song: it always wins.</li>
+        <li>Put an <code>.lrc</code> file with the same name next to the song. Synced lines in it win over LRCLIB, but lyrics in the file’s own tags come first: remove those if they are wrong.</li>
       </ul>
     </section>
 

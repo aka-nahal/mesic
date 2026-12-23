@@ -18,6 +18,7 @@ landing/
     fonts/           self-hosted fonts and their licences
     vendor/          pinned third-party scripts and their licences
     img/             image slots (WebP, see below)
+    img/share.jpg    1200x630 preview image for shared links (og:image)
     img/docs/        admin panel and app screenshots, shared with the repo README
 ```
 

@@ -11,8 +11,9 @@
     releasing: "/docs/development/#releasing"
   };
   if (location.pathname === "/docs/" && moved[location.hash.slice(1)]) {
-    location.replace(moved[location.hash.slice(1)]);
-    return;
+    var to = moved[location.hash.slice(1)];
+    location.replace(to);
+    if (to.indexOf("/docs/#") !== 0) return; // still this page: carry on
   }
   var docs = document.querySelector(".docs");
   var toc = document.getElementById("doc-toc");

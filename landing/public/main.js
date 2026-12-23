@@ -19,11 +19,22 @@
   /* ------------------------------------------------------------------ tabs (always on) */
   function tabs(buttons, panels, onChange) {
     buttons.forEach(function (btn, i) {
+      // one Tab stop per tab list; arrows, Home and End move between its tabs
+      btn.tabIndex = btn.classList.contains('is-on') ? 0 : -1;
+      btn.addEventListener('keydown', function (e) {
+        var n = buttons.length;
+        var to = { ArrowRight: (i + 1) % n, ArrowLeft: (i + n - 1) % n, Home: 0, End: n - 1 }[e.key];
+        if (to === undefined || e.ctrlKey || e.altKey || e.metaKey) return;
+        e.preventDefault();
+        buttons[to].focus();
+        buttons[to].click();
+      });
       btn.addEventListener('click', function () {
         buttons.forEach(function (b, j) {
           var on = i === j;
           b.classList.toggle('is-on', on);
           b.setAttribute('aria-selected', on ? 'true' : 'false');
+          b.tabIndex = on ? 0 : -1;
           if (panels && panels[j]) {
             panels[j].hidden = !on;
             panels[j].classList.toggle('is-on', on);
@@ -92,7 +103,7 @@
     var s = $('#self-host').getBoundingClientRect();
     if (s.top + 260 <= y && s.bottom > y) return true;
     var pr = $('#download').getBoundingClientRect();
-    if (pr.top <= y && pr.top + 220 > y) return true;
+    if (pr.top <= y && pr.top + (innerWidth < 992 ? 120 : 220) > y) return true;
     var boxes = [$('.panel'), $('.start-card')];
     for (var i = 0; i < boxes.length; i++) {
       var b = boxes[i].getBoundingClientRect();
@@ -126,7 +137,9 @@
       var b = c.getBoundingClientRect();
       return b.right > rr.left && b.left < rr.right && b.bottom > rr.top && b.top < rr.bottom;
     });
-    var hide = !phone && (start.top < innerHeight * .55 || (dev.top <= 0 && dev.bottom > innerHeight * .5) || over);
+    // on phones the rail is a chip in the corner: keep it off the download links
+    var dl = $('.price-box').getBoundingClientRect();
+    var hide = phone ? dl.top < innerHeight && dl.bottom > innerHeight - 60 : (start.top < innerHeight * .55 || (dev.top <= 0 && dev.bottom > innerHeight * .5) || over);
     rail.classList.toggle('is-hidden', hide);
     if (motion) {
       nav.classList.toggle('is-on', phone || scrollY > 480);
@@ -162,6 +175,10 @@
       if (!el) return;
       e.preventDefault();
       lenis.scrollTo(id === '#top' ? 0 : el, { offset: id === '#top' ? 0 : -20, duration: 1.4 });
+      // what a plain link would do too: put the section in the address and move focus there
+      if (location.hash !== id) history.pushState(null, '', id);
+      if (!el.hasAttribute('tabindex')) el.setAttribute('tabindex', '-1');
+      el.focus({ preventScroll: true });
     });
   });
 

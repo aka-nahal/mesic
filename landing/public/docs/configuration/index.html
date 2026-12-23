@@ -10,6 +10,8 @@
 <meta property="og:description" content="Every Mesic environment variable and admin setting, the data folder layout, quality tiers and transcoding.">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://mesic.lonedetective.moe/docs/configuration/">
+<meta property="og:image" content="https://mesic.lonedetective.moe/img/share.jpg">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="canonical" href="https://mesic.lonedetective.moe/docs/configuration/">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="preload" href="/fonts/figtree-latin.woff2" as="font" type="font/woff2" crossorigin>
@@ -97,7 +99,7 @@
             <tr><td><code>PUBLIC_URL</code></td><td>empty</td><td>The address listeners use, e.g. <code>https://music.example.com</code>. Used in share links and stream links; <code>https://</code> marks cookies <code>Secure</code>. Empty means relative links.</td></tr>
             <tr><td><code>ADMIN_USER</code></td><td><code>admin</code></td><td>Name of the first admin. Read only while there are no users.</td></tr>
             <tr><td><code>ADMIN_PASSWORD</code></td><td>random, printed once in the container log</td><td>Password of the first admin. Read only while there are no users.</td></tr>
-            <tr><td><code>JWT_SECRET</code></td><td>random, saved in <code>DATA_DIR/jwt_secret</code></td><td>Signs app sign-in tokens. Changing it signs every app out.</td></tr>
+            <tr><td><code>JWT_SECRET</code></td><td>random, saved in <code>DATA_DIR/jwt_secret</code></td><td>Signs app sign-in tokens and encrypts Subsonic app passwords. Changing it signs every app out, and Subsonic app passwords must be set again.</td></tr>
             <tr><td><code>STREAM_SIGNING_KEY</code></td><td>random, saved in <code>DATA_DIR/stream_signing_key</code></td><td>Signs stream links. Changing it invalidates links already handed out (they last 10 minutes anyway).</td></tr>
             <tr><td><code>TRANSCODE_WORKERS</code></td><td><code>1</code></td><td>Background encoders that pre-build quality tiers. <code>0</code> turns pre-building off (songs are then encoded on first play).</td></tr>
             <tr><td><code>PREBUILD_TIERS</code></td><td><code>normal</code></td><td>Comma list of <code>low</code>, <code>normal</code>, <code>high</code> to build ahead of time. Once you save tiers under Settings → Streaming, that choice wins.</td></tr>
@@ -197,7 +199,7 @@
           <thead><tr><th>Path in <code>DATA_DIR</code></th><th>What it holds</th><th>Back it up?</th></tr></thead>
           <tbody>
             <tr><td><code>mesic.db</code> (+ <code>-wal</code>, <code>-shm</code>)</td><td>The database: users, library, playlists, likes, history, settings.</td><td>Yes, with <code>mesic-server backup</code></td></tr>
-            <tr><td><code>jwt_secret</code>, <code>stream_signing_key</code></td><td>Generated keys, when not set in the environment.</td><td>Optional: losing them only signs everyone out.</td></tr>
+            <tr><td><code>jwt_secret</code>, <code>stream_signing_key</code></td><td>Generated keys, when not set in the environment.</td><td>Yes. Losing them signs every app out, and Subsonic app passwords must be set again.</td></tr>
             <tr><td><code>uploads/</code></td><td>Music uploaded in the admin panel, sorted into <code>Artist/Album/</code>. Scanned like the music folder.</td><td>Yes</td></tr>
             <tr><td><code>trash/</code></td><td>Files deleted in the admin panel, one folder per delete. Never scanned.</td><td>As you like</td></tr>
             <tr><td><code>covers/</code></td><td>Cover art taken from your files, and its thumbnails.</td><td>No, rebuilt by a scan</td></tr>

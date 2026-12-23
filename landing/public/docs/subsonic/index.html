@@ -10,6 +10,8 @@
 <meta property="og:description" content="Connecting Symfonium, Feishin, Tempo and other Subsonic or OpenSubsonic apps to Mesic: app passwords, settings, and which features are supported.">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://mesic.lonedetective.moe/docs/subsonic/">
+<meta property="og:image" content="https://mesic.lonedetective.moe/img/share.jpg">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="canonical" href="https://mesic.lonedetective.moe/docs/subsonic/">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="preload" href="/fonts/figtree-latin.woff2" as="font" type="font/woff2" crossorigin>
@@ -100,7 +102,7 @@
       </ol>
       <p>Apps that send the password in plain form (“legacy authentication”) also work with your normal account password, but the app password is safer. API-key sign-in (OpenSubsonic <code>apiKey</code>) uses the app password too.</p>
       <h3>Streaming quality</h3>
-      <p>The app’s bitrate limit picks a Mesic tier: up to 96 kbps gives Low, up to 160 Normal, above that High. Choosing “original”/“raw” streams the source file only when the admin has allowed original streaming. Downloads in Subsonic apps always get the original file.</p>
+      <p>The app’s bitrate limit picks a Mesic tier: up to 96 kbps gives Low, up to 160 Normal, above that High. Choosing “original”/“raw” streams the source file only when the admin has allowed original streaming. Downloads in Subsonic apps get the original file when that is allowed, otherwise the Normal copy.</p>
     </section>
 
     <section id="supported">
