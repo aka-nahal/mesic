@@ -11,7 +11,7 @@ use axum::http::request::Parts;
 use axum::http::{header, HeaderMap, HeaderValue, Method, StatusCode};
 use axum::middleware::{self, Next};
 use axum::response::{Html, IntoResponse, Redirect, Response};
-use axum::routing::{get, post};
+use axum::routing::{any, get, post};
 use axum::{Form, Router};
 use hmac::{Hmac, Mac};
 use mesic_core::Role;
@@ -128,6 +128,8 @@ pub fn router() -> Router<AppState> {
         .route("/admin/setup/finish", post(setup::finish))
         .route("/admin/setup/skip", post(setup::skip))
         .route("/admin/setup/checklist/hide", post(setup::hide_checklist))
+        .route("/admin/{*path}", any(|| async { StatusCode::NOT_FOUND }))
+        .layer(middleware::from_fn(error_pages))
         .layer(middleware::from_fn(security_headers))
 }
 
@@ -158,6 +160,12 @@ impl FromRequestParts<AppState> for SameOrigin {
     }
 }
 
+/// Shown when a form post is refused, most often because a reverse proxy changed the Host header.
+const CROSS_ORIGIN: &str =
+    "The request was refused because it came from another address (cross-origin). \
+    Open the panel at its usual address and try again. Behind a reverse proxy, pass the Host \
+    header through or set PUBLIC_URL.";
+
 /// 403 for state-changing requests that don't come from this origin.
 pub(crate) fn check_origin(parts: &Parts, st: &AppState) -> Result<(), Response> {
     if matches!(parts.method, Method::GET | Method::HEAD)
@@ -170,7 +178,7 @@ pub(crate) fn check_origin(parts: &Parts, st: &AppState) -> Result<(), Response>
         parts.method,
         parts.uri.path()
     );
-    Err((StatusCode::FORBIDDEN, "cross-origin request refused").into_response())
+    Err((StatusCode::FORBIDDEN, CROSS_ORIGIN).into_response())
 }
 
 /// Shared page context (layout, nav, signed flash message).
@@ -402,6 +410,103 @@ async fn security_headers(req: Request, next: Next) -> Response {
     res
 }
 
+/// Page for errors that would otherwise reach the browser as a blank or plain-text response.
+#[derive(Template)]
+#[template(
+    ext = "html",
+    source = r#"<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>{{ title }} · Mesic admin</title>
+<script src="/admin/assets/theme.js"></script>
+<link rel="stylesheet" href="/admin/assets/admin.css">
+</head>
+<body class="login">
+<main class="login-wrap">
+  <div class="login-card">
+    <h1>{{ title }}</h1>
+    <p class="login-sub">{{ text }}</p>
+    <a class="btn primary wide lg" href="/admin">Open the dashboard</a>
+    {% if logs %}<a class="btn ghost wide" href="/admin/logs">Open the logs</a>{% endif %}
+  </div>
+  <p class="login-foot">Error {{ code }}</p>
+</main>
+</body>
+</html>"#
+)]
+struct ErrorPage<'a> {
+    title: &'a str,
+    text: &'a str,
+    code: u16,
+    logs: bool,
+}
+
+/// Gives browser page loads (Accept: text/html, not htmx or fetch) a readable page for errors
+/// that have no HTML body of their own. Status and headers stay as they were.
+async fn error_pages(req: Request, next: Next) -> Response {
+    let wants_page = !req.headers().contains_key("hx-request")
+        && req
+            .headers()
+            .get(header::ACCEPT)
+            .and_then(|v| v.to_str().ok())
+            .is_some_and(|a| a.contains("text/html"));
+    let res = next.run(req).await;
+    let status = res.status();
+    let is = |res: &Response, kind: &str| {
+        res.headers()
+            .get(header::CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok())
+            .is_some_and(|c| c.starts_with(kind))
+    };
+    if !wants_page
+        || !(status.is_client_error() || status.is_server_error())
+        || is(&res, "text/html")
+    {
+        return res;
+    }
+    let plain = is(&res, "text/plain");
+    let (mut parts, body) = res.into_parts();
+    // Only our own 403 texts are written for people; other bodies are parser or status details.
+    let own = if status == StatusCode::FORBIDDEN && plain {
+        axum::body::to_bytes(body, 4096)
+            .await
+            .ok()
+            .and_then(|b| String::from_utf8(b.to_vec()).ok())
+    } else {
+        None
+    };
+    let (title, text) = match status {
+        StatusCode::NOT_FOUND => (
+            "Not found",
+            "This page or item isn't here. It may have been renamed, merged or deleted.",
+        ),
+        StatusCode::FORBIDDEN => ("Not allowed", "You need an admin account for this page."),
+        s if s.is_server_error() => (
+            "Something went wrong",
+            "The server could not finish this. Try again, or look at the logs for the reason.",
+        ),
+        _ => (
+            "That didn't work",
+            "The server could not read this request. Go back and try again.",
+        ),
+    };
+    let page = render(&ErrorPage {
+        title,
+        text: own.as_deref().unwrap_or(text),
+        code: status.as_u16(),
+        logs: status.is_server_error(),
+    });
+    parts.headers.remove(header::CONTENT_LENGTH);
+    parts.headers.insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("text/html; charset=utf-8"),
+    );
+    Response::from_parts(parts, page.into_body())
+}
+
 // ---------- assets ----------
 
 #[derive(rust_embed::RustEmbed)]
@@ -454,6 +559,9 @@ async fn login_page() -> Response {
     })
 }
 
+const LOGIN_FAILED: &str =
+    "The server could not check your login. Try again, or look at the server log.";
+
 #[derive(Deserialize)]
 struct LoginForm {
     username: String,
@@ -488,7 +596,10 @@ async fn login(
                 r.headers_mut().insert(header::SET_COOKIE, cookie);
                 r
             }
-            Err(e) => fail(&format!("{e:?}"), StatusCode::INTERNAL_SERVER_ERROR),
+            Err(e) => {
+                tracing::error!("admin login: {e:?}");
+                fail(LOGIN_FAILED, StatusCode::INTERNAL_SERVER_ERROR)
+            }
         },
         Ok(_) => fail(
             "This account is not an administrator.",
@@ -498,7 +609,13 @@ async fn login(
             "Too many attempts. Wait a minute and try again.",
             StatusCode::TOO_MANY_REQUESTS,
         ),
-        Err(_) => fail("Wrong username or password.", StatusCode::UNAUTHORIZED),
+        Err(crate::error::AppError::Unauthorized) => {
+            fail("Wrong username or password.", StatusCode::UNAUTHORIZED)
+        }
+        Err(e) => {
+            tracing::error!("admin login: {e:?}");
+            fail(LOGIN_FAILED, StatusCode::INTERNAL_SERVER_ERROR)
+        }
     }
 }
 

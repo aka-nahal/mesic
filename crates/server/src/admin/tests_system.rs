@@ -1,6 +1,7 @@
 //! Settings tabs, transcode cache page and the log viewer.
 use super::tests::{add_track, call, get, post_form, setup, users};
-use axum::http::{header, StatusCode};
+use axum::body::Body;
+use axum::http::{header, Request, StatusCode};
 
 fn location(h: &axum::http::HeaderMap) -> &str {
     h[header::LOCATION].to_str().unwrap()
@@ -230,4 +231,54 @@ async fn generated_admin_password_stays_out_of_the_log_viewer() {
     );
     let (_, _, page) = call(&st, get("/admin/logs?q=password", Some(&admin))).await;
     assert!(!page.contains(&pw));
+}
+
+/// Page loads get a readable page for errors; htmx and script requests keep the plain response.
+#[tokio::test(flavor = "multi_thread")]
+async fn errors_have_a_page() {
+    let (_d, st) = setup().await;
+    let (admin, bob, _) = users(&st).await;
+    let html = |mut r: Request<Body>| {
+        r.headers_mut()
+            .insert(header::ACCEPT, "text/html,*/*;q=0.8".parse().unwrap());
+        r
+    };
+    for (path, code, title) in [
+        ("/admin/library/track/999", 404, "Not found"),
+        ("/admin/library/album/999", 404, "Not found"),
+        ("/admin/users/999", 404, "Not found"),
+        ("/admin/nope", 404, "Not found"),
+        ("/admin/library/album/abc", 400, "That didn't work"),
+    ] {
+        let (s, h, body) = call(&st, html(get(path, Some(&admin)))).await;
+        assert_eq!(s.as_u16(), code, "{path}");
+        assert!(
+            body.contains(&title.replace('\'', "&#39;")),
+            "{path}: {body}"
+        );
+        assert!(body.contains("href=\"/admin\""), "{path}");
+        assert!(h.contains_key(header::CONTENT_SECURITY_POLICY));
+        assert_eq!(h[header::CONTENT_TYPE], "text/html; charset=utf-8");
+    }
+    // htmx and scripts: unchanged.
+    let mut r = html(get("/admin/users/999", Some(&admin)));
+    r.headers_mut()
+        .insert("hx-request", "true".parse().unwrap());
+    let (s, _, body) = call(&st, r).await;
+    assert_eq!((s, body.as_str()), (StatusCode::NOT_FOUND, ""));
+    let (s, _, body) = call(&st, get("/admin/users/999", Some(&admin))).await;
+    assert_eq!((s, body.as_str()), (StatusCode::NOT_FOUND, ""));
+    // A cross-origin post is still refused, and says why.
+    let mut r = html(post_form("/admin/scan", Some(&admin), ""));
+    r.headers_mut()
+        .insert(header::ORIGIN, "https://evil.example".parse().unwrap());
+    let (s, _, body) = call(&st, r).await;
+    assert_eq!(s, StatusCode::FORBIDDEN);
+    assert!(body.contains("PUBLIC_URL"), "{body}");
+    // Access rules are the same with a browser's Accept header.
+    let (s, _, _) = call(&st, html(get("/admin/users", None))).await;
+    assert!(s.is_redirection());
+    let (s, _, body) = call(&st, html(get("/admin/users", Some(&bob)))).await;
+    assert!(s.is_redirection() || s == StatusCode::FORBIDDEN);
+    assert!(!body.contains("New user"));
 }

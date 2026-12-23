@@ -2132,8 +2132,9 @@ td .lib-score { justify-content: flex-end; }
   table.responsive:is(.lib-tracks, .lib-files) > tbody > tr > td.lib-mc { max-width: 42%; overflow: hidden; color: var(--text-2); font-size: var(--fs-sm); font-weight: 450; white-space: nowrap; text-overflow: ellipsis; }
   table.responsive:is(.lib-tracks, .lib-files) > tbody > tr > td.lib-mc a { color: var(--text-2); font-weight: 450; }
   /* the meta line never wraps: artist and album share the room the time and the actions leave
-     (a short one keeps its full width, the longer one is cut) */
-  table.responsive.lib-tracks > tbody > tr > td.lib-mc:not(.num) { flex: 1 1 0; min-width: 0; max-width: max-content; }
+     (a short one keeps its full width, the longer one is cut). The 1px basis starts them on a
+     new line; with 0 the first one squeezes in behind the title and disappears */
+  table.responsive.lib-tracks > tbody > tr > td.lib-mc:not(.num) { flex: 1 1 1px; min-width: 0; max-width: max-content; }
   table.responsive.lib-tracks > tbody > tr > td.lib-mc.num { flex: none; }
   table.responsive:is(.lib-tracks, .lib-files) > tbody > tr > td.lib-mc:not(.lib-nil) ~ td.lib-mc:not(.lib-lib)::before { content: "·"; display: inline; float: none; margin: 0 6px; max-width: none; color: var(--text-3); font-size: inherit; font-weight: 400; }
   table.responsive.lib-files > tbody > tr > td.lib-lib { margin-left: 8px; }

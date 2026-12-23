@@ -1,7 +1,7 @@
 // Mesic admin: theme, sidebar drawer, menus, command palette, toasts, confirm dialogs, loading
 // feedback, htmx glue, responsive tables, the drag-and-drop uploader and small helpers.
 // No inline scripts or styles (CSP): everything hooks onto classes and data- attributes.
-// Public API: window.Mesic = { toast(msg, type), confirm(msg, opts) -> Promise<bool>, setTheme(pref) }.
+// Public API: window.Mesic = { syncSelectAll(), toast(msg, type), confirm(msg, opts) -> Promise<bool>, setTheme(pref) }.
 (function () {
   "use strict";
   var doc = document, root = doc.documentElement;
@@ -549,8 +549,23 @@
     var t = e.target;
     if (!t.classList || !t.classList.contains("select-all")) return;
     var name = t.getAttribute("data-group");
-    each('input[type=checkbox][name="' + name + '"]', function (b) { if (!b.disabled) b.checked = t.checked; });
+    // Rows hidden by a filter stay out: "all" means what is on screen.
+    each('input[type=checkbox][name="' + name + '"]', function (b) { if (!b.disabled && !b.closest("[hidden]")) b.checked = t.checked; });
   });
+  // The "select all" box follows the rows on screen: ticked, empty or in between.
+  function syncSelectAll() {
+    each(".select-all", function (all) {
+      var n = 0, on = 0;
+      each('input[type=checkbox][name="' + all.getAttribute("data-group") + '"]', function (b) {
+        if (b.disabled || b.closest("[hidden]")) return;
+        n++;
+        if (b.checked) on++;
+      });
+      all.checked = n > 0 && on === n;
+      all.indeterminate = on > 0 && on < n;
+    });
+  }
+  doc.addEventListener("change", function (e) { if (e.target.type === "checkbox") syncSelectAll(); });
 
   // <button data-copy="id"> copies the value (input) or text of element #id.
   doc.addEventListener("click", function (e) {
@@ -624,12 +639,19 @@
     n.classList.toggle("cue-l", max > 2 && n.scrollLeft > 2);
     n.classList.toggle("cue-r", max > 2 && n.scrollLeft < max - 2);
   }
+  // A page opened on a tab that is scrolled out of the strip brings that tab into view.
+  function showCurrent(n) {
+    var on = n.querySelector(".on, [aria-current]");
+    if (!on || n.scrollWidth <= n.clientWidth) return;
+    var a = on.getBoundingClientRect(), b = n.getBoundingClientRect();
+    if (a.left < b.left || a.right > b.right) n.scrollLeft += a.left - b.left - 16;
+  }
   function strips(scope) {
     var list = [];
     if (scope.matches && scope.matches(STRIPS)) list.push(scope);
     each(STRIPS, function (n) { list.push(n); }, scope);
     list.forEach(function (n) {
-      if (!n._cue) { n._cue = true; n.addEventListener("scroll", function () { edgeCue(n); }, { passive: true }); }
+      if (!n._cue) { n._cue = true; showCurrent(n); n.addEventListener("scroll", function () { edgeCue(n); }, { passive: true }); }
       edgeCue(n);
     });
   }
@@ -639,8 +661,19 @@
     cueTimer = setTimeout(function () { each(STRIPS, edgeCue); }, 100);
   });
   window.addEventListener("load", function () { each(STRIPS, edgeCue); }); // after web fonts / images
+  // Changing a role is one click away in menus: ask first, and say what it does.
+  function roleConfirms(scope) {
+    each('form[action^="/admin/users/"][action$="/role"]:not([data-confirm])', function (f) {
+      var r = f.querySelector('input[name="role"]'), up = r && r.value === "admin";
+      f.setAttribute("data-confirm-title", up ? "Make admin?" : "Remove admin rights?");
+      f.setAttribute("data-confirm", up
+        ? "Admins can open this panel and manage all users, music and settings."
+        : "They can no longer open this panel, and are signed out of all apps and browsers.");
+    }, scope);
+  }
   function enhance(scope) {
     if (!scope || !scope.querySelectorAll) return;
+    roleConfirms(scope);
     labelTables(scope);
     meters(scope);
     scanToasts(scope);
@@ -790,6 +823,50 @@
     }
   }
 
+  // The one-time message (?msg=..&sig=..) is on screen now: drop it from the address, so a reload
+  // or bookmark doesn't show it again.
+  function dropFlash() {
+    if (!window.URL || !history.replaceState) return;
+    var u = new URL(location.href);
+    if (!u.searchParams.has("msg") || !u.searchParams.has("sig")) return;
+    u.searchParams.delete("msg"); u.searchParams.delete("sig");
+    history.replaceState(history.state, "", u.pathname + u.search + u.hash);
+  }
+
+  // Counts and lists around a live scan are from the page load: fetch them again when it ends.
+  var SCAN_PARTS = ".wiz-checks, .ov-scan-split .ov-kv, .ov-scan-lists";
+  function watchScan() {
+    var box = doc.querySelector('[sse-swap="status"]');
+    if (!box || !doc.querySelector(SCAN_PARTS) || !window.fetch || !window.DOMParser) return;
+    // Result of the last finished scan ("" while one runs). A short scan can start and end
+    // between two updates, so compare the numbers too.
+    function result() {
+      var s = box.querySelector(".scan-stats");
+      return box.querySelector(".is-running") || !s ? "" : s.textContent;
+    }
+    var last = result();
+    new MutationObserver(function () {
+      if (!box.querySelector(".scan-live")) return; // between two swaps
+      var now = result(), changed = now !== last;
+      last = now;
+      if (now && changed) refreshScanParts();
+    }).observe(box, { childList: true, subtree: true });
+  }
+  function refreshScanParts() {
+    fetch(location.href, { credentials: "same-origin", cache: "no-store" }).then(function (r) {
+      if (!r.ok || r.redirected) throw new Error("no page");
+      return r.text();
+    }).then(function (html) {
+      var fresh = new DOMParser().parseFromString(html, "text/html").querySelectorAll(SCAN_PARTS);
+      Array.prototype.forEach.call(doc.querySelectorAll(SCAN_PARTS), function (old, i) {
+        if (!fresh[i] || fresh[i].className !== old.className) return;
+        var n = doc.importNode(fresh[i], true);
+        old.replaceWith(n);
+        enhance(n);
+      });
+    }).catch(function () { /* the live numbers still show the result */ });
+  }
+
   // Entrance animations are scoped to body.enter (admin.css). Drop the class once they have
   // played so HTMX polling, SSE and search swaps don't replay them.
   function settle() {
@@ -801,9 +878,11 @@
     syncToggle();
     enhance(doc.body);
     initUpload();
+    dropFlash();
+    watchScan();
     settle();
   }
-  window.Mesic = { toast: toast, confirm: confirmDialog, setTheme: setTheme };
+  window.Mesic = { syncSelectAll: syncSelectAll, toast: toast, confirm: confirmDialog, setTheme: setTheme };
   if (doc.readyState === "loading") doc.addEventListener("DOMContentLoaded", init);
   else init();
 })();
@@ -894,7 +973,16 @@
     var n = doc.querySelectorAll('input[name="item"][form="bulk"]:checked').length;
     bar.querySelector("[data-lib-fcount]").textContent = n ? plural(n, "item", "items") + " selected" : "Select files or folders";
     bar.classList.toggle("has-sel", n > 0);
-    each("[data-lib-needsel]", function (b) { b.disabled = n === 0; }, bar);
+    each("[data-lib-needsel]", function (b) {
+      b.disabled = n === 0;
+      // Say in the confirmation what is about to go.
+      var ask = b.getAttribute("data-confirm");
+      if (!ask) return;
+      if (!b._ask) b._ask = ask;
+      var one = doc.querySelector('input[name="item"][form="bulk"]:checked');
+      b.setAttribute("data-confirm", b._ask.replace("the selected items", n === 1 ? "“" + one.value + "”" : n + " items"));
+    }, bar);
+    if (window.Mesic) window.Mesic.syncSelectAll();
   }
   doc.addEventListener("change", function (e) {
     var f = e.target.closest && e.target.closest("form[data-lib-bulk]");
@@ -1550,10 +1638,12 @@
   if (!form) return;
   var count = form.querySelector("[data-dup-count]");
   var submit = form.querySelector("button[type=submit]");
+  var ask = form.getAttribute("data-confirm");
   function sync() {
     var n = form.querySelectorAll("input[name=id]:checked").length;
     count.textContent = n === 1 ? "1 copy selected" : n + " copies selected";
     submit.disabled = n === 0;
+    form.setAttribute("data-confirm", ask.replace("the selected copies", n === 1 ? "1 copy" : n + " copies"));
   }
   // A song can't lose every copy: ticking the last one unticks it again.
   form.addEventListener("change", function (e) {

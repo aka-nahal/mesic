@@ -493,3 +493,22 @@ async fn setup_posts_refuse_foreign_origin() {
     assert!(call(&st, r).await.0.is_redirection());
     assert!(done(&st).await);
 }
+
+/// The last step links into the panel: reaching it ends onboarding, so those links open.
+#[tokio::test(flavor = "multi_thread")]
+async fn last_step_ends_onboarding() {
+    let (_d, st) = fresh().await;
+    let (admin, bob, _) = users(&st).await;
+    for step in 1..4 {
+        call(&st, get(&format!("/admin/setup?step={step}"), Some(&admin))).await;
+        assert!(!done(&st).await, "step {step}");
+    }
+    call(&st, get("/admin/setup?step=4", None)).await;
+    call(&st, get("/admin/setup?step=4", Some(&bob))).await;
+    assert!(!done(&st).await, "only an admin can finish setup");
+    let (s, _, body) = call(&st, get("/admin/setup?step=4", Some(&admin))).await;
+    assert_eq!(s, StatusCode::OK);
+    assert!(body.contains("href=\"/admin/files\""));
+    let (s, _, _) = call(&st, get("/admin/files", Some(&admin))).await;
+    assert_eq!(s, StatusCode::OK);
+}

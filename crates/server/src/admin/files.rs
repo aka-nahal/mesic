@@ -17,6 +17,7 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use mesic_core::Id;
 use serde::Deserialize;
+use std::collections::HashMap;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -657,14 +658,16 @@ async fn page(
         .filter(|e| !e.1)
         .filter_map(|e| dir.logical.join(&e.0).to_str().map(String::from))
         .collect();
-    let tracks: Vec<(Id, String)> = if root.scanned() && !files.is_empty() {
-        sqlx::query_as("SELECT id, path FROM tracks WHERE path IN (SELECT value FROM json_each(?))")
+    let tracks: HashMap<String, Id> = if root.scanned() && !files.is_empty() {
+        sqlx::query_as("SELECT path, id FROM tracks WHERE path IN (SELECT value FROM json_each(?))")
             .bind(serde_json::to_string(&files).unwrap_or_default())
             .fetch_all(&st.db)
             .await
             .map_err(|e| FsError::Io(e.to_string()))?
+            .into_iter()
+            .collect::<HashMap<_, _>>()
     } else {
-        Vec::new()
+        HashMap::new()
     };
     let rows = entries
         .into_iter()
@@ -692,14 +695,10 @@ async fn page(
                 bytes: if is_dir { 0 } else { size },
                 mtime,
                 href: is_dir.then(|| files_href(root, &child_rel)),
-                track: (!is_dir)
-                    .then(|| {
-                        tracks
-                            .iter()
-                            .find(|t| Path::new(&t.1) == logical)
-                            .map(|t| t.0)
-                    })
-                    .flatten(),
+                track: logical
+                    .to_str()
+                    .filter(|_| !is_dir)
+                    .and_then(|p| tracks.get(p).copied()),
                 size: if is_dir {
                     String::new()
                 } else {

@@ -16,7 +16,7 @@ use axum::Form;
 use serde::Deserialize;
 use std::path::Path;
 
-/// Set once the wizard is finished or skipped (and by migration 0700 on existing installs).
+/// Set once the wizard's last step is reached or setup is skipped (and by migration 0700 on existing installs).
 pub(crate) const KEY_DONE: &str = "onboarding_done";
 /// Set when the dashboard "Getting started" checklist is dismissed.
 pub(crate) const KEY_CHECKLIST_HIDDEN: &str = "onboarding_checklist_hidden";
@@ -300,6 +300,12 @@ pub(crate) async fn wizard(
     Query(f): Query<FlashQ>,
 ) -> PageResult {
     let step = q.step.and_then(|s| s.parse().ok()).unwrap_or(1);
+    // Reaching the last step finishes setup: its links into the panel would otherwise be sent
+    // back to step 1.
+    if step >= STEPS.len() && !done(&st).await {
+        set_setting(&st.db, KEY_DONE, "true").await.or_fail()?;
+        tracing::info!("setup finished by {}", a.0.username);
+    }
     let fresh = if step == 3 {
         super::users::take_secret(&headers, a.0.id)
     } else {
