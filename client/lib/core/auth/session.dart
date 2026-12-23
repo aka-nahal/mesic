@@ -185,8 +185,9 @@ class SessionController extends Notifier<AuthState> {
     state = AuthState.signedOut(lastServer: state.server, notice: notice);
   }
 
-  /// Checks that [server] answers like a Mesic server (public `GET /api/v1/version`).
-  Future<VersionInfo> probe(Uri server) => ref.read(apiFactoryProvider)(server: server).version();
+  /// Checks that [server] answers like a Mesic server (public `GET /api/v1/version`). Returns
+  /// the address to sign in at: another one when the server redirected.
+  Future<(Uri, VersionInfo)> probe(Uri server) => ref.read(apiFactoryProvider)(server: server).probe();
 
   /// Signs in; throws [ApiException] (e.g. [WrongCredentialsException]).
   Future<void> login(Uri server, String username, String password) async {

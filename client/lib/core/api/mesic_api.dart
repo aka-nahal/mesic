@@ -8,6 +8,7 @@ import 'package:dio/dio.dart';
 import '../models/json.dart';
 import '../models/models.dart';
 import 'api_error.dart';
+import 'server_url.dart';
 
 typedef TokensChanged = void Function(TokenPair tokens);
 
@@ -96,6 +97,24 @@ class MesicApi {
     T Function(Object? json)? parse,
     bool auth = true,
     CancelToken? cancelToken,
+  }) => _request(
+    method,
+    path,
+    (res) => parse != null ? parse(res.data) : res.data as T,
+    body: body,
+    query: query,
+    auth: auth,
+    cancelToken: cancelToken,
+  );
+
+  Future<T> _request<T>(
+    String method,
+    String path,
+    T Function(Response<Object?> res) read, {
+    Object? body,
+    Map<String, Object?>? query,
+    bool auth = true,
+    CancelToken? cancelToken,
   }) async {
     try {
       final res = await _dio.request<Object?>(
@@ -111,7 +130,7 @@ class MesicApi {
         options: Options(method: method, extra: {if (!auth) _noAuth: true}),
       );
       _reach.add(true);
-      return parse != null ? parse(res.data) : res.data as T;
+      return read(res);
     } catch (e) {
       final err = ApiException.from(e);
       if (err is NetworkException && !err.certificate) _reach.add(false);
@@ -149,8 +168,18 @@ class MesicApi {
 
   // ---------- auth ----------
 
-  /// Public: server version (also how the onboarding screen checks an address is a Mesic server).
+  /// Public: server version.
   Future<VersionInfo> version() => _get('version', _obj(VersionInfo.fromJson), auth: false);
+
+  /// How the onboarding screen checks an address is a Mesic server: its version, and the root
+  /// to use from now on, which is another one when the server redirected (see [redirectedServer]).
+  Future<(Uri, VersionInfo)> probe() => _request(
+    'GET',
+    'version',
+    (res) =>
+        (redirectedServer(server, [for (final r in res.redirects) r.location]), _obj(VersionInfo.fromJson)(res.data)),
+    auth: false,
+  );
 
   Future<TokenPair> login(String username, String password, {String? deviceName}) async {
     final TokenPair t;

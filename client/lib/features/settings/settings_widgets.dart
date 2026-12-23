@@ -143,7 +143,7 @@ class SettingsTile extends StatelessWidget {
   }
 }
 
-/// A row with a switch; the whole row toggles.
+/// A row with a switch; the whole row toggles, and screen readers get it as one switch.
 class SettingsSwitch extends StatelessWidget {
   const SettingsSwitch({
     super.key,
@@ -164,12 +164,14 @@ class SettingsSwitch extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Opacity(
     opacity: onChanged == null ? 0.5 : 1,
-    child: SettingsTile(
-      title: title,
-      subtitle: subtitle,
-      icon: icon,
-      onTap: onChanged == null ? null : () => onChanged!(!value),
-      trailing: Switch(value: value, onChanged: onChanged),
+    child: MergeSemantics(
+      child: SettingsTile(
+        title: title,
+        subtitle: subtitle,
+        icon: icon,
+        onTap: onChanged == null ? null : () => onChanged!(!value),
+        trailing: Switch(value: value, onChanged: onChanged),
+      ),
     ),
   );
 }

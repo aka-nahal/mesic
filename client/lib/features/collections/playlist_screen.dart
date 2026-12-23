@@ -84,6 +84,10 @@ class _PlaylistViewState extends ConsumerState<_PlaylistView> {
   Future<void> _remove(List<int> positions) async {
     final sorted = positions.toList()..sort();
     final removed = [for (final i in sorted) _tracks[i]];
+    // For Undo, which can be tapped after leaving this page.
+    final id = _id;
+    final container = ProviderScope.containerOf(context, listen: false);
+    final shell = Navigator.of(context).context;
     try {
       await _ctl.remove(sorted);
       if (!mounted) return;
@@ -92,8 +96,8 @@ class _PlaylistViewState extends ConsumerState<_PlaylistView> {
         sorted.length == 1 ? 'Removed from ${_p.name}' : 'Removed ${plural(sorted.length, 'song')}',
         icon: Icons.remove_circle_outline_rounded,
         actionLabel: 'Undo',
-        onAction: () => _ctl.restore(sorted, removed).catchError((Object _) {
-          if (mounted) showToast(context, "Couldn't put the songs back", error: true);
+        onAction: () => restoreToPlaylist(container, id, sorted, removed).catchError((Object _) {
+          if (shell.mounted) showToast(shell, "Couldn't put the songs back", error: true);
         }),
       );
     } catch (_) {

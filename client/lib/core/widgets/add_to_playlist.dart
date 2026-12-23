@@ -16,6 +16,7 @@ import 'buttons.dart';
 import 'playlist_artwork.dart';
 import 'pressable.dart';
 import 'sheet.dart';
+import 'states.dart';
 import 'toast.dart';
 
 /// Opens the picker for [tracks]. Resolves to the playlist they were added to (null if cancelled).
@@ -89,6 +90,9 @@ class _AddToPlaylistState extends ConsumerState<_AddToPlaylist> {
   bool _busyCreate = false;
   Id? _busy;
 
+  /// Created here, but adding the songs failed: "Create" again only adds them.
+  Playlist? _made;
+
   /// Playlist that already holds every track: the next tap adds them again.
   Id? _confirm;
 
@@ -112,14 +116,25 @@ class _AddToPlaylistState extends ConsumerState<_AddToPlaylist> {
     setState(() => _busyCreate = true);
     final api = ref.read(apiProvider);
     try {
-      final p = await api.createPlaylist(name);
+      var p = _made ?? await api.createPlaylist(name);
+      if (_made == null) {
+        _made = p;
+        ref.invalidate(sidebarPlaylistsProvider);
+      } else if (p.name != name) {
+        p = _made = await api.updatePlaylist(p.id, name: name);
+      }
       await api.playlistAdd(p.id, _ids);
       _changed(p.id);
       if (mounted) Navigator.of(context).pop(_Added(p, widget.tracks.length));
     } catch (e) {
       if (mounted) {
         setState(() => _busyCreate = false);
-        showToast(context, "Couldn't create the playlist", error: true);
+        final made = _made;
+        showToast(
+          context,
+          made == null ? "Couldn't create the playlist" : "Created ${made.name}, but couldn't add the songs",
+          error: true,
+        );
       }
     }
   }
@@ -248,6 +263,8 @@ class _AddToPlaylistState extends ConsumerState<_AddToPlaylist> {
             padding: EdgeInsets.all(Space.xl),
             child: Center(child: CircularProgressIndicator(strokeWidth: 2.4)),
           )
+        else if (playlists.hasError && !playlists.hasValue)
+          ErrorState(error: playlists.error!, compact: true, onRetry: () => ref.invalidate(sidebarPlaylistsProvider))
         else if (all.isEmpty)
           Padding(
             padding: const EdgeInsets.fromLTRB(Space.xxl, Space.sm, Space.xxl, Space.lg),

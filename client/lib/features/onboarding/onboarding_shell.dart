@@ -113,7 +113,18 @@ class OnboardingScaffold extends StatelessWidget {
               child: wide
                   ? Row(
                       children: [
-                        Expanded(flex: 6, child: aside!),
+                        // Scrolls when the window is too short for it.
+                        Expanded(
+                          flex: 6,
+                          child: LayoutBuilder(
+                            builder: (context, box) => SingleChildScrollView(
+                              child: ConstrainedBox(
+                                constraints: BoxConstraints(minHeight: box.maxHeight),
+                                child: IntrinsicHeight(child: aside),
+                              ),
+                            ),
+                          ),
+                        ),
                         Expanded(
                           flex: 5,
                           child: Center(

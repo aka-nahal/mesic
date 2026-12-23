@@ -46,7 +46,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   void initState() {
     super.initState();
     final s = ref.read(sessionProvider);
-    if (s.server != null) _server.text = displayServer(s.server!);
+    if (s.server != null) _server.text = editableServer(s.server!);
     _user.text = ref.read(sharedPreferencesProvider).getString(PrefKeys.lastUsername) ?? '';
     _notice = s.notice;
   }
@@ -87,6 +87,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
         if (mounted) (_user.text.isEmpty ? _userFocus : _passFocus).requestFocus();
       });
     } catch (e) {
+      if (!mounted) return; // an invite link opened meanwhile
       final err = ApiException.from(e);
       setState(
         () => _serverError = switch (err) {
@@ -111,13 +112,13 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   Future<(Uri, VersionInfo)> _probe(Uri uri, {required bool typedScheme}) async {
     final session = ref.read(sessionProvider.notifier);
     try {
-      return (uri, await session.probe(uri));
+      return await session.probe(uri);
     } on Object catch (e) {
       final err = ApiException.from(e);
       if (typedScheme || err is! NetworkException || err.certificate) rethrow;
       final other = uri.replace(scheme: uri.scheme == 'https' ? 'http' : 'https');
       try {
-        return (other, await session.probe(other));
+        return await session.probe(other);
       } on Object {
         throw e;
       }
@@ -290,10 +291,11 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                     overflow: TextOverflow.ellipsis,
                   ),
                 ),
-                GestureDetector(
+                Pressable(
                   onTap: _busy ? null : () => setState(() => _step = _Step.server),
-                  child: MouseRegion(
-                    cursor: SystemMouseCursors.click,
+                  borderRadius: Radii.circular(Radii.sm),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: Space.xs, vertical: Space.xs),
                     child: Text('Change', style: t.label.copyWith(color: c.accentStrong)),
                   ),
                 ),
@@ -367,7 +369,11 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                         Icon(Icons.error_outline_rounded, size: 18, color: c.danger),
                         const SizedBox(width: Space.sm),
                         Expanded(
-                          child: Text(_loginError!, style: t.bodySmall.copyWith(color: c.danger)),
+                          child: Semantics(
+                            container: true,
+                            liveRegion: true,
+                            child: Text(_loginError!, style: t.bodySmall.copyWith(color: c.danger)),
+                          ),
                         ),
                       ],
                     ),

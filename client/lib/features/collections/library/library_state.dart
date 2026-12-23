@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/auth/session.dart';
 import '../../../core/models/models.dart';
+import '../../../core/offline/offline_providers.dart' show offlineModeProvider;
 import '../../../core/storage/prefs.dart';
 
 const _page = 500;
@@ -19,16 +20,31 @@ Future<List<T>> fetchAll<T>(Future<List<T>> Function(int limit, int offset) fetc
   }
 }
 
+/// [fetchAll] for a list that is kept while the app runs: when it fails, it loads again once
+/// the app is back online, instead of keeping the error until someone taps "Try again".
+Future<List<T>> _catalogue<T>(Ref ref, Future<List<T>> Function(int limit, int offset) fetch) async {
+  try {
+    return await fetchAll(fetch);
+  } catch (_) {
+    if (ref.mounted) {
+      ref.listen<bool>(offlineModeProvider, (was, now) {
+        if ((was ?? false) && !now) ref.invalidateSelf();
+      });
+    }
+    rethrow;
+  }
+}
+
 /// Every album, recently added first.
 final libraryAlbumsProvider = FutureProvider<List<Album>>((ref) {
   final api = ref.watch(apiProvider);
-  return fetchAll((limit, offset) => api.albums(sort: 'newest', limit: limit, offset: offset));
+  return _catalogue(ref, (limit, offset) => api.albums(sort: 'newest', limit: limit, offset: offset));
 });
 
 /// Every artist with at least one album, A-Z.
 final libraryArtistsProvider = FutureProvider<List<Artist>>((ref) {
   final api = ref.watch(apiProvider);
-  return fetchAll((limit, offset) => api.artists(limit: limit, offset: offset));
+  return _catalogue(ref, (limit, offset) => api.artists(limit: limit, offset: offset));
 });
 
 enum LibraryTab {

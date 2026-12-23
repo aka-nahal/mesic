@@ -12,6 +12,7 @@ import '../../core/theme/palette.dart';
 import '../../core/theme/tokens.dart';
 import '../../core/util/format.dart';
 import '../../core/widgets/widgets.dart';
+import '../collections/library/library_state.dart' show libraryAlbumsProvider;
 import 'search_results.dart';
 import 'search_state.dart';
 
@@ -85,7 +86,11 @@ List<Widget> searchIdleSlivers(BuildContext context, WidgetRef ref, {required Va
         ),
       ),
     ] else if (genres.isLoading)
-      SliverToBoxAdapter(child: _GenreSkeleton(desktop: desktop)),
+      SliverToBoxAdapter(child: _GenreSkeleton(desktop: desktop))
+    else if (genres.hasError)
+      SliverToBoxAdapter(
+        child: ErrorState(error: genres.error!, compact: true, onRetry: () => ref.invalidate(libraryAlbumsProvider)),
+      ),
     if (nothing)
       const SliverFillRemaining(
         hasScrollBody: false,

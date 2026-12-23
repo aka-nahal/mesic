@@ -53,7 +53,7 @@ class _GuestJoinPageState extends ConsumerState<GuestJoinPage> {
     final fromInvite = invite == null ? null : parseServerUrl(invite);
     final session = ref.read(sessionProvider);
     _server = fromInvite is ValidServerUrl ? fromInvite.uri : session.server;
-    if (_server != null) _serverText.text = displayServer(_server!);
+    if (_server != null) _serverText.text = editableServer(_server!);
     _name.text = ref.read(sharedPreferencesProvider).getString(PrefKeys.guestName) ?? '';
   }
 

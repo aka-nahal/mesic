@@ -55,7 +55,21 @@ class _SeekBarState extends ConsumerState<SeekBar> {
       color: (widget.color ?? c.textPrimary).withValues(alpha: 0.65),
     );
 
-    final bar = LayoutBuilder(
+    // Screen readers: a slider that moves in the arrow keys' 5-second steps.
+    Duration stepped(int seconds) {
+      final to = pos.position + Duration(seconds: seconds);
+      return to < Duration.zero
+          ? Duration.zero
+          : to > d
+          ? d
+          : to;
+    }
+
+    final canStep = enabled && d > Duration.zero;
+    String spoken(Duration at) => '${formatDuration(at)} of ${formatDuration(d)}';
+    void step(int seconds) => ref.read(playerProvider.notifier).seek(stepped(seconds));
+
+    final slider = LayoutBuilder(
       builder: (context, box) {
         double f(Offset local) => (local.dx / box.maxWidth).clamp(0.0, 1.0);
         final grown = _drag != null || _hover;
@@ -98,6 +112,19 @@ class _SeekBarState extends ConsumerState<SeekBar> {
           ),
         );
       },
+    );
+
+    final bar = Semantics(
+      container: true,
+      slider: true,
+      enabled: canStep,
+      label: 'Position in song',
+      value: spoken(shown),
+      increasedValue: canStep ? spoken(stepped(5)) : null,
+      decreasedValue: canStep ? spoken(stepped(-5)) : null,
+      onIncrease: canStep ? () => step(5) : null,
+      onDecrease: canStep ? () => step(-5) : null,
+      child: slider,
     );
 
     if (!widget.showTimes) return bar;

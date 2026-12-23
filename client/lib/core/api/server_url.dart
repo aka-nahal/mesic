@@ -69,6 +69,37 @@ bool _looksLocal(String hostish) {
       (a == 100 && b >= 64 && b <= 127);
 }
 
+/// The server root that really answered `GET <server>api/v1/version` after following the
+/// `Location`s of [redirects] (a proxy sending http to https, or the root to `/mesic`).
+/// Later requests must go there: a redirected POST isn't followed, and it would already have
+/// sent the password over http. A hop from https to http is never taken over, nor is an
+/// address that isn't the version endpoint: then it stays [server].
+Uri redirectedServer(Uri server, Iterable<Uri> redirects) {
+  if (redirects.isEmpty) return server;
+  const endpoint = '/api/v1/version';
+  var at = server.resolve('api/v1/version');
+  for (final location in redirects) {
+    final next = at.resolveUri(location);
+    if (at.scheme == 'https' && next.scheme != 'https') return server;
+    at = next;
+  }
+  if (!at.path.endsWith(endpoint)) return server;
+  return Uri(
+    scheme: at.scheme,
+    host: at.host,
+    port: at.hasPort ? at.port : null,
+    path: '${at.path.substring(0, at.path.length - endpoint.length)}/',
+  );
+}
+
+/// [displayServer] for a text field: keeps the scheme when [parseServerUrl] would guess
+/// another one (https on a LAN address).
+String editableServer(Uri server) {
+  final short = displayServer(server);
+  final parsed = parseServerUrl(short);
+  return parsed is ValidServerUrl && parsed.uri == server ? short : server.toString().replaceAll(RegExp(r'/+$'), '');
+}
+
 /// Human display form: no scheme for https, no trailing slash.
 String displayServer(Uri server) {
   final s = server.toString().replaceAll(RegExp(r'/+$'), '');

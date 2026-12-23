@@ -2,6 +2,7 @@
 import 'dart:typed_data';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mesic/app.dart';
@@ -52,7 +53,12 @@ FakeAdapter fakeServer() => FakeAdapter({
   'POST plays': (r) => (204, null),
 });
 
-Future<ProviderContainer> pumpApp(WidgetTester tester, {required Size size, bool signedIn = true}) async {
+Future<ProviderContainer> pumpApp(
+  WidgetTester tester, {
+  required Size size,
+  bool signedIn = true,
+  List<Override> overrides = const [],
+}) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
@@ -80,6 +86,7 @@ Future<ProviderContainer> pumpApp(WidgetTester tester, {required Size size, bool
         ),
       ),
       audioEngineProvider.overrideWithValue(engine),
+      ...overrides,
     ],
     retry: (_, _) => null,
   );

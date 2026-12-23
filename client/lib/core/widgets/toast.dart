@@ -125,7 +125,13 @@ class _ToastState extends State<_Toast> with SingleTickerProviderStateMixin {
                           Icon(widget.icon, size: 20, color: widget.error ? c.danger : c.accentStrong),
                           const SizedBox(width: Space.md),
                         ],
-                        Flexible(child: Text(widget.message, style: context.text.bodyStrong)),
+                        Flexible(
+                          child: Semantics(
+                            container: true,
+                            liveRegion: true,
+                            child: Text(widget.message, style: context.text.bodyStrong),
+                          ),
+                        ),
                         const SizedBox(width: Space.sm),
                         if (widget.actionLabel != null)
                           TextButton(

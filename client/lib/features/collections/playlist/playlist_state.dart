@@ -44,6 +44,21 @@ List<T> moved<T>(List<T> list, int from, int to) {
   return out;
 }
 
+/// Puts [tracks] back at [positions] of playlist [id] (undo of [PlaylistController.remove]);
+/// positions ascending. Works on the container: the Undo toast outlives the playlist page.
+Future<void> restoreToPlaylist(ProviderContainer container, Id id, List<int> positions, List<Track> tracks) async {
+  final api = container.read(apiProvider);
+  try {
+    for (var i = 0; i < positions.length; i++) {
+      await api.playlistAdd(id, [tracks[i].id], position: positions[i]);
+    }
+  } finally {
+    // Also when it stopped halfway: show what the playlist holds now.
+    container.read(playlistRevisionProvider.notifier).bump(id);
+    container.invalidate(sidebarPlaylistsProvider);
+  }
+}
+
 class PlaylistController extends AsyncNotifier<PlaylistDetail> {
   PlaylistController(this.id);
   final Id id;
@@ -93,16 +108,6 @@ class PlaylistController extends AsyncNotifier<PlaylistDetail> {
       _set(d);
       rethrow;
     }
-  }
-
-  /// Puts [tracks] back at [positions] (undo of [remove]); positions ascending.
-  Future<void> restore(List<int> positions, List<Track> tracks) async {
-    final api = ref.read(apiProvider);
-    for (var i = 0; i < positions.length; i++) {
-      await api.playlistAdd(id, [tracks[i].id], position: positions[i]);
-    }
-    _notifyOthers();
-    ref.invalidateSelf();
   }
 
   /// Moves one entry (optimistic). [to] uses server semantics, see [moved].
